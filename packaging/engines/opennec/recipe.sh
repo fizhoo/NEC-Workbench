@@ -13,16 +13,17 @@
 # Also on Windows: MinGW-w64 13's winnt.h, which <windows.h> always reads, has a bit-field
 # named CR (IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY), and OpenNEC's internals.h defines CR as a
 # macro before src/main.c, the only file that includes <windows.h>, includes it. So main.c is
-# compiled first with <windows.h> read ahead of OpenNEC's headers (lean, and NOMINMAX, as
-# OpenNEC declares a min function); its own #include <windows.h> then reads nothing more.
-# The source itself is built unchanged.
+# compiled first with <windef.h> (which reads winnt.h) read ahead of OpenNEC's headers, with
+# NOMINMAX, as OpenNEC declares a min function. Only that much: the rest of <windows.h>
+# (winbase.h) defines names OpenNEC uses itself, such as FILE_TYPE_UNKNOWN, and is still read
+# where main.c includes it, after OpenNEC's headers. The source itself is built unchanged.
 compiler=$cc
 options=(BACKEND=original OPENMP=0 RELEASE=1)
 first=()
 if [ "$mingw" = 1 ]; then
     compiler="$cc -D__USE_MINGW_ANSI_STDIO=1"
     options+=(STATIC_LINK=1)
-    first=("CC=$compiler -DWIN32_LEAN_AND_MEAN -DNOMINMAX -include windows.h" src/main.o)
+    first=("CC=$compiler -DNOMINMAX -include windef.h" src/main.o)
 fi
 work=$(mktemp -d)
 cp -R "$source/." "$work"
