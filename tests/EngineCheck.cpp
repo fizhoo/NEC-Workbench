@@ -1,13 +1,18 @@
-// Checks that the bundled nec2c computes what a reference build does.
+// Checks what the bundled engines (packaging/engines) compute: each against another build of
+// itself, and OpenNEC against nec2c.
 //
-//   necwb_nec2c_check decks <skip-list> <output-dir> <deck-dir>...
-//     Writes the deck Workbench would send nec2c for every *.nec in the deck folders, under
-//     a name nec2c accepts. A deck that does not resolve or check must be on the skip list,
-//     and every deck on it must fail, so the list stays reviewed.
-//   necwb_nec2c_check compare --strict|--tolerance <deck-dir> <output-a> <output-b>
-//     Compares <name>.out for every deck. --strict compares the text, leaving out the run
-//     time lines; --tolerance compares the parsed impedances, currents and gains. Both fail
-//     on a missing or empty output.
+//   necwb_engine_check decks <skip-list> <output-dir> <deck-dir>...
+//     Writes the deck Workbench would send nec2c and OpenNEC (the same deck) for every *.nec
+//     in the deck folders, under a name nec2c accepts. A deck that does not resolve or check
+//     must be on the skip list, and every deck on it must fail, so the list stays reviewed.
+//   necwb_engine_check compare --strict|--tolerance <deck-dir> <output-a> <output-b>
+//     Compares <name>.out for every deck, from two builds of one engine. --strict compares the
+//     text, leaving out the run time lines; --tolerance compares the parsed impedances,
+//     currents and gains. Both fail on a missing or empty output.
+//   necwb_engine_check compare --engines <differences> <deck-dir> <nec2c-output> <onec-output>
+//     Compares the parsed results of two engines, with impedance measured against |Z| (see
+//     compareParsed). A deck that differs must be on the differences list with its reason,
+//     and every deck on it must differ, so the list cannot go stale.
 
 #include "analysis/NecOutputParser.h"
 #include "analysis/SolverCommand.h"
@@ -41,17 +46,18 @@ auto readFile(const fs::path& path) -> std::string
     return text.str();
 }
 
-auto readSkipList(const fs::path& path) -> std::map<std::string, std::string>
+// One file name per line, then # and the reason; lines starting with # are comments.
+auto readDeckList(const fs::path& path) -> std::map<std::string, std::string>
 {
-    std::map<std::string, std::string> skipped;
+    std::map<std::string, std::string> decks;
     std::istringstream lines(readFile(path));
     for (std::string line; std::getline(lines, line);) {
         const auto hash = line.find('#');
         auto name = line.substr(0, hash);
         name.erase(name.find_last_not_of(" \t\r") + 1);
-        if (!name.empty()) skipped[name] = hash == std::string::npos ? "" : line.substr(hash + 1);
+        if (!name.empty()) decks[name] = hash == std::string::npos ? "" : line.substr(hash + 1);
     }
-    return skipped;
+    return decks;
 }
 
 // Short and without spaces: nec2c takes file names of at most 75 characters.
@@ -65,7 +71,7 @@ auto deckName(const fs::path& source) -> std::string
 auto writeDecks(const fs::path& skipList, const fs::path& output, const std::vector<fs::path>& folders)
     -> int
 {
-    auto skipped = readSkipList(skipList);
+    auto skipped = readDeckList(skipList);
     fs::create_directories(output);
     std::vector<fs::path> sources;
     for (const auto& folder : folders)
@@ -109,14 +115,17 @@ auto writeDecks(const fs::path& skipList, const fs::path& output, const std::vec
     return failures == 0 && written > 0 ? 0 : 1;
 }
 
-// The text without the run time lines and line-end differences.
+// The text without the run time lines and line-end differences: nec2c's "... msec" lines,
+// and OpenNEC's "FILL= ... SEC.,  FACTOR= ... SEC." and "RUN TIME = ..." lines.
 auto comparableText(const std::string& text) -> std::vector<std::string>
 {
     std::vector<std::string> lines;
     std::istringstream stream(text);
     for (std::string line; std::getline(stream, line);) {
         line.erase(line.find_last_not_of(" \r") + 1);
-        if (line.find("msec") == std::string::npos) lines.push_back(line);
+        const auto timing = line.find("msec") != std::string::npos || line.find("RUN TIME =") != std::string::npos
+            || (line.find("FILL=") != std::string::npos && line.find("FACTOR=") != std::string::npos);
+        if (!timing) lines.push_back(line);
     }
     return lines;
 }
@@ -146,9 +155,18 @@ auto phaseClose(double first, double second, double tolerance) -> bool
     return std::abs(difference) <= tolerance;
 }
 
+enum class Basis {
+    // Two builds of one engine: R and X each within Relative of itself.
+    SameEngine,
+    // Two engines: R and X each within Relative of |Z|. Their matrix code sums in a different
+    // order, which near an antiresonance (|Z| in kΩ, X a few ohms) moves X by more than
+    // 1e-4 of itself while the impedance agrees to better than 1e-4 of |Z|.
+    Engines,
+};
+
 // Returns what was compared, as "3 frequencies, 93 segment currents, 222 pattern points".
-auto compareParsed(const std::string& first, const std::string& second, Differences& differences)
-    -> std::string
+auto compareParsed(const std::string& first, const std::string& second, Basis basis,
+    Differences& differences) -> std::string
 {
     constexpr auto Relative = 1e-4;
     constexpr auto GainDb = 0.02;
@@ -176,7 +194,8 @@ auto compareParsed(const std::string& first, const std::string& second, Differen
     for (std::size_t index = 0; index < a.feedpoints.size(); ++index) {
         const auto& x = a.feedpoints[index];
         const auto& y = b.feedpoints[index];
-        const auto floor = 1e-3;
+        const auto floor = basis == Basis::Engines
+            ? std::max(1e-3, Relative * std::max(std::abs(x.impedance), std::abs(y.impedance))) : 1e-3;
         if (!close(x.impedance.real(), y.impedance.real(), Relative, floor)
             || !close(x.impedance.imag(), y.impedance.imag(), Relative, floor))
             differences.add(describe("impedance", x.frequencyMHz, static_cast<int>(index),
@@ -217,13 +236,20 @@ auto compareParsed(const std::string& first, const std::string& second, Differen
         + std::to_string(a.radiation.size()) + " pattern points";
 }
 
-auto compare(bool strict, const fs::path& decks, const fs::path& first, const fs::path& second) -> int
+enum class Mode { Strict, Tolerance, Engines };
+
+// The differences list is read only for Mode::Engines.
+auto compare(Mode mode, const fs::path& differencesList, const fs::path& decks, const fs::path& first,
+    const fs::path& second) -> int
 {
+    auto listed = mode == Mode::Engines ? readDeckList(differencesList) : std::map<std::string, std::string>{};
     std::vector<std::string> names;
     for (const auto& entry : fs::directory_iterator(decks))
         if (entry.path().extension() == ".nec") names.push_back(entry.path().stem().string());
     std::ranges::sort(names);
     auto failed = 0;
+    auto matched = 0;
+    auto knownDifferences = 0;
     for (const auto& name : names) {
         const auto a = readFile(first / (name + ".out"));
         const auto b = readFile(second / (name + ".out"));
@@ -232,7 +258,7 @@ auto compare(bool strict, const fs::path& decks, const fs::path& first, const fs
         if (a.empty() || b.empty()) {
             differences.add(std::string("missing or empty output in ")
                 + (a.empty() ? first : second).string());
-        } else if (strict) {
+        } else if (mode == Mode::Strict) {
             const auto x = comparableText(a);
             const auto y = comparableText(b);
             if (x.size() != y.size()) differences.add("line counts differ: " + std::to_string(x.size())
@@ -241,18 +267,38 @@ auto compare(bool strict, const fs::path& decks, const fs::path& first, const fs
                 if (x[line] != y[line]) differences.add("line " + std::to_string(line + 1) + ":\n  " + x[line]
                     + "\n  " + y[line]);
         } else {
-            compared = compareParsed(a, b, differences);
+            compared = compareParsed(a, b, mode == Mode::Engines ? Basis::Engines : Basis::SameEngine,
+                differences);
         }
-        std::cout << (differences.lines.empty() ? "same " : "DIFFERENT ") << name
-                  << (compared.empty() ? "" : " (" + compared + ")") << '\n';
+        const auto reason = listed.find(name + ".nec");
+        const auto known = reason != listed.end();
+        const auto same = differences.lines.empty();
+        std::cout << (same ? (known ? "FAIL same " : "same ") : known ? "known difference " : "DIFFERENT ")
+                  << name << (compared.empty() ? "" : " (" + compared + ")") << '\n';
+        if (known) {
+            std::cout << "  " << (same ? "on the differences list but agrees; take it off:" : "listed:")
+                      << reason->second << '\n';
+            listed.erase(reason);
+        }
         for (std::size_t index = 0; index < std::min<std::size_t>(differences.lines.size(), 20); ++index)
             std::cout << "  " << differences.lines[index] << '\n';
         if (differences.lines.size() > 20)
             std::cout << "  … and " << differences.lines.size() - 20 << " more\n";
-        failed += differences.lines.empty() ? 0 : 1;
+        // A listed deck passes only while it still differs, so the list stays true.
+        failed += same == known ? 1 : 0;
+        if (known && !same) ++knownDifferences;
+        if (same && !known) ++matched;
     }
-    std::cout << names.size() - failed << " of " << names.size() << " decks match ("
-              << (strict ? "text" : "parsed numbers within tolerance") << ")\n";
+    for (const auto& [file, reason] : listed) {
+        std::cout << "FAIL " << file << " is on the differences list but was not found\n";
+        ++failed;
+    }
+    const auto described = mode == Mode::Strict ? "text" : mode == Mode::Engines
+        ? "parsed numbers within the engine tolerance" : "parsed numbers within tolerance";
+    std::cout << matched << " of "
+              << names.size() << " decks match (" << described << ")";
+    if (mode == Mode::Engines) std::cout << ", " << knownDifferences << " listed as known differences";
+    std::cout << '\n';
     return failed == 0 && !names.empty() ? 0 : 1;
 }
 
@@ -265,8 +311,13 @@ auto main(int argc, char* argv[]) -> int
         return writeDecks(arguments[1], arguments[2], {arguments.begin() + 3, arguments.end()});
     if (arguments.size() == 5 && arguments[0] == "compare"
         && (arguments[1] == "--strict" || arguments[1] == "--tolerance"))
-        return compare(arguments[1] == "--strict", arguments[2], arguments[3], arguments[4]);
-    std::cerr << "usage: necwb_nec2c_check decks <skip-list> <output-dir> <deck-dir>...\n"
-                 "       necwb_nec2c_check compare --strict|--tolerance <deck-dir> <output-a> <output-b>\n";
+        return compare(arguments[1] == "--strict" ? Mode::Strict : Mode::Tolerance, {}, arguments[2],
+            arguments[3], arguments[4]);
+    if (arguments.size() == 6 && arguments[0] == "compare" && arguments[1] == "--engines")
+        return compare(Mode::Engines, arguments[2], arguments[3], arguments[4], arguments[5]);
+    std::cerr << "usage: necwb_engine_check decks <skip-list> <output-dir> <deck-dir>...\n"
+                 "       necwb_engine_check compare --strict|--tolerance <deck-dir> <output-a> <output-b>\n"
+                 "       necwb_engine_check compare --engines <differences> <deck-dir> <nec2c-output> "
+                 "<onec-output>\n";
     return 2;
 }

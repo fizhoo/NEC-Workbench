@@ -69,14 +69,13 @@ WorkbenchToolBar::WorkbenchToolBar(const Actions& actions, QWidget* parent)
     });
 }
 
-void WorkbenchToolBar::setBackend(const QString& backendId, const QString& label,
+void WorkbenchToolBar::setBackend(const QString& backendId, const QHash<QString, QString>& labels,
     const QString& description)
 {
     backendId_ = backendId;
     const QSignalBlocker blocker(backend_);
-    // Only the engine in use is named for where it was found, as in "nec2c (bundled)".
     for (const auto& [name, id] : AnalysisSetupEditor::backends())
-        backend_->setItemText(backend_->findData(id), id == backendId ? label : name);
+        backend_->setItemText(backend_->findData(id), labels.value(id, name));
     const auto index = backend_->findData(backendId);
     if (index >= 0) backend_->setCurrentIndex(index);
     backend_->setToolTip(tr("Calculation engine: %1").arg(description));

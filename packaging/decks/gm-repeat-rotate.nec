@@ -1,0 +1,10 @@
+CM GM with three repeats, rotation only, from tag 1 (ITS 1): copies of the wire at
+CM x = 1 m rotated 90, 180 and 270 degrees about z.
+CE
+GW 1 5 1 0 0 1 0 1 0.001
+GM 10 3 0 0 90 0 0 0 1
+GE 0
+EX 0 1 3 0 1 0
+FR 0 1 0 0 100 0
+RP 0 7 4 1000 0 0 15 90
+EN

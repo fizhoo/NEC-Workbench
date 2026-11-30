@@ -43,10 +43,17 @@ jobs:
       - name: Download Qt source
         run: packaging/qt-sources.sh "$QT_VERSION" qt-src qtbase qtsvg
 
-      - name: Build bundled nec2c
+      # The bundled engines (packaging/engines): nec2c, with a second build by upstream's
+      # autotools to compare against, and OpenNEC without BLAS and without OpenMP (its recipe
+      # says how).
+      - name: Build bundled engines
         run: |
-          packaging/nec2c/build.sh nec2c-bin nec2c-src
-          packaging/nec2c/reference-build.sh nec2c-reference nec2c-src
+          packaging/engines/build.sh nec2c engines-bin nec2c-src
+          packaging/engines/nec2c/reference-build.sh nec2c-reference nec2c-src
+          packaging/engines/build.sh opennec engines-bin opennec-src
+          if ldd engines-bin/onec | grep -Ev 'linux-vdso|libc\.so|libm\.so|ld-linux'; then
+            echo "::error title=OpenNEC build::onec links more than libc and libm"; exit 1
+          fi
 
       - name: Configure
         run: >-
@@ -65,10 +72,17 @@ jobs:
       - name: Stage application
         run: |
           cmake --install build --prefix AppDir/usr
-          install -m 755 nec2c-bin/nec2c AppDir/usr/bin/nec2c
-          install -m 644 nec2c-bin/nec2c-build.txt AppDir/usr/bin/nec2c-build.txt
+          for engine in nec2c onec; do
+            install -D -m 755 engines-bin/$engine AppDir/usr/bin/solvers/$engine
+            install -m 644 engines-bin/$engine-build.txt AppDir/usr/bin/solvers/$engine-build.txt
+          done
           install -m 644 THIRD_PARTY_LICENSES.txt AppDir/usr/share/licenses/nec-workbench/THIRD_PARTY_LICENSES.txt
 
+      # The engines are in usr/bin/solvers, where linuxdeploy leaves them as they are (it sets
+      # the RPATH of executables directly in usr/bin), and are not given to it as executables:
+      # they need only libc and libm, which an AppImage never bundles, and their build
+      # information holds each one's SHA-256, which the package check compares with the file
+      # shipped.
       - name: Package AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -79,7 +93,6 @@ jobs:
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
-            --executable AppDir/usr/bin/nec2c \
             --desktop-file packaging/nec-workbench.desktop \
             --icon-file packaging/nec-workbench.svg \
             --plugin qt
@@ -90,7 +103,7 @@ jobs:
             curl -sSfL -o icu-LICENSE "https://raw.githubusercontent.com/unicode-org/icu/release-$major-1/icu4c/LICENSE"
             icu=(--icu-license icu-LICENSE)
           fi
-          CI_STEP_NOTICE=1 packaging/nec2c/ci-step.sh "Linux license notices" python3 -I packaging/qt-notices.py \
+          CI_STEP_NOTICE=1 packaging/ci-step.sh "Linux license notices" python3 -I packaging/qt-notices.py \
             --platform linux --deployed AppDir/usr --qt-version "$QT_VERSION" \
             --qt-source "qt-src/qtbase-everywhere-src-$QT_VERSION.tar.xz" \
             --qt-source "qt-src/qtsvg-everywhere-src-$QT_VERSION.tar.xz" \
@@ -102,34 +115,46 @@ jobs:
           mv "$appimage" "$PACKAGE"
 
       # The package as a user gets it: a fresh folder whose path has a space, fresh settings,
-      # no nec2c on the PATH. The AppImage must start Workbench's main window under Xvfb with
-      # the xcb platform plugin, and its license notices must name the Qt it runs on; and
-      # Workbench must find the bundled nec2c, read its version, solve, find the examples
+      # no nec2c or onec on the PATH. The AppImage must start Workbench's main window under Xvfb
+      # with the xcb platform plugin and name both bundled engines, and its license notices must
+      # name the Qt it runs on; and Workbench must find the bundled nec2c and onec, read their
+      # versions from their build information, solve with each, find the examples
       # (exactly the repository's) and solve one, find the user guide and the two pages it
       # links to, and stop a run with Stop and a timeout.
       - name: Check package
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          if command -v nec2c; then echo "nec2c is on the PATH; the check needs a clean runner"; exit 1; fi
+          for engine in nec2c onec; do
+            if command -v $engine; then echo "$engine is on the PATH; the check needs a clean runner"; exit 1; fi
+          done
           check="$RUNNER_TEMP/package check"
           mkdir -p "$check/home"
           cp "$PACKAGE" "$check/"
           cd "$check"
           "./$PACKAGE" --appimage-extract > /dev/null
-          test -x squashfs-root/usr/bin/nec2c
-          test -f squashfs-root/usr/bin/nec2c-build.txt
+          for engine in nec2c onec; do
+            test -x squashfs-root/usr/bin/solvers/$engine
+            test -f squashfs-root/usr/bin/solvers/$engine-build.txt
+          done
           grep -q '^Exec=nec-workbench' squashfs-root/*.desktop
           diff <(git -C "$GITHUB_WORKSPACE" -c core.quotePath=off ls-files 'examples/*.nec' | sed 's|^examples/||' | sort) \
             <(ls squashfs-root/usr/share/nec-workbench/examples | sort)
           diff <(printf '%s\n' nec-card-support.md nec-validation-reference.md user-guide.md) \
             <(ls squashfs-root/usr/share/nec-workbench/doc | sort)
           export HOME="$check/home" XDG_CONFIG_HOME="$check/home/.config"
-          step="$GITHUB_WORKSPACE/packaging/nec2c/ci-step.sh"
+          step="$GITHUB_WORKSPACE/packaging/ci-step.sh"
           CI_STEP_NOTICE=1 $step "Linux startup check" \
             xvfb-run -a env QT_QPA_PLATFORM=xcb "./$PACKAGE" --startup-check > startup.txt
           cat startup.txt
           grep -q '^PASS main window shown: platform plugin xcb, Qt ' startup.txt
+          # Both bundled engines, by their build information, at the pinned versions.
+          engines=$(for engine in nec2c opennec; do
+            (. "$GITHUB_WORKSPACE/packaging/engines/$engine/engine"; echo "$executable $version (${commit:0:7})")
+          done | paste -sd ',' | sed 's/,/, /g')
+          if ! grep -qxF "bundled engines: $engines" startup.txt; then
+            echo "::error title=Linux startup check::expected bundled engines: $engines"; exit 1
+          fi
           qt=$(sed -n 's/^PASS .*, Qt \([0-9.]*\),.*/\1/p' startup.txt)
           licenses=squashfs-root/usr/share/licenses/nec-workbench/THIRD_PARTY_LICENSES.txt
           if ! grep -qx "Qt $qt" "$licenses"; then
@@ -142,32 +167,38 @@ jobs:
       # build system and the same flags: the text must match, run times aside.
       - name: Compare packaged nec2c with a reference build
         run: |
-          step=packaging/nec2c/ci-step.sh
-          $step "decks" build/necwb_nec2c_check decks packaging/nec2c/skip-list.txt decks examples packaging/nec2c/decks
-          $step "packaged run" packaging/nec2c/run-decks.sh "$RUNNER_TEMP/package check/squashfs-root/usr/bin/nec2c" decks out-packaged
-          $step "reference run" packaging/nec2c/run-decks.sh nec2c-reference/nec2c decks out-reference
-          CI_STEP_NOTICE=1 $step "packaged vs reference" build/necwb_nec2c_check compare --strict decks out-packaged out-reference
+          step=packaging/ci-step.sh
+          packaged="$RUNNER_TEMP/package check/squashfs-root/usr/bin/solvers"
+          $step "decks" build/necwb_engine_check decks packaging/decks/skip-list.txt decks examples packaging/decks
+          $step "packaged nec2c run" packaging/engines/run-decks.sh nec2c "$packaged/nec2c" decks out-packaged/nec2c
+          $step "packaged onec run" packaging/engines/run-decks.sh opennec "$packaged/onec" decks out-packaged/opennec
+          $step "reference run" packaging/engines/run-decks.sh nec2c nec2c-reference/nec2c decks out-reference
+          CI_STEP_NOTICE=1 $step "packaged vs reference" build/necwb_engine_check compare --strict decks out-packaged/nec2c out-reference
 
-      - name: Pack nec2c source
-        run: packaging/nec2c/source-archive.sh dist nec2c-src
-
-      # The source archive alone must rebuild nec2c with no network, and the rebuilt nec2c
-      # must give the packaged one's results, as text.
-      - name: Rebuild nec2c offline from the source archive
+      - name: Pack engine sources
         run: |
-          rebuild="$RUNNER_TEMP/offline rebuild"
-          mkdir -p "$rebuild"
-          tar -xzf dist/nec2c-*-source.tar.gz -C "$rebuild"
-          cd "$rebuild"/nec2c-*-source
-          test -s BUILDING.txt
-          unshare --map-root-user --net bash -c \
-            'if curl -sI --max-time 5 https://github.com > /dev/null 2>&1; then echo "network reachable"; exit 1; fi
-             packaging/nec2c/build.sh out nec2c'
-          cd "$GITHUB_WORKSPACE"
-          step=packaging/nec2c/ci-step.sh
-          $step "rebuilt run" packaging/nec2c/run-decks.sh "$rebuild"/nec2c-*-source/out/nec2c decks out-rebuilt
-          CI_STEP_NOTICE=1 $step "Offline source rebuild vs packaged" \
-            build/necwb_nec2c_check compare --strict decks out-packaged out-rebuilt
+          packaging/engines/source-archive.sh nec2c dist nec2c-src
+          packaging/engines/source-archive.sh opennec dist opennec-src
+
+      # Each engine's source archive alone must rebuild it with no network, and the rebuilt
+      # engine must give the packaged one's results, as text.
+      - name: Rebuild the engines offline from their source archives
+        run: |
+          step=packaging/ci-step.sh
+          for engine in nec2c opennec; do
+            executable=$(. packaging/engines/$engine/engine; echo "$executable")
+            rebuild="$RUNNER_TEMP/offline rebuild/$engine"
+            mkdir -p "$rebuild"
+            tar -xzf dist/$executable-*-source.tar.gz -C "$rebuild"
+            source=$(echo "$rebuild"/$executable-*-source)
+            test -s "$source/BUILDING.txt"
+            (cd "$source" && unshare --map-root-user --net bash -c \
+              'if curl -sI --max-time 5 https://github.com > /dev/null 2>&1; then echo "network reachable"; exit 1; fi
+               packaging/engines/build.sh "$0" out "$0"' $engine)
+            $step "rebuilt $engine run" packaging/engines/run-decks.sh $engine "$source/out/$executable" decks out-rebuilt/$engine
+            CI_STEP_NOTICE=1 $step "Offline $engine source rebuild vs packaged" \
+              build/necwb_engine_check compare --strict decks out-packaged/$engine out-rebuilt/$engine
+          done
 
       - name: Upload Linux package
         uses: actions/upload-artifact@v6
@@ -175,6 +206,6 @@ jobs:
           name: NEC-Workbench-Linux-x86_64
           path: |
             ${{ env.PACKAGE }}
-            dist/nec2c-*-source.tar.gz
+            dist/*-source.tar.gz
           if-no-files-found: error
           retention-days: 14

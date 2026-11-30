@@ -2,7 +2,9 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 namespace necwb::ui {
 
@@ -18,6 +20,11 @@ struct LocatedSolver {
     // A chosen path that is gone, or nothing found.
     [[nodiscard]] auto missing() const -> bool;
 };
+
+// The engines Workbench can run, by id: nec2 (nec2c), opennec (onec), nec2dxs.
+[[nodiscard]] auto solverIds() -> QStringList;
+// The engines the packages bundle (packaging/engines), each with an <executable>-build.txt.
+[[nodiscard]] auto bundledSolverIds() -> QStringList;
 
 // The application folder is Workbench's own by default.
 [[nodiscard]] auto locateSolver(const QString& backendId, const QString& chosenPath,
@@ -37,16 +44,24 @@ struct LocatedSolver {
 
 // The name users see for an engine id; ids stay internal.
 [[nodiscard]] auto solverName(const QString& backendId) -> QString;
-// "nec2c (bundled)" when the bundled copy is the one in use, else the engine's name.
+// The engine list's label: "nec2c 1.3.3 (bundled)" or "OpenNEC 2.5.0 (bundled)" for a bundled
+// build, by its build information; "OpenNEC 2.6.0" for another build, by its own version
+// answer; the engine's name while that is asked or when it cannot be told.
 [[nodiscard]] auto solverLabel(const QString& backendId, const LocatedSolver& located) -> QString;
+// Every engine's label, by id, for the engines found with these chosen paths.
+[[nodiscard]] auto solverLabels(const QHash<QString, QString>& chosenPaths) -> QHash<QString, QString>;
 // "nec2c 1.3.3 (55be1e0) · bundled · /path", for the engine list's tooltip and the Run log.
 [[nodiscard]] auto solverDescription(const QString& backendId, const LocatedSolver& located) -> QString;
-// The bundled nec2c for Help › About.
+// The bundled builds beside this Workbench, by their build information:
+// "nec2c 1.3.3 (55be1e0)", "onec 2.5.0 (ad63b74)".
+[[nodiscard]] auto bundledBuilds(const QString& applicationDirectory = {}) -> QStringList;
+// The bundled engines for Help › About.
 [[nodiscard]] auto bundledSolverSummary() -> QString;
 
-// Each executable's version: from the nec2c-build.txt written beside a bundled build, or
-// from the engine's version option, asked in the background with a short timeout and kept
-// by path, size and modification time.
+// Each executable's version: from the <executable>-build.txt that packaging/engines/build.sh
+// writes beside a bundled build, which is read only for the executable it describes (the
+// same name and SHA-256), or else from the engine's version option, asked in the background
+// with a short timeout. Kept by engine, path, size and modification time.
 class SolverVersions final : public QObject {
     Q_OBJECT
 
@@ -55,6 +70,8 @@ public:
 
     // The version, "version unknown" when it cannot be told, or empty while it is asked.
     [[nodiscard]] auto version(const QString& backendId, const QString& path) -> QString;
+    // Whether the version came from build information, so the executable is a bundled build.
+    [[nodiscard]] auto isBundledBuild(const QString& backendId, const QString& path) -> bool;
 
 signals:
     void versionFound();
@@ -63,6 +80,7 @@ private:
     SolverVersions() = default;
 
     QHash<QString, QString> versions_;
+    QSet<QString> built_;
 };
 
 }

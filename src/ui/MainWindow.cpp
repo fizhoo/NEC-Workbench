@@ -4213,7 +4213,7 @@ void MainWindow::refreshEngine()
     // Settings load before the toolbar exists.
     if (toolBar_ == nullptr) return;
     const auto located = locateSolver(solverBackendId_, solverExecutablePaths_);
-    toolBar_->setBackend(solverBackendId_, solverLabel(solverBackendId_, located),
+    toolBar_->setBackend(solverBackendId_, solverLabels(solverExecutablePaths_),
         solverDescription(solverBackendId_, located));
 }
 

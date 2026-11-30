@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fails unless a Windows executable imports only DLLs that come with Windows, so the bundled
-# nec2c.exe runs with nothing else installed.
+# Fails unless a Windows executable imports only DLLs that come with Windows, so a bundled
+# engine (nec2c.exe, onec.exe) runs with nothing else installed.
 # Usage: check-imports.sh <executable>
 set -euo pipefail
 imports=$(objdump -p "$1" | awk '/DLL Name:/ { print $3 }')

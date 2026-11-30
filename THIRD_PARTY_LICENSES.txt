@@ -2,10 +2,10 @@ THIRD-PARTY SOFTWARE DISTRIBUTED WITH NEC WORKBENCH
 ===================================================
 
 NEC Workbench itself is licensed under the GNU General Public License version 3 or later
-(see LICENSE). The packages also contain the following separate program, nec2c. Each
-package adds, after the GNU General Public License text below, a section on the Qt
-libraries and any other libraries it contains, generated from the package itself when it
-is built (packaging/qt-notices.py).
+(see LICENSE). The packages also contain the following two separate programs, nec2c and
+OpenNEC. Each package adds, after the GNU General Public License text below, a section on
+the Qt libraries and any other libraries it contains, generated from the package itself
+when it is built (packaging/qt-notices.py).
 
 
 nec2c
@@ -18,9 +18,9 @@ What:    nec2c, the C translation of the NEC-2 antenna analysis program, by Neok
 Version: 1.3.3, commit 55be1e0e3fe5ee9dad4ce6050711450d19c562fd
 Source:  https://github.com/KJ7LNW/nec2c/tree/55be1e0e3fe5ee9dad4ce6050711450d19c562fd
          The exact source of the bundled build, with the scripts, Windows compatibility
-         headers and settings it was built with (packaging/nec2c in the NEC Workbench
-         source), is attached to each NEC Workbench release as
-         nec2c-1.3.3-55be1e0-source.tar.gz.
+         headers and settings it was built with (packaging/engines and
+         packaging/engines/nec2c in the NEC Workbench source), is attached to each NEC
+         Workbench release as nec2c-1.3.3-55be1e0-source.tar.gz.
 
 nec2c states its license in two places, which this notice quotes as they stand without
 deciding between them.
@@ -35,12 +35,66 @@ Its README says, under "7. License:":
   Domain or at least use an open license like GPL or BSD.
 
 
+OpenNEC
+-------
+
+What:    OpenNEC (onec), a C antenna analysis program descended from NEC-2, by Maury
+         Markowitz. NEC Workbench runs it as a separate program (onec, or onec.exe on
+         Windows) beside the Workbench executable; it is not linked into Workbench. The
+         bundled build uses OpenNEC's own matrix code: no BLAS or LAPACK library and no
+         OpenMP runtime is in it or in the packages.
+Version: 2.5.0 (tag v.2.5.0b), commit ad63b7473146097d8d5b3ed395d69ee9cd83134d
+Source:  https://github.com/maurymarkowitz/OpenNEC/tree/ad63b7473146097d8d5b3ed395d69ee9cd83134d
+         The exact source of the bundled build, with the scripts and settings it was built
+         with (packaging/engines and packaging/engines/opennec in the NEC Workbench
+         source), is attached to each NEC Workbench release as
+         onec-2.5.0-ad63b74-source.tar.gz.
+
+OpenNEC's LICENSE file, as it stands at that commit:
+
+  Copyright © 2026 Maury Markowitz
+
+  This software is released under the MIT license:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this
+  software and associated documentation files (the “Software”), to deal in the Software
+  without restriction, including without limitation the rights to use, copy, modify,
+  merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to the following
+  conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies
+  or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+  PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+  HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+  CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+  THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+  https://opensource.org/license/mit
+
+  Original NEC-2 source licence:
+
+  Numerical Electromagnetics Code, Version 2 (NEC-2)
+  Written in FORTRAN by G. J. Burke and A. J. Poggio
+  Lawrence Livermore National Laboratory, 1981.
+
+  NEC-2 was released publicly without formal copyright restrictions
+  and is understood to be in the public domain. To the extent any
+  copyright may apply, this code is provided here with all rights
+  waived and may be used, modified, and redistributed without
+  restriction.
+
+
 MinGW-w64 runtime (Windows package only)
 ----------------------------------------
 
-The Windows nec2c.exe is linked statically with the MinGW-w64 C runtime start-up code and
-the GCC runtime support library. Their license notices are added below this section in the
-Windows package when it is built.
+The Windows nec2c.exe and onec.exe are linked statically with the MinGW-w64 C runtime
+start-up code, the GCC runtime support library and, for onec.exe, the winpthreads
+library. Their license notices are added below this section in the Windows package when
+it is built.
 
 
 GNU GENERAL PUBLIC LICENSE, VERSION 3 (nec2c's COPYING)

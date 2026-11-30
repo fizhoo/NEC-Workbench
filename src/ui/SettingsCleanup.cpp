@@ -27,7 +27,7 @@ void retireWindowSettings(QSettings& settings)
 
 // Version 2: Workbench used to save the nec2c and OpenNEC it found on the PATH as if the user
 // had picked them. A saved path that is what the PATH gives today is dropped, so the bundled
-// nec2c is found first; any other saved path, and the engine, stay.
+// engines are found first; any other saved path, and the engine, stay.
 void retireFoundSolverPaths(QSettings& settings)
 {
     for (const auto& [backendId, name] : {std::pair{"nec2", "nec2c"}, std::pair{"opennec", "onec"}}) {

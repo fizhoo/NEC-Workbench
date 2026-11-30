@@ -2,8 +2,9 @@ name: Release
 
 # A pushed v* tag builds the Linux AppImage and the Windows ZIP from that tag with the
 # packaging workflows, which also run the startup and package checks; compares the results
-# of the nec2c inside the two packages (nec2c.yml); and publishes a GitHub release with both
-# packages, the nec2c source archive and SHA256SUMS.txt, using docs/release-notes/<tag>.md
+# of the engines inside the two packages (engines.yml: nec2c and OpenNEC); and publishes a
+# GitHub release with both packages, the nec2c and OpenNEC source archives and
+# SHA256SUMS.txt, using docs/release-notes/<tag>.md
 # as its body. Nothing is published unless every build, check and comparison passes.
 # Publishing is safe to re-run (packaging/publish-release.sh): it resumes a draft for the
 # tag and never changes a published release.
@@ -63,17 +64,18 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/windows.yml
 
-  # The Windows nec2c against the Linux one, both taken from the packages above.
-  nec2c:
-    name: nec2c in the packages
+  # The Windows engines against the Linux ones, and OpenNEC against nec2c, all taken from the
+  # packages above.
+  engines:
+    name: Engines in the packages
     needs: [linux, windows]
-    uses: ./.github/workflows/nec2c.yml
+    uses: ./.github/workflows/engines.yml
     with:
       packaged: true
 
   publish:
     name: ${{ needs.prepare.outputs.dry-run == 'true' && 'Dry run' || 'Publish' }}
-    needs: [prepare, linux, windows, nec2c]
+    needs: [prepare, linux, windows, engines]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -94,10 +96,12 @@ jobs:
           mkdir release
           cp "artifacts/NEC-Workbench-Linux-x86_64/NEC-Workbench-$VERSION-x86_64.AppImage" release/
           cp "artifacts/NEC-Workbench-Windows-x64/NEC-Workbench-$VERSION-windows-x64.zip" release/
-          sources=(artifacts/NEC-Workbench-Linux-x86_64/dist/nec2c-*-source.tar.gz)
-          test "${#sources[@]}" -eq 1 && test -f "${sources[0]}"
-          cp "${sources[0]}" release/
-          test "$(ls release | wc -l)" -eq 3
+          for engine in nec2c onec; do
+            sources=(artifacts/NEC-Workbench-Linux-x86_64/dist/$engine-*-source.tar.gz)
+            test "${#sources[@]}" -eq 1 && test -f "${sources[0]}"
+            cp "${sources[0]}" release/
+          done
+          test "$(ls release | wc -l)" -eq 4
           (cd release && sha256sum -- * > ../SHA256SUMS.txt) && mv SHA256SUMS.txt release/
           # The notes' first heading is the release title; the rest is its body.
           notes="docs/release-notes/$TAG.md"

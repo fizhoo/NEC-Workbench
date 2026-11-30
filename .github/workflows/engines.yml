@@ -1,0 +1,185 @@
+name: Engine Results
+
+# The bundled engines (packaging/engines: nec2c and OpenNEC) must compute the same on Windows
+# as on Linux: the MinGW-w64 builds must not change results. Both are built with
+# packaging/engines/build.sh, as the packages are, run on the same decks, and their parsed
+# results compared, each engine Windows against Linux. OpenNEC is also compared with nec2c,
+# within the engine tolerance of necwb_engine_check compare --engines; the decks where they
+# differ beyond it are listed, with the reason, in packaging/decks/engine-differences.txt.
+#
+# Called with packaged: true (by the release workflow), it takes the engines out of the
+# AppImage and the ZIP built earlier in the same run instead of building them.
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      packaged:
+        description: Compare the engines in this run's packages instead of building them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux decks and results
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install --yes ninja-build
+      - name: Build the check tool
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNECWB_BUILD_GUI=OFF -DNECWB_BUILD_TESTS=ON
+          cmake --build build --target necwb_engine_check
+      - name: Build the engines
+        if: ${{ !inputs.packaged }}
+        run: |
+          packaging/engines/build.sh nec2c engines-bin nec2c-src
+          packaging/engines/build.sh opennec engines-bin opennec-src
+      - name: Download the Linux package
+        if: ${{ inputs.packaged }}
+        uses: actions/download-artifact@v6
+        with:
+          name: NEC-Workbench-Linux-x86_64
+          path: package
+      - name: Take the engines out of the AppImage
+        if: ${{ inputs.packaged }}
+        run: |
+          appimage=$(ls package/NEC-Workbench-*-x86_64.AppImage)
+          chmod +x "$appimage"
+          (cd package && "../$appimage" --appimage-extract > /dev/null)
+          mkdir -p engines-bin
+          for engine in nec2c onec; do
+            cp package/squashfs-root/usr/bin/solvers/$engine engines-bin/$engine
+            echo "$engine from $appimage: $(engines-bin/$engine -v)"
+          done
+      - name: Write decks and run them
+        run: |
+          step=packaging/ci-step.sh
+          $step "decks" build/necwb_engine_check decks packaging/decks/skip-list.txt decks examples packaging/decks
+          $step "Linux nec2c run" packaging/engines/run-decks.sh nec2c engines-bin/nec2c decks out-linux/nec2c
+          $step "Linux onec run" packaging/engines/run-decks.sh opennec engines-bin/onec decks out-linux/opennec
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engines-linux
+          path: |
+            decks
+            out-linux
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows results
+    needs: linux
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: engines-linux
+          path: linux
+      - uses: msys2/setup-msys2@v2
+        if: ${{ !inputs.packaged }}
+        with:
+          msystem: MINGW64
+          update: true
+          install: git make mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+      - name: Build the engines and run the decks
+        if: ${{ !inputs.packaged }}
+        shell: msys2 {0}
+        run: |
+          step=packaging/ci-step.sh
+          for engine in nec2c opennec; do
+            $step "$engine build" packaging/engines/build.sh $engine engines-bin $engine-src
+          done
+          $step "nec2c imports" packaging/engines/check-imports.sh engines-bin/nec2c.exe
+          $step "onec imports" packaging/engines/check-imports.sh engines-bin/onec.exe
+          $step "Windows nec2c run" packaging/engines/run-decks.sh nec2c engines-bin/nec2c.exe linux/decks out-windows/nec2c
+          $step "Windows onec run" packaging/engines/run-decks.sh opennec engines-bin/onec.exe linux/decks out-windows/opennec
+      - name: Download the Windows package
+        if: ${{ inputs.packaged }}
+        uses: actions/download-artifact@v6
+        with:
+          name: NEC-Workbench-Windows-x64
+          path: package
+      - name: Unpack the ZIP
+        if: ${{ inputs.packaged }}
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem package/NEC-Workbench-*-windows-x64.zip
+          Expand-Archive $zip.FullName -DestinationPath unpacked
+          Write-Output "nec2c.exe and onec.exe from $($zip.Name)"
+      - name: Run the decks with the ZIP's engines
+        if: ${{ inputs.packaged }}
+        shell: bash
+        run: |
+          step=packaging/ci-step.sh
+          $step "Windows nec2c run" packaging/engines/run-decks.sh nec2c unpacked/solvers/nec2c.exe linux/decks out-windows/nec2c
+          $step "Windows onec run" packaging/engines/run-decks.sh opennec unpacked/solvers/onec.exe linux/decks out-windows/opennec
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engines-windows
+          path: out-windows
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    name: Compare Windows with Linux, and OpenNEC with nec2c
+    needs: [linux, windows]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the check tool
+        run: |
+          sudo apt-get update && sudo apt-get install --yes ninja-build
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNECWB_BUILD_GUI=OFF -DNECWB_BUILD_TESTS=ON
+          cmake --build build --target necwb_engine_check
+      - uses: actions/download-artifact@v6
+        with:
+          name: engines-linux
+          path: linux
+      - uses: actions/download-artifact@v6
+        with:
+          name: engines-windows
+          path: windows
+      # Each engine on Windows against itself on Linux. Same counts of frequencies, segments
+      # and pattern points; impedances and currents within 1e-4 relative (with floors near
+      # zero), gains within 0.02 dB, phases mod 360°.
+      - name: Compare Windows with Linux
+        env:
+          CI_STEP_NOTICE: '1'
+        run: |
+          for engine in nec2c opennec; do
+            packaging/ci-step.sh "$engine Windows vs Linux${{ inputs.packaged && ' (packaged)' || '' }}" \
+              build/necwb_engine_check compare --tolerance linux/decks linux/out-linux/$engine windows/$engine
+          done
+      # OpenNEC against nec2c, on each platform: impedance within 1e-4 of |Z|, the rest as
+      # above. A deck that differs must be on engine-differences.txt with its reason, and a
+      # deck on it must still differ.
+      - name: Compare OpenNEC with nec2c
+        env:
+          CI_STEP_NOTICE: '1'
+        run: |
+          differences=packaging/decks/engine-differences.txt
+          packaging/ci-step.sh "OpenNEC vs nec2c (Linux)" build/necwb_engine_check compare --engines \
+            $differences linux/decks linux/out-linux/nec2c linux/out-linux/opennec
+          packaging/ci-step.sh "OpenNEC vs nec2c (Windows)" build/necwb_engine_check compare --engines \
+            $differences linux/decks windows/nec2c windows/opennec
+      # Printed digits can differ in the last place where the values are near zero (pattern
+      # nulls); the parsed comparison above is the check, this is a record.
+      - name: Compare text, for the record
+        run: |
+          for engine in nec2c opennec; do
+            build/necwb_engine_check compare --strict linux/decks linux/out-linux/$engine windows/$engine > text-$engine.txt || true
+            cat text-$engine.txt
+            echo "::notice title=$engine Windows vs Linux (text)::$(grep -E '^(same|DIFFERENT) |decks match' text-$engine.txt | sed -e ':a;N;$!ba;s/\n/%0A/g')"
+          done

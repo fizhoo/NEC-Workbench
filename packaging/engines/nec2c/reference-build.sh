@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds nec2c a second way, with upstream's own autotools and the same flags as build.sh,
+# Builds nec2c a second way, with upstream's own autotools and the same flags as its recipe,
 # from a pinned checkout made by build.sh. Its output must match the bundled build's.
 # Usage: reference-build.sh <output-directory> <source-directory>
 set -euo pipefail

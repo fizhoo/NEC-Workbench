@@ -23,26 +23,45 @@ focuses on workflow and behavior that is not obvious from an individual control.
    open that view in the center. Use the **Runs** tab and Run Review for archived
    input and historical raw output.
 
-NEC Workbench comes with **nec2c**, so it runs out of the box: there is nothing else to
-install or configure. nec2c is a separate program shipped with Workbench (on Windows
-`nec2c.exe` in the `solvers` folder beside `nec-workbench.exe`), run once per analysis, so a solver crash or error never takes
-Workbench down and **Stop** always ends a run. The engine list beside Run then shows
-**nec2c (bundled)**; hover it to see the version and the executable in use.
+### Calculation Engine
 
-To use another engine, choose **Configure…** in the engine list and pick **OpenNEC**,
-**4nec2 NEC2dXS**, or your own `nec2c`, then type or browse to its executable. Workbench
+NEC Workbench comes with two engines, so it runs out of the box: there is nothing else to
+install or configure.
+
+- **nec2c 1.3.3**, the default: the C translation of NEC-2.
+- **OpenNEC 2.5.0** (`onec`): a maintained NEC-2 descendant that also accepts the 4nec2
+  extensions it implements. The bundled build uses OpenNEC's own matrix code, without BLAS
+  and without OpenMP, so it needs no other libraries and gives the same results on Windows
+  and Linux. One known difference from nec2c: OpenNEC 2.5.0 places the copies of a `GM`
+  card with two or more repeats wrongly (every copy after the first on top of the first),
+  so check such models with nec2c.
+
+Each is a separate program shipped with Workbench (on Windows `nec2c.exe` and `onec.exe`
+in the `solvers` folder beside `nec-workbench.exe`, and in the AppImage's `solvers` folder), run
+once per analysis, so a solver crash or error never takes Workbench down and **Stop**
+always ends a run. The engine list beside Run shows them as **nec2c 1.3.3 (bundled)** and
+**OpenNEC 2.5.0 (bundled)**, the versions read from the build information shipped beside
+each; hover the list to see the version, commit and executable of the engine in use.
+Choose OpenNEC there to use it; nec2c stays selected until you do.
+
+To use your own build of an engine, such as an OpenNEC built with BLAS (OpenBLAS, MKL or
+Accelerate) and OpenMP, which is much faster on large models, build it as OpenNEC's README
+describes, then choose **Configure…** in the engine list, pick **OpenNEC** and type or
+browse to your `onec`. The list then labels it by its own `--version` answer, such as
+**OpenNEC 2.6.0**, never as bundled; clear the path to go back to the bundled OpenNEC. The
+same works for your own `nec2c` and for **4nec2 NEC2dXS**. Workbench
 looks for each engine's executable in this order: the path you chose, the copy that
 came with Workbench (in the `solvers` folder beside it, then beside it), then the
 system PATH. Only a path you type or browse to is saved; a found one is looked up again at
 each start, since a Linux AppImage mounts at a new place each time and a Windows folder
 can move. You can put your own engine, such as `Nec2dXS1k5.exe`, in the Windows folder's
 `solvers` folder and browse to it: Workbench remembers it relative to its folder, so it
-still works when you move the folder. The bundled nec2c and paths inside the AppImage are
-never saved. Clear the path to go back to the bundled nec2c. If a path you chose no longer
+still works when you move the folder. The bundled engines and paths inside the AppImage are
+never saved. Clear the path to go back to the bundled engine. If a path you chose no longer
 exists, Workbench says so in the status bar and under **Problems** rather than switching
 to another engine. The **Run log** starts with the engine, its version and its path,
 and each run records the engine version it was made with. **Help → About** lists the
-bundled nec2c's version.
+bundled engines' versions.
 
 NEC-4 and NEC-5 are licensed programs that Workbench does not ship; support for running
 a copy you supply is planned.
@@ -529,8 +548,8 @@ rewriting the authored `FR` card.
 ### Solver
 
 Select the engine and, if you want one other than the one found, its executable. Each
-engine remembers the path you chose; leave it empty to use the bundled nec2c or the
-engine found on the PATH, shown greyed in the field. The engine selection controls
+engine remembers the path you chose; leave it empty to use the bundled nec2c or OpenNEC,
+or the engine found on the PATH, shown greyed in the field. The engine selection controls
 command-line or standard-input behavior; Workbench does not infer protocol from the
 executable filename.
 

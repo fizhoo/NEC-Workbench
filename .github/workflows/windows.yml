@@ -26,19 +26,24 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: git mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+          install: git make mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
 
-      # The MINGW64 gcc (x86_64-w64-mingw32), linked statically; build.sh refuses MSYS gcc.
-      - name: Build bundled nec2c
+      # The bundled engines (packaging/engines): nec2c and OpenNEC, with the MINGW64 gcc
+      # (x86_64-w64-mingw32), linked statically, so each imports only Windows DLLs; build.sh
+      # refuses MSYS gcc. OpenNEC without BLAS and without OpenMP (its recipe says how).
+      - name: Build bundled engines
         shell: msys2 {0}
         run: |
-          step=packaging/nec2c/ci-step.sh
-          $step "nec2c build" packaging/nec2c/build.sh nec2c-bin nec2c-src
-          $step "nec2c imports" packaging/nec2c/check-imports.sh nec2c-bin/nec2c.exe
-          $step "nec2c source" packaging/nec2c/source-archive.sh dist nec2c-src
-          # The runtime pieces linked into nec2c.exe bring their own notices.
-          cp THIRD_PARTY_LICENSES.txt nec2c-bin/THIRD_PARTY_LICENSES.txt
-          $step "runtime notices" packaging/nec2c/runtime-notices.sh nec2c-bin/THIRD_PARTY_LICENSES.txt
+          step=packaging/ci-step.sh
+          for engine in nec2c opennec; do
+            $step "$engine build" packaging/engines/build.sh $engine engines-bin $engine-src
+            $step "$engine source" packaging/engines/source-archive.sh $engine dist $engine-src
+          done
+          $step "nec2c imports" packaging/engines/check-imports.sh engines-bin/nec2c.exe
+          $step "onec imports" packaging/engines/check-imports.sh engines-bin/onec.exe
+          # The runtime pieces linked into the engines bring their own notices.
+          cp THIRD_PARTY_LICENSES.txt engines-bin/THIRD_PARTY_LICENSES.txt
+          $step "runtime notices" packaging/engines/runtime-notices.sh engines-bin/THIRD_PARTY_LICENSES.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -84,8 +89,8 @@ jobs:
             exit 1
           }
 
-      # Assembled by hand: Workbench and its Qt runtime, which must stay beside it, nec2c in
-      # solvers/, the installed examples in examples/ and the installed user guide pages in doc/. Workbench draws with QPainter, so
+      # Assembled by hand: Workbench and its Qt runtime, which must stay beside it, nec2c and
+      # onec with their build information in solvers/, the installed examples in examples/ and the installed user guide pages in doc/. Workbench draws with QPainter, so
       # neither the software OpenGL (opengl32sw.dll, Mesa) nor the Direct3D shader compiler
       # is deployed. The Visual C++ runtime DLLs that Workbench and Qt import come from the
       # build toolset's redistributable folder, app-locally, so a Windows without the
@@ -100,8 +105,8 @@ jobs:
             Copy-Item build/Release/nec-workbench.exe package/
             Copy-Item LICENSE package/LICENSE.txt
             Copy-Item README.md package/
-            Copy-Item nec2c-bin/THIRD_PARTY_LICENSES.txt package/
-            Copy-Item nec2c-bin/nec2c.exe, nec2c-bin/nec2c-build.txt package/solvers/
+            Copy-Item engines-bin/THIRD_PARTY_LICENSES.txt package/
+            Copy-Item engines-bin/nec2c.exe, engines-bin/nec2c-build.txt, engines-bin/onec.exe, engines-bin/onec-build.txt package/solvers/
             Copy-Item stage/share/nec-workbench/examples/*.nec package/examples/
             Copy-Item stage/share/nec-workbench/doc/*.md package/doc/
             windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler package/nec-workbench.exe
@@ -130,21 +135,28 @@ jobs:
           }
 
       # The ZIP as a user gets it: unpacked into a fresh folder whose path has a space, fresh
-      # settings, no nec2c on the PATH. Workbench must start its main window with the windows
-      # platform plugin, and its license notices must name the Qt it runs on; and it must find
-      # nec2c.exe in solvers/, read its version, solve, find the examples (exactly the
+      # settings, no nec2c or onec on the PATH. Workbench must start its main window with the
+      # windows platform plugin and name both bundled engines, and its license notices must
+      # name the Qt it runs on; and it must find nec2c.exe and onec.exe in solvers/, read their
+      # versions from their build information, solve with each, find the examples (exactly the
       # repository's) and solve one, find the user guide and the two pages it links to in
       # doc/, and stop a run with Stop and with a timeout.
       - name: Check package
         shell: pwsh
         run: |
-          if (Get-Command nec2c -ErrorAction SilentlyContinue) { throw "nec2c is on the PATH" }
+          foreach ($engine in "nec2c", "onec") {
+            if (Get-Command $engine -ErrorAction SilentlyContinue) { throw "$engine is on the PATH" }
+          }
           $check = Join-Path $env:RUNNER_TEMP "package check"
           Expand-Archive $env:PACKAGE -DestinationPath $check
-          if (Test-Path (Join-Path $check "nec2c.exe")) { throw "nec2c.exe is at the top level, not in solvers/" }
+          foreach ($engine in "nec2c.exe", "onec.exe") {
+            if (Test-Path (Join-Path $check $engine)) { throw "$engine is at the top level, not in solvers/" }
+          }
           # Every DLL anything in the ZIP imports must be in the ZIP or part of Windows; the
           # Visual C++ runtime never counts as part of Windows, though this machine has it.
-          $imports = & packaging/windows/check-imports.ps1 -Package $check -Compiler $env:CL_EXE
+          # The bundled engines must import Windows DLLs only.
+          $imports = & packaging/windows/check-imports.ps1 -Package $check -Compiler $env:CL_EXE `
+            -WindowsOnly solvers/nec2c.exe, solvers/onec.exe
           $code = $LASTEXITCODE
           $imports
           if ($code -ne 0) {
@@ -152,7 +164,7 @@ jobs:
             throw "DLL import check failed"
           }
           Write-Output ("::notice title=Windows DLL imports::" + ($imports -join "%0A"))
-          foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
+          foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "solvers/onec.exe", "solvers/onec-build.txt", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
             if (-not (Test-Path (Join-Path $check $file))) { throw "$file is missing" }
           }
           $tracked = (git -c core.quotePath=off ls-files "examples/*.nec" | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object) -join "|"
@@ -188,6 +200,18 @@ jobs:
             throw "startup check failed"
           }
           $qt = $Matches[1]
+          # Both bundled engines, by their build information, at the pinned versions.
+          $engines = foreach ($engine in "nec2c", "opennec") {
+            $pin = @{}
+            foreach ($line in Get-Content "packaging/engines/$engine/engine") {
+              if ($line -match '^(\w+)=(.*)$') { $pin[$Matches[1]] = $Matches[2] }
+            }
+            "$($pin.executable) $($pin.version) ($($pin.commit.Substring(0, 7)))"
+          }
+          if ($text -notmatch "(?m)^bundled engines: $([regex]::Escape($engines -join ', '))\r?$") {
+            Write-Output ("::error title=Windows startup check::expected bundled engines: $($engines -join ', ')%0A" + ($text -replace "`r?`n", "%0A"))
+            throw "startup check does not name both bundled engines"
+          }
           $core = (Get-Item (Join-Path $check "Qt6Core.dll")).VersionInfo
           $deployed = "$($core.FileMajorPart).$($core.FileMinorPart).$($core.FileBuildPart)"
           if ($qt -ne $deployed) { throw "Workbench runs on Qt $qt, but the package's Qt6Core.dll is $deployed" }
@@ -214,6 +238,6 @@ jobs:
           name: NEC-Workbench-Windows-x64
           path: |
             ${{ env.PACKAGE }}
-            dist/nec2c-*-source.tar.gz
+            dist/*-source.tar.gz
           if-no-files-found: error
           retention-days: 14
