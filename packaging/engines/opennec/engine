@@ -9,7 +9,7 @@ commit=ad63b7473146097d8d5b3ed395d69ee9cd83134d
 version=2.5.0
 
 # How the packages build it, for the source archive's BUILDING.txt.
-built_with='make BACKEND=original OPENMP=0 RELEASE=1 (no BLAS, no OpenMP); on Windows also STATIC_LINK=1 and the C99 printf'
+built_with='make BACKEND=original OPENMP=0 RELEASE=1 (no BLAS, no OpenMP); on Windows also STATIC_LINK=1, the C99 printf, and src/main.c compiled first with <windows.h> read ahead (see recipe.sh)'
 
 # Runs it as Workbench does (analysis/SolverCommand.cpp): run_engine <executable> <input> <output>
 run_engine() { "$1" -f original -o "$3" "$2"; }

@@ -8,19 +8,33 @@
 # On Windows (MinGW-w64): STATIC_LINK=1, so onec.exe carries the C, GCC and winpthreads
 # runtimes (onec uses pthreads for --jobs) and imports only Windows DLLs; and the C99 printf,
 # so numbers print as on Linux (two-digit exponents). The Makefile takes no extra compiler
-# options on its command line without dropping its own, so that one rides on CC.
+# options on its command line without dropping its own, so those ride on CC.
+#
+# Also on Windows: MinGW-w64 13's winnt.h, which <windows.h> always reads, has a bit-field
+# named CR (IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY), and OpenNEC's internals.h defines CR as a
+# macro before src/main.c, the only file that includes <windows.h>, includes it. So main.c is
+# compiled first with <windows.h> read ahead of OpenNEC's headers (lean, and NOMINMAX, as
+# OpenNEC declares a min function); its own #include <windows.h> then reads nothing more.
+# The source itself is built unchanged.
 compiler=$cc
 options=(BACKEND=original OPENMP=0 RELEASE=1)
+first=()
 if [ "$mingw" = 1 ]; then
     compiler="$cc -D__USE_MINGW_ANSI_STDIO=1"
     options+=(STATIC_LINK=1)
+    first=("CC=$compiler -DWIN32_LEAN_AND_MEAN -DNOMINMAX -include windows.h" src/main.o)
 fi
 work=$(mktemp -d)
 cp -R "$source/." "$work"
 rm -rf "$work/.git"
-make --no-print-directory -C "$work" -j"$(nproc 2> /dev/null || echo 2)" "${options[@]}" "CC=$compiler" onec \
-    > "$work/make.log" 2>&1 || { cat "$work/make.log" >&2; exit 1; }
+run_make() {
+    make --no-print-directory -C "$work" "${options[@]}" "$@" >> "$work/make.log" 2>&1 \
+        || { cat "$work/make.log" >&2; exit 1; }
+}
+if [ "${#first[@]}" -gt 0 ]; then run_make "${first[@]}"; fi
+run_make -j"$(nproc 2> /dev/null || echo 2)" "CC=$compiler" onec
 grep -E '^(Using|Building|OpenMP)' "$work/make.log" || true
 cp "$work/onec$suffix" "$out/onec$suffix"
 rm -rf "$work"
 build="make ${options[*]} CC=\"$compiler\""
+if [ "${#first[@]}" -gt 0 ]; then build="make ${options[*]} \"${first[0]}\" src/main.o, then $build"; fi
