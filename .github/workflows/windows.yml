@@ -206,7 +206,8 @@ jobs:
             foreach ($line in Get-Content "packaging/engines/$engine/engine") {
               if ($line -match '^(\w+)=(.*)$') { $pin[$Matches[1]] = $Matches[2] }
             }
-            "$($pin.executable) $($pin.version) ($($pin.commit.Substring(0, 7)))"
+            $release = if ($pin.release) { " $($pin.release)" } else { "" }
+            "$($pin.executable) $($pin.version)$release ($($pin.commit.Substring(0, 7)))"
           }
           if ($text -notmatch "(?m)^bundled engines: $([regex]::Escape($engines -join ', '))\r?$") {
             Write-Output ("::error title=Windows startup check::expected bundled engines: $($engines -join ', ')%0A" + ($text -replace "`r?`n", "%0A"))

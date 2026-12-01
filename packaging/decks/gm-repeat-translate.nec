@@ -1,6 +1,6 @@
 CM GM with two repeats, translation only: copies of the wire at x = 1 m and x = 2 m.
-CM The smallest deck that shows OpenNEC 2.5.0 placing every copy after the first on top of
-CM the first (engine-differences.txt).
+CM The smallest check that each repeat moves the previous copy, as NEC-2 does (OpenNEC
+CM before 2.5.0 b3 put every copy after the first on top of the first).
 CE
 GW 1 3 0 0 0 0 0 1 0.001
 GM 1 2 0 0 0 1 0 0 0

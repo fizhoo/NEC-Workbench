@@ -7,16 +7,17 @@ set -euo pipefail
 engine=$1
 engines=$(cd "$(dirname "$0")" && pwd)
 out=$(mkdir -p "$2" && cd "$2" && pwd)
+release=
 # shellcheck source=nec2c/engine
 . "$engines/$engine/engine"
-name=$executable-$version-${commit:0:7}-source
+name=$executable-$version${release:+-$release}-${commit:0:7}-source
 work=$(mktemp -d)
 git -C "$3" archive --format=tar --prefix="$name/$engine/" "$commit" | tar -x -C "$work"
 mkdir -p "$work/$name/packaging/engines"
 cp "$engines"/*.sh "$work/$name/packaging/engines/"
 cp -R "$engines/$engine" "$work/$name/packaging/engines/$engine"
 cp "$engines/../../THIRD_PARTY_LICENSES.txt" "$work/$name/"
-title_line="Building $title $version (commit $commit) from this archive"
+title_line="Building $title $version${release:+ $release} (commit $commit) from this archive"
 cat > "$work/$name/BUILDING.txt" <<BUILDING
 $title_line
 $(printf '%*s' "${#title_line}" '' | tr ' ' '=')

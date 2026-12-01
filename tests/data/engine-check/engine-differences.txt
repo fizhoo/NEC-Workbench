@@ -1,3 +1,3 @@
 # The differences list the engine check tests use: the one deck, whose nec2c and OpenNEC
-# outputs here differ in their values (OpenNEC 2.5.0's GM repeat bug).
+# outputs here differ in their values (recorded from OpenNEC 2.5.0 b, before b3 fixed GM repeats).
 gm-repeat-translate.nec # GM 1 2, 1 m along x: OpenNEC puts both copies at x = 1 m

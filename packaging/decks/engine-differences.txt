@@ -1,4 +1,4 @@
-# Decks where the bundled OpenNEC (onec 2.5.0, ad63b74) and the bundled nec2c (1.3.3,
+# Decks where the bundled OpenNEC (onec 2.5.0 b3, 9bacb4c) and the bundled nec2c (1.3.3,
 # 55be1e0) give different results beyond the engine tolerance of necwb_engine_check
 # compare --engines (impedance: R and X within 1e-4 of |Z|; segment currents within 1e-4,
 # floor 1e-6 of the largest current at that frequency; current phase within 0.01 degrees
@@ -6,17 +6,8 @@
 # One file name per line, then # and the reason. A listed deck that agrees fails the check,
 # so this list cannot go stale; one that differs and is not listed fails it too.
 #
-# GM with NRPT >= 2 (OpenNEC bug, reported upstream). OpenNEC places every copy after the
-# first on top of the first: each repeat transforms the original wires again instead of the
-# previous copy (src/geometry.c, the wire loop in the GM move routine reads segments
-# i1-1 .. original_n on every repeat; only the tag increment advances). nec2c applies each
-# repeat to the previous copy, as NEC-2 does. Checked on rotation only, translation only and
-# both, with NRPT 0, 1, 2 and 3 and ITS 0, 1 and 2: NRPT 0 and 1 agree in every case, NRPT 2
-# and 3 differ in every case. The smallest deck is gm-repeat-translate.nec.
-geometry-gm-array.nec # GM 10 2, 120 degrees about z: OpenNEC puts both copies at 120 degrees
-gm-repeat-translate.nec # GM 1 2, 1 m along x: OpenNEC puts both copies at x = 1 m
-gm-repeat-rotate.nec # GM 10 3 from tag 1, 90 degrees about z: OpenNEC puts all three copies at 90 degrees
-gm-repeat-rotate-translate.nec # GM 10 2 of tag 2, 90 degrees and 3 m: OpenNEC puts both copies where the first goes
+# None at present. The four GM repeat decks (gm-repeat-*.nec and examples/geometry-gm-array.nec)
+# agree since OpenNEC 2.5.0 b3 and stay in the run as regression checks.
 #
 # Not a difference in results, on record for upstream: OpenNEC prints "Some segments have
 # been loaded more than once; 3 segments duplicated. Tag 1, LD cards 0 and 0 ..." on stderr
