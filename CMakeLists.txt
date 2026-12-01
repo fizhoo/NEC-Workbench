@@ -381,9 +381,10 @@ if(NECWB_BUILD_TESTS)
     target_link_libraries(necwb_model_lint_tests PRIVATE necwb_core)
     add_test(NAME necwb_model_lint_tests COMMAND necwb_model_lint_tests)
 
-    # Compares the bundled nec2c's results with a reference build's (packaging/nec2c).
-    add_executable(necwb_nec2c_check tests/Nec2cCheck.cpp)
-    target_link_libraries(necwb_nec2c_check PRIVATE necwb_core)
+    # Compares the bundled engines' results: each with another build of itself, and OpenNEC
+    # with nec2c (packaging/engines, packaging/decks).
+    add_executable(necwb_engine_check tests/EngineCheck.cpp)
+    target_link_libraries(necwb_engine_check PRIVATE necwb_core)
 
     if(NECWB_BUILD_GUI)
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)

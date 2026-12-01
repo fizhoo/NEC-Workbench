@@ -128,7 +128,7 @@ and historical Run Review, which is read-only so opening archived output cannot 
 replace the active editor. `retireOldSettings` runs its steps once per settings store, in
 order of `ui/layoutVersion`: version 1 removes what the earlier separate windows and main
 window state saved; version 2 drops a saved nec2c or OpenNEC path that is only what the
-PATH gives, so the bundled nec2c is found first.
+PATH gives, so the bundled engines are found first.
 
 The historical-overlay controller selects at most one archived run
 and never changes the active result; the results column's one overlay control decides
@@ -204,16 +204,30 @@ All adapters feed the same run store and backend-neutral result model. Solvers a
 always separate processes, so a crash cannot take the application down, `SolverProcessRunner`
 can always stop one (terminate, then kill), and several could run at once.
 
-The packages bundle nec2c (packaging/nec2c: the pinned commit and version, `build.sh`,
-the MinGW-w64 compat headers, the reference build, the decks and skip list for the result
-checks). `build.sh` writes `nec2c-build.txt` beside the executable with the version,
-commit, compiler and flags. `ui/SolverLocator` finds each engine's executable afresh at
-every start: the path the user chose, else a copy in `solvers/` beside the executable
-(the home of bundled engines; the Windows ZIP's nec2c), else beside it (the AppImage's
-`usr/bin`), else the PATH. It reads the bundled version from the metadata and asks other
-nec2c builds with `-v` in the background, cached by path, size and modification time.
+The packages bundle two engines, nec2c 1.3.3 (the default) and OpenNEC 2.5.0 (`onec`),
+each built from a pinned upstream commit in CI by one set of scripts in
+`packaging/engines`: `build.sh` (check out the pin, run the engine's recipe, write the build
+information), `run-decks.sh`, `source-archive.sh` (the pinned source, the scripts and a
+`BUILDING.txt`), `check-imports.sh` and `runtime-notices.sh`. Each engine's folder holds its
+pin (`engine`: repository, commit, version, executable, how Workbench runs it) and its
+`recipe.sh`; nec2c's also holds the MinGW-w64 compat headers and the autotools reference
+build. OpenNEC is built with its own Makefile as `BACKEND=original OPENMP=0 RELEASE=1`: its
+built-in matrix code, since the Makefile's default backend links any BLAS it finds, and no
+OpenMP; on Windows also `STATIC_LINK=1`, as onec uses pthreads. `packaging/decks` holds the
+extra decks for the result checks, the skip list and `engine-differences.txt`. `build.sh`
+writes `<executable>-build.txt` beside the executable with the version, commit, compiler,
+how it was built and the executable's SHA-256. `ui/SolverLocator` keeps one table of the
+engines (id, name, executable, version option, bundled) and finds each engine's executable
+afresh at every start: the path the user chose, else a copy in `solvers/` beside the
+executable (the home of bundled engines: the Windows ZIP's `solvers/`, the AppImage's
+`usr/bin/solvers/`), else beside it, else the PATH. It reads a bundled build's version from its
+build information only when the file name, the information's name and the SHA-256 all
+match, so another build in its place is never taken for it, and asks other builds (`nec2c
+-v`, `onec --version`) in the background, cached by engine, path, size and modification
+time. The engine list labels every engine at once (`solverLabels`): "nec2c 1.3.3
+(bundled)", "OpenNEC 2.5.0 (bundled)", or a user's build by its own version answer.
 `ui/SolverSettings` is the only writer of the engine settings: it saves the chosen engine
-and only paths the user typed or browsed to, never the bundled nec2c or a path in a mounted
+and only paths the user typed or browsed to, never a bundled engine or a path in a mounted
 AppImage (`$APPDIR`, `/tmp/.mount_*`); a path the user picked inside the application folder
 (their own engine in a portable Windows folder's `solvers/`) is saved relative to it and
 made absolute again when read. A chosen path that has gone is reported, never replaced.
@@ -223,17 +237,22 @@ CI checks each unpacked package with two hidden options, both on throwaway setti
 `nec-workbench --startup-check` starts the application normally and quits once the main
 window is on screen, printing the platform plugin and the Qt version in use (Windows
 natively, the AppImage under Xvfb with `xcb`); a missing platform plugin fails it.
-`nec-workbench --package-check` (no window) finds the bundled nec2c, reads its version,
-solves, finds the shipped examples (inside the package or install prefix) where
+The startup check also prints the bundled engines by their build information, which CI
+compares with the pins. `nec-workbench --package-check` (no window) finds each bundled
+engine, reads its version from its build information and solves with it, finds the shipped
+examples (inside the package or install prefix) where
 `ui/ExampleLocator` (Open Example…) looks for them (`examples/` beside the executable, else
 `../share/nec-workbench/examples`, else `./examples` in a source tree), solves
-`2m-3-element-yagi.nec` from there, finds the user guide and the two pages it links to where
+`2m-3-element-yagi.nec` from there with nec2c, finds the user guide and the two pages it links to where
 Help › User Guide looks (`doc/` beside the executable, else `../share/nec-workbench/doc`;
 CMake installs exactly those three from `docs/`, and Help opens this version's guide on
 GitHub when there is none), and stops long runs with Stop and with a timeout. CI
-also compares the packaged nec2c's output with a reference build's, as text, and with a
-nec2c rebuilt offline from the release source archive (`BUILDING.txt` in it), and the
-Windows build's parsed results with Linux's (`necwb_nec2c_check`).
+also compares the packaged nec2c's output with a reference build's, as text; each packaged
+engine's with the same engine rebuilt offline from its release source archive
+(`BUILDING.txt` in it); each engine's Windows build's parsed results with its Linux
+build's; and OpenNEC's with nec2c's, on each platform (`necwb_engine_check`, `engines.yml`).
+The engine comparison measures impedance against |Z| and fails on any deck that differs
+and is not in `engine-differences.txt` with its reason, or is listed and agrees.
 
 The Windows ZIP carries the Visual C++ runtime DLLs that Workbench and Qt import,
 app-locally beside `nec-workbench.exe`, copied from the redistributable folder of the MSVC
@@ -241,9 +260,12 @@ toolset that built it (`packaging/windows/bundle-msvc-runtime.ps1`), so it runs 
 Windows without the Visual C++ redistributable. `packaging/windows/check-imports.ps1` reads
 every executable's and DLL's imports in the unpacked ZIP with that toolset's dumpbin and
 fails on any DLL that is neither in the ZIP nor part of Windows; the Visual C++ runtime
-never counts as part of Windows, though the CI machine has it installed.
+never counts as part of Windows, though the CI machine has it installed. The bundled
+engines, `solvers/nec2c.exe` and `solvers/onec.exe`, must be there and import Windows DLLs
+only.
 
-Each package's `THIRD_PARTY_LICENSES.txt` is the repository's (nec2c, GPL-3.0 text) plus,
+Each package's `THIRD_PARTY_LICENSES.txt` is the repository's (nec2c, OpenNEC's MIT
+license, GPL-3.0 text) plus,
 on Windows, the MinGW-w64 runtime notices, plus a section generated from the deployed
 files by `packaging/qt-notices.py`: the Qt version, libraries, plugins and translations,
 the third-party code in those Qt modules from the exact Qt source's `qt_attribution.json`
@@ -257,9 +279,9 @@ CMake is the one source of the version: it writes `necwb-version.txt` into the b
 from which the packaging workflows name the packages
 (`NEC-Workbench-<version>-x86_64.AppImage`, `NEC-Workbench-<version>-windows-x64.zip`), and
 the Windows executable's version resource (`packaging/nec-workbench.rc.in`). A pushed
-`v<version>` tag runs `release.yml`: it calls both packaging workflows, then `nec2c.yml`
-with `packaged: true` to compare the nec2c taken out of the two packages, and only when
-all pass publishes the release with the packages, the nec2c source archive, a
+`v<version>` tag runs `release.yml`: it calls both packaging workflows, then `engines.yml`
+with `packaged: true` to compare the engines taken out of the two packages, and only when
+all pass publishes the release with the packages, the nec2c and OpenNEC source archives, a
 `SHA256SUMS.txt` of those files and `docs/release-notes/<tag>.md`, through
 `packaging/publish-release.sh` (a draft first; a re-run resumes a draft for the tag when
 its files match, and never changes a published release). Runs for a tag never overlap. A

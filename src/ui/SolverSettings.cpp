@@ -33,7 +33,7 @@ auto inAppImage(const QString& file) -> bool
 auto isBundled(const QString& file, const QString& applicationDirectory) -> bool
 {
     const auto canonical = QFileInfo(file).canonicalFilePath();
-    for (const auto& backendId : {QStringLiteral("nec2"), QStringLiteral("opennec")}) {
+    for (const auto& backendId : bundledSolverIds()) {
         const auto bundled = bundledSolver(backendId, applicationDirectory);
         if (!bundled.isEmpty() && !canonical.isEmpty() && QFileInfo(bundled).canonicalFilePath() == canonical)
             return true;

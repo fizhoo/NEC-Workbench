@@ -34,7 +34,7 @@ namespace {
 constexpr auto QuickDeck = "CM package check\nCE\nGW 1 21 -5 0 9 5 0 9 0.001\nGE 0\n"
                            "GN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n"
                            "RP 0 19 4 1000 0 0 5 90\nEN\n";
-// Long enough that stopping it, or a one-second timeout, ends it rather than nec2c.
+// Long enough that stopping it, or a one-second timeout, ends it rather than the engine.
 constexpr auto LongDeck = "CM package check: long run\nCE\nGW 1 1201 -20 0 9 20 0 9 0.001\nGE 0\n"
                           "GN 2 0 0 0 13 0.005\nEX 0 1 601 0 1 0\nFR 0 200 0 0 3 0.05\nXQ\nEN\n";
 
@@ -46,7 +46,7 @@ auto describeImpedance(const analysis::FeedpointResult& feedpoint) -> QString
         .arg(feedpoint.frequencyMHz, 0, 'g', 6);
 }
 
-// The deck Workbench sends nec2c for a model file: symbols resolved, checked, normalized.
+// The deck Workbench sends nec2c and OpenNEC for a model file: symbols resolved, checked, normalized.
 auto solverDeck(const QString& path, QString& problem) -> QByteArray
 {
     QFile file(path);
@@ -75,9 +75,10 @@ struct Run {
     QByteArray output;
 };
 
-// Runs nec2c on the deck in a folder whose path has a space, stopping it after stopAfter
+// Runs an engine on the deck in a folder whose path has a space, stopping it after stopAfter
 // milliseconds when that is given.
-auto solve(const QString& executable, const QByteArray& deck, int timeoutSeconds, int stopAfter = -1) -> Run
+auto solve(const QString& backendId, const QString& executable, const QByteArray& deck, int timeoutSeconds,
+    int stopAfter = -1) -> Run
 {
     Run run;
     QTemporaryDir root;
@@ -105,7 +106,8 @@ auto solve(const QString& executable, const QByteArray& deck, int timeoutSeconds
     if (timeoutSeconds > 0 && stopAfter < 0) {
         QObject::connect(&runner, &SolverProcessRunner::started, &loop, [&] { stopped.start(); });
     }
-    runner.start(analysis::buildSolverCommand("nec2", executable.toStdString(), "model.nec", "model.out"),
+    runner.start(analysis::buildSolverCommand(backendId.toStdString(), executable.toStdString(), "model.nec",
+                     "model.out"),
         folder, timeoutSeconds);
     loop.exec();
     QFile output(QDir(folder).filePath(QStringLiteral("model.out")));
@@ -135,7 +137,8 @@ void watchStartup(QWidget& window)
             out << "PASS main window shown: platform plugin " << QGuiApplication::platformName()
                 << ", Qt " << qVersion() << ", " << QCoreApplication::applicationName() << ' '
                 << QCoreApplication::applicationVersion() << ", " << window.width() << "×"
-                << window.height() << " after " << waited->elapsed() << " ms\n";
+                << window.height() << " after " << waited->elapsed() << " ms\n"
+                << "bundled engines: " << bundledBuilds().join(QStringLiteral(", ")) << '\n';
         } else if (waited->elapsed() < 30000) {
             return;
         } else {
@@ -162,24 +165,30 @@ auto runPackageCheck() -> int
         failures += passed ? 0 : 1;
     };
 
-    const auto located = locateSolver(QStringLiteral("nec2"),
-        solverSettings::chosenPaths().value(QStringLiteral("nec2")));
-    report(located.origin == LocatedSolver::Origin::Bundled && !located.missing(),
-        QStringLiteral("bundled nec2c found"), solverDescription(QStringLiteral("nec2"), located));
-    const auto version = SolverVersions::instance().version(QStringLiteral("nec2"), located.path);
-    report(version.startsWith(QStringLiteral("nec2c ")) && version.contains(QLatin1Char('(')),
-        QStringLiteral("version from build metadata"), version.isEmpty() ? QStringLiteral("none") : version);
-    report(QFileInfo(located.path).isExecutable(), QStringLiteral("nec2c is executable"), located.path);
-    if (located.missing()) return 1;
-
-    const auto quick = solve(located.path, QuickDeck, 60);
-    const auto result = analysis::NecOutputParser{}.parse(quick.output.toStdString());
-    const auto solved = quick.result.status == SolverProcessStatus::Succeeded
-        && !result.feedpoints.empty() && std::isfinite(result.feedpoints.front().impedance.real());
-    report(solved, QStringLiteral("solve"), solved
-        ? QStringLiteral("%1, %2 pattern points").arg(describeImpedance(result.feedpoints.front()))
-              .arg(result.radiation.size())
-        : quick.result.detail);
+    // Every bundled engine: found in the package, its version from its build information,
+    // runnable, and a solve. nec2c, the default engine, then runs the example and the stops.
+    LocatedSolver located;
+    for (const auto& backendId : bundledSolverIds()) {
+        const auto engine = locateSolver(backendId, solverSettings::chosenPaths().value(backendId));
+        const auto name = solverName(backendId);
+        report(engine.origin == LocatedSolver::Origin::Bundled && !engine.missing(),
+            QStringLiteral("bundled %1 found").arg(name), solverDescription(backendId, engine));
+        const auto version = SolverVersions::instance().version(backendId, engine.path);
+        report(SolverVersions::instance().isBundledBuild(backendId, engine.path) && version.contains(QLatin1Char('(')),
+            QStringLiteral("%1 version from build information").arg(name),
+            version.isEmpty() ? QStringLiteral("none") : version);
+        report(QFileInfo(engine.path).isExecutable(), QStringLiteral("%1 is executable").arg(name), engine.path);
+        if (engine.missing()) return 1;
+        const auto quick = solve(backendId, engine.path, QuickDeck, 60);
+        const auto result = analysis::NecOutputParser{}.parse(quick.output.toStdString());
+        const auto solved = quick.result.status == SolverProcessStatus::Succeeded
+            && !result.feedpoints.empty() && std::isfinite(result.feedpoints.front().impedance.real());
+        report(solved, QStringLiteral("%1 solve").arg(name), solved
+            ? QStringLiteral("%1, %2 pattern points").arg(describeImpedance(result.feedpoints.front()))
+                  .arg(result.radiation.size())
+            : quick.result.detail);
+        if (backendId == QStringLiteral("nec2")) located = engine;
+    }
 
     // The shipped examples, where Open Example… looks, inside the package or install prefix
     // rather than a source tree's ./examples.
@@ -193,7 +202,7 @@ auto runPackageCheck() -> int
     QString problem;
     const auto yagiDeck = examplesShipped
         ? solverDeck(QDir(examples).filePath(QStringLiteral("2m-3-element-yagi.nec")), problem) : QByteArray{};
-    const auto yagi = yagiDeck.isEmpty() ? Run{} : solve(located.path, yagiDeck, 300);
+    const auto yagi = yagiDeck.isEmpty() ? Run{} : solve(QStringLiteral("nec2"), located.path, yagiDeck, 300);
     const auto yagiResult = analysis::NecOutputParser{}.parse(yagi.output.toStdString());
     const auto yagiSolved = yagi.result.status == SolverProcessStatus::Succeeded
         && yagiResult.feedpoints.size() == 41 && std::isfinite(yagiResult.feedpoints.front().impedance.real());
@@ -217,11 +226,11 @@ auto runPackageCheck() -> int
                   QDir::toNativeSeparators(documents)));
 
     // Stop and the timeout end the process themselves: terminate, then kill.
-    const auto stop = solve(located.path, LongDeck, 600, 1500);
+    const auto stop = solve(QStringLiteral("nec2"), located.path, LongDeck, 600, 1500);
     report(stop.result.status == SolverProcessStatus::Canceled && stop.stoppedAfterSeconds >= 0.0
             && stop.stoppedAfterSeconds < 10.0,
         QStringLiteral("stop"), QStringLiteral("ended %1 s after Stop").arg(stop.stoppedAfterSeconds, 0, 'f', 2));
-    const auto timeout = solve(located.path, LongDeck, 1);
+    const auto timeout = solve(QStringLiteral("nec2"), located.path, LongDeck, 1);
     report(timeout.result.status == SolverProcessStatus::TimedOut && timeout.stoppedAfterSeconds < 10.0,
         QStringLiteral("timeout"), QStringLiteral("ended %1 s after starting, with a 1 s timeout")
             .arg(timeout.stoppedAfterSeconds, 0, 'f', 2));

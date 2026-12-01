@@ -1,0 +1,14 @@
+# The bundled nec2c: the upstream repository, the pinned commit and the version it builds.
+# Read by the scripts in packaging/engines. The executable name is also the name in the
+# build information file Workbench reads (nec2c-build.txt).
+title=nec2c
+executable=nec2c
+repository=https://github.com/KJ7LNW/nec2c
+commit=55be1e0e3fe5ee9dad4ce6050711450d19c562fd
+version=1.3.3
+
+# How the packages build it, for the source archive's BUILDING.txt.
+built_with='-O2 -w; on Windows also -static, the C99 printf and the compat headers'
+
+# Runs it as Workbench does (analysis/SolverCommand.cpp): run_engine <executable> <input> <output>
+run_engine() { "$1" "-i$2" "-o$3"; }

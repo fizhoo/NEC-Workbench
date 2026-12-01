@@ -58,6 +58,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
+#include <QCryptographicHash>
 #include <QDebug>
 #include <QDoubleSpinBox>
 #include <QEventLoop>
@@ -286,28 +287,86 @@ auto main(int argc, char* argv[]) -> int
         makeExecutable(app + QStringLiteral("/nec2c") + ExecutableSuffix, "#!/bin/sh\n");
         const auto beside = located({}).origin == LocatedSolver::Origin::Bundled
             && located({}).path == QDir::toNativeSeparators(app + QStringLiteral("/nec2c") + ExecutableSuffix);
-        makeExecutable(app + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, "#!/bin/sh\n");
-        QFile metadata(app + QStringLiteral("/solvers/nec2c-build.txt"));
-        metadata.open(QIODevice::WriteOnly);
-        metadata.write("name=nec2c\nversion=1.3.3\ncommit=55be1e0e3fe5ee9dad4ce6050711450d19c562fd\n");
-        metadata.close();
+        // The build information packaging/engines/build.sh writes beside a bundled build.
+        const auto writeBuildInformation = [](const QString& folder, const QByteArray& name,
+                                               const QByteArray& version, const QByteArray& commit,
+                                               const QByteArray& executable) {
+            QFile file(folder + QStringLiteral("/") + QString::fromLatin1(name) + QStringLiteral("-build.txt"));
+            file.open(QIODevice::WriteOnly);
+            file.write("name=" + name + "\nversion=" + version + "\ncommit=" + commit + "\nsha256="
+                + QCryptographicHash::hash(executable, QCryptographicHash::Sha256).toHex() + "\n");
+        };
+        const QByteArray bundledNec2c = "#!/bin/sh\n";
+        makeExecutable(app + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, bundledNec2c);
+        writeBuildInformation(app + QStringLiteral("/solvers"), "nec2c", "1.3.3",
+            "55be1e0e3fe5ee9dad4ce6050711450d19c562fd", bundledNec2c);
         const auto bundled = located({});
         const auto solversFirst = bundled.origin == LocatedSolver::Origin::Bundled
             && bundled.path == QDir::toNativeSeparators(app + QStringLiteral("/solvers/nec2c") + ExecutableSuffix)
-            && necwb::ui::solverLabel(QStringLiteral("nec2"), bundled) == QStringLiteral("nec2c (bundled)")
+            && necwb::ui::solverLabel(QStringLiteral("nec2"), bundled) == QStringLiteral("nec2c 1.3.3 (bundled)")
             && necwb::ui::solverDescription(QStringLiteral("nec2"), bundled)
                 .startsWith(QStringLiteral("nec2c 1.3.3 (55be1e0) · bundled · "));
-        // The build metadata describes only the nec2c beside it, as the nec2 engine: not an
+        // Build information describes only the executable beside it, as its own engine: not an
         // onec in the same folder, and not that nec2c asked about as another engine.
         makeExecutable(app + QStringLiteral("/solvers/onec") + ExecutableSuffix, "#!/bin/sh\n");
         auto& sidecarVersions = necwb::ui::SolverVersions::instance();
+        const auto appOnec = app + QStringLiteral("/solvers/onec") + ExecutableSuffix;
         const auto sidecarForNec2cOnly = sidecarVersions.version(QStringLiteral("nec2"), bundled.path)
                 == QStringLiteral("nec2c 1.3.3 (55be1e0)")
-            && sidecarVersions.version(QStringLiteral("opennec"), app + QStringLiteral("/solvers/onec") + ExecutableSuffix)
-                == QStringLiteral("version unknown")
-            && sidecarVersions.version(QStringLiteral("nec2"), app + QStringLiteral("/solvers/onec") + ExecutableSuffix)
-                == QStringLiteral("version unknown")
+            && sidecarVersions.isBundledBuild(QStringLiteral("nec2"), bundled.path)
+            && !sidecarVersions.isBundledBuild(QStringLiteral("opennec"), appOnec)
+            && sidecarVersions.version(QStringLiteral("nec2"), appOnec) == QStringLiteral("version unknown")
             && sidecarVersions.version(QStringLiteral("opennec"), bundled.path) == QStringLiteral("version unknown");
+        // The bundled onec, by its own build information, beside the bundled nec2c in a second
+        // package; then a different onec put in its place, whose stale build information is not
+        // its own; and the user's own build elsewhere (a BLAS build), labelled by its answer to
+        // --version, never as bundled. (On Windows the stand-ins are not executables, so they are
+        // never started and the user's build is labelled by its name alone.)
+        const auto package = elsewhere.filePath(QStringLiteral("package"));
+        const QByteArray bundledOnec = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'onec 2.5.0'\n";
+        const auto packageOnec = package + QStringLiteral("/solvers/onec") + ExecutableSuffix;
+        makeExecutable(packageOnec, bundledOnec);
+        writeBuildInformation(package + QStringLiteral("/solvers"), "onec", "2.5.0",
+            "ad63b7473146097d8d5b3ed395d69ee9cd83134d", bundledOnec);
+        makeExecutable(package + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, bundledNec2c);
+        writeBuildInformation(package + QStringLiteral("/solvers"), "nec2c", "1.3.3",
+            "55be1e0e3fe5ee9dad4ce6050711450d19c562fd", bundledNec2c);
+        const auto packageEngine = [&package](const QString& backendId, const QString& chosen = {}) {
+            return necwb::ui::locateSolver(backendId, chosen, package);
+        };
+        const auto bundledOnecFound = packageEngine(QStringLiteral("opennec"));
+        const auto onecBundled = bundledOnecFound.origin == LocatedSolver::Origin::Bundled
+            && sidecarVersions.version(QStringLiteral("opennec"), packageOnec) == QStringLiteral("onec 2.5.0 (ad63b74)")
+            && necwb::ui::solverLabel(QStringLiteral("opennec"), bundledOnecFound)
+                == QStringLiteral("OpenNEC 2.5.0 (bundled)")
+            && necwb::ui::solverDescription(QStringLiteral("opennec"), bundledOnecFound)
+                .startsWith(QStringLiteral("onec 2.5.0 (ad63b74) · bundled · "))
+            && necwb::ui::bundledBuilds(package)
+                == QStringList({QStringLiteral("nec2c 1.3.3 (55be1e0)"), QStringLiteral("onec 2.5.0 (ad63b74)")})
+            && necwb::ui::bundledSolverIds() == QStringList({QStringLiteral("nec2"), QStringLiteral("opennec")});
+        const auto waitForVersion = [&sidecarVersions](const QString& backendId, const QString& path) {
+            QElapsedTimer waited;
+            waited.start();
+            while (sidecarVersions.version(backendId, path).isEmpty() && waited.elapsed() < 3000) QTest::qWait(20);
+        };
+        const auto userLabel = ExecutableSuffix.isEmpty() ? QStringLiteral("OpenNEC 2.6.0-blas") : QStringLiteral("OpenNEC");
+        const QByteArray userOnec = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'onec 2.6.0-blas'\n";
+        makeExecutable(packageOnec, userOnec);
+        const auto replaced = packageEngine(QStringLiteral("opennec"));
+        waitForVersion(QStringLiteral("opennec"), packageOnec);
+        const auto replacedNotBundled = !sidecarVersions.isBundledBuild(QStringLiteral("opennec"), packageOnec)
+            && necwb::ui::solverLabel(QStringLiteral("opennec"), replaced) == userLabel
+            && necwb::ui::solverDescription(QStringLiteral("opennec"), replaced).contains(QStringLiteral(" · beside Workbench · "))
+            && necwb::ui::bundledBuilds(package) == QStringList{QStringLiteral("nec2c 1.3.3 (55be1e0)")};
+        const auto blas = elsewhere.filePath(QStringLiteral("blas/onec")) + ExecutableSuffix;
+        makeExecutable(blas, userOnec);
+        writeBuildInformation(elsewhere.filePath(QStringLiteral("blas")), "onec", "2.5.0",
+            "ad63b7473146097d8d5b3ed395d69ee9cd83134d", bundledOnec);
+        const auto userBuild = packageEngine(QStringLiteral("opennec"), blas);
+        waitForVersion(QStringLiteral("opennec"), blas);
+        const auto userBuildLabelled = userBuild.origin == LocatedSolver::Origin::Chosen
+            && necwb::ui::solverLabel(QStringLiteral("opennec"), userBuild) == userLabel
+            && necwb::ui::solverDescription(QStringLiteral("opennec"), userBuild).contains(QStringLiteral(" · chosen · "));
         const auto chosen = located(elsewhere.filePath(QStringLiteral("nec2c") + ExecutableSuffix));
         const auto gone = located(QStringLiteral("/gone/nec2c"));
         const auto chosenFirst = chosen.origin == LocatedSolver::Origin::Chosen && !chosen.missing()
@@ -404,20 +463,25 @@ auto main(int argc, char* argv[]) -> int
         const auto notAsked = versions.version(QStringLiteral("nec2"),
             elsewhere.filePath(QStringLiteral("other") + ExecutableSuffix))
             == QStringLiteral("version unknown");
-        // Saving: the bundled nec2c and a path in a mounted AppImage are refused; the user's
+        // Saving: the bundled nec2c and onec and paths in a mounted AppImage are refused; the user's
         // own engine inside Workbench's folder is saved relative to it, so it follows the
         // folder when the folder moves.
         QSettings settings;
         const auto savedChoice = settings.value(QStringLiteral("analysis/executables/nec2"));
         const auto savedDxs = settings.value(QStringLiteral("analysis/executables/nec2dxs"));
         const auto refusesBundled = !necwb::ui::solverSettings::choosePath(QStringLiteral("nec2"),
-            app + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, app);
+                app + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, app)
+            && !necwb::ui::solverSettings::choosePath(QStringLiteral("opennec"), appOnec, app);
         QTemporaryDir mount;
         qputenv("APPDIR", QFile::encodeName(mount.path()));
         const auto refusesAppImage = !necwb::ui::solverSettings::choosePath(QStringLiteral("nec2"),
                 mount.path() + QStringLiteral("/usr/bin/nec2c"), app)
             && !necwb::ui::solverSettings::choosePath(QStringLiteral("nec2"),
-                QDir::tempPath() + QStringLiteral("/.mount_NEC-Wo1a2b3c/usr/bin/nec2c"), app);
+                QDir::tempPath() + QStringLiteral("/.mount_NEC-Wo1a2b3c/usr/bin/nec2c"), app)
+            && !necwb::ui::solverSettings::choosePath(QStringLiteral("opennec"),
+                mount.path() + QStringLiteral("/usr/bin/onec"), app)
+            && !necwb::ui::solverSettings::choosePath(QStringLiteral("opennec"),
+                QDir::tempPath() + QStringLiteral("/.mount_NEC-Wo1a2b3c/usr/bin/solvers/onec"), app);
         qunsetenv("APPDIR");
         makeExecutable(app + QStringLiteral("/solvers/Nec2dXS1k5.exe"), "#!/bin/sh\n");
         const auto moved = elsewhere.filePath(QStringLiteral("moved folder"));
@@ -448,10 +512,14 @@ auto main(int argc, char* argv[]) -> int
         if (!nothing || !onPath || !beside || !solversFirst || !chosenFirst || !probed || !notAsked
             || !refusesBundled || !refusesAppImage || !savesInside || !savesChosen || !runRecordsEngine
             || !sharedExamples || !prefixInstall || !containment || !examplesBeside || !sidecarForNec2cOnly
-            || !userGuide) {
+            || !userGuide || !onecBundled || !replacedNotBundled || !userBuildLabelled) {
             qWarning() << "solver lookup" << nothing << onPath << beside << solversFirst << chosenFirst
                        << probed << notAsked << refusesBundled << refusesAppImage << savesInside << savesChosen
-                       << runRecordsEngine << sharedExamples << prefixInstall << containment << examplesBeside << sidecarForNec2cOnly << userGuide << versions.version(QStringLiteral("nec2"), userNec2c);
+                       << runRecordsEngine << sharedExamples << prefixInstall << containment << examplesBeside << sidecarForNec2cOnly << userGuide << versions.version(QStringLiteral("nec2"), userNec2c)
+                       << onecBundled << replacedNotBundled << userBuildLabelled
+                       << necwb::ui::solverLabel(QStringLiteral("opennec"), bundledOnecFound)
+                       << necwb::ui::solverLabel(QStringLiteral("opennec"), replaced)
+                       << necwb::ui::solverLabel(QStringLiteral("opennec"), userBuild);
             return NECWB_SMOKE_FAILURE("solver lookup and saved paths");
         }
     }
@@ -6131,13 +6199,19 @@ auto main(int argc, char* argv[]) -> int
     toolBar.setBackendSelectedCallback([&](const QString& id) { selectedBackend = id; });
     toolBar.setConfigureCallback([&] { configureRequested = true; });
     // Only the engine in use is named for where it was found.
-    toolBar.setBackend(QStringLiteral("nec2"), QStringLiteral("nec2c (bundled)"),
+    // Every engine under its own label, side by side, whichever is in use.
+    const QHash<QString, QString> bundledLabels{{QStringLiteral("nec2"), QStringLiteral("nec2c 1.3.3 (bundled)")},
+        {QStringLiteral("opennec"), QStringLiteral("OpenNEC 2.5.0 (bundled)")}};
+    toolBar.setBackend(QStringLiteral("nec2"), bundledLabels,
         QStringLiteral("nec2c 1.3.3 (55be1e0) · bundled · /opt/nec2c"));
     auto* backend = toolBar.findChild<QComboBox*>(QStringLiteral("toolBarBackend"));
     const auto bundledNamed = backend != nullptr
-        && backend->itemText(backend->findData(QStringLiteral("nec2"))) == QStringLiteral("nec2c (bundled)")
+        && backend->itemText(backend->findData(QStringLiteral("nec2"))) == QStringLiteral("nec2c 1.3.3 (bundled)")
+        && backend->itemText(backend->findData(QStringLiteral("opennec"))) == QStringLiteral("OpenNEC 2.5.0 (bundled)")
+        && backend->itemText(backend->findData(QStringLiteral("nec2dxs"))) == QStringLiteral("4nec2 NEC2dXS")
         && backend->toolTip().contains(QStringLiteral("1.3.3 (55be1e0) · bundled"));
-    toolBar.setBackend(QStringLiteral("opennec"), QStringLiteral("OpenNEC"), QStringLiteral("OpenNEC · not found"));
+    toolBar.setBackend(QStringLiteral("opennec"), {{QStringLiteral("opennec"), QStringLiteral("OpenNEC")}},
+        QStringLiteral("OpenNEC · not found"));
     auto* toolOpenButton = toolBar.findChild<QToolButton*>(QStringLiteral("toolBarOpen"));
     const auto backendShownQuietly = bundledNamed
         && backend->currentData().toString() == QStringLiteral("opennec") && selectedBackend.isEmpty()

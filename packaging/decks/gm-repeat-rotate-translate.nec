@@ -1,0 +1,11 @@
+CM GM with two repeats, rotation and translation, of tag 2 only (ITS 2): each copy of the
+CM wire at x = 1.5 m is rotated 90 degrees about z and moved 3 m along x.
+CE
+GW 1 5 1 0 0 1 0 1 0.001
+GW 2 5 1.5 0 0 1.5 0 1 0.001
+GM 10 2 0 0 90 3 0 0 2
+GE 0
+EX 0 1 3 0 1 0
+FR 0 1 0 0 100 0
+RP 0 7 4 1000 0 0 15 90
+EN

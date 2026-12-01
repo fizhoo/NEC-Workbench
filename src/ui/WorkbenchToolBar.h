@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QToolBar>
 
 #include <functional>
@@ -30,9 +31,11 @@ public:
 
     explicit WorkbenchToolBar(const Actions& actions, QWidget* parent = nullptr);
 
-    // Shows the engine without reporting a change, with its executable in the tooltip.
-    // The engine in use, its name in the list and the tooltip saying which executable it is.
-    void setBackend(const QString& backendId, const QString& label, const QString& description);
+    // Shows the engine in use without reporting a change: every engine under its label
+    // (solverLabels: "nec2c 1.3.3 (bundled)", "OpenNEC 2.5.0 (bundled)"), and the tooltip
+    // saying which executable the engine in use is.
+    void setBackend(const QString& backendId, const QHash<QString, QString>& labels,
+        const QString& description);
     void setBackendSelectedCallback(std::function<void(const QString&)> callback);
     // Called for "Configure…" in the engine list.
     void setConfigureCallback(std::function<void()> callback);

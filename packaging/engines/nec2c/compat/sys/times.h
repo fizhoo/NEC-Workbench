@@ -1,5 +1,5 @@
 /* Windows stand-ins for the POSIX calls nec2c makes, so the pinned upstream source builds
-   unchanged with MinGW-w64 (packaging/nec2c/build.sh adds this folder to the include path).
+   unchanged with MinGW-w64 (packaging/engines/nec2c/recipe.sh adds this folder to the include path).
 
    - times(), struct tms and sysconf(_SC_CLK_TCK) feed only nec2c's run-time report lines,
      never the computed numbers. CPU time comes from GetProcessTimes and is counted in
