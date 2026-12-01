@@ -9,6 +9,7 @@
 #include "ui/ExampleLocator.h"
 #include "ui/SolverLocator.h"
 #include "ui/SolverSettings.h"
+#include "ui/WorkbenchIcon.h"
 #include "ui/analysis/SolverProcessRunner.h"
 
 #include <QDir>
@@ -18,7 +19,11 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QIcon>
+#include <QImage>
+#include <QPainter>
 #include <QSettings>
+#include <QSvgRenderer>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -67,6 +72,44 @@ auto solverDeck(const QString& path, QString& problem) -> QByteArray
     }
     return QByteArray::fromStdString(analysis::formatSolverInputForBackend(
         analysis::normalizeSolverDeck(resolution.generatedDeck), "nec2"));
+}
+
+// The toolbar and tree icons are SVG files, drawn by Qt SVG's icon engine (the iconengines
+// plugin). One must draw at 64 px scaled from its vector, as only that engine does: without
+// it, Qt's SVG image reader alone gives the file's own 24 px, and with neither the icon is
+// null and draws nothing. And it must look as Qt SVG itself draws the file.
+auto checkSvgIcon(QString& detail) -> bool
+{
+    constexpr auto Size = 64;
+    const auto icon = workbenchIcon("settings");
+    if (icon.isNull()) {
+        detail = QStringLiteral("settings.svg gives no icon: no SVG icon engine or image reader");
+        return false;
+    }
+    const auto drawn = icon.pixmap(QSize(Size, Size), 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+    if (drawn.size() != QSize(Size, Size) || !icon.availableSizes().isEmpty()) {
+        detail = QStringLiteral("settings.svg drawn %1×%2 for %3 px: not Qt SVG's icon engine")
+                     .arg(drawn.width()).arg(drawn.height()).arg(Size);
+        return false;
+    }
+    QImage reference(Size, Size, QImage::Format_ARGB32);
+    reference.fill(Qt::transparent);
+    QSvgRenderer renderer(QStringLiteral(":/icons/settings.svg"));
+    QPainter painter(&reference);
+    renderer.render(&painter);
+    painter.end();
+    auto inked = 0;
+    auto differing = 0;
+    for (auto y = 0; y < Size; ++y) {
+        for (auto x = 0; x < Size; ++x) {
+            const auto alpha = qAlpha(drawn.pixel(x, y));
+            inked += alpha > 0 ? 1 : 0;
+            differing += std::abs(alpha - qAlpha(reference.pixel(x, y))) > 64 ? 1 : 0;
+        }
+    }
+    detail = QStringLiteral("settings.svg at %1 px: %2 pixels drawn, %3 differ from Qt SVG's own rendering")
+                 .arg(Size).arg(inked).arg(differing);
+    return renderer.isValid() && inked > Size * Size / 50 && differing <= inked / 20;
 }
 
 struct Run {
@@ -224,6 +267,9 @@ auto runPackageCheck() -> int
                   QDir::toNativeSeparators(documents))
             : QStringLiteral("%1 missing from %2").arg(documentsMissing.join(QStringLiteral(", ")),
                   QDir::toNativeSeparators(documents)));
+
+    QString iconDetail;
+    report(checkSvgIcon(iconDetail), QStringLiteral("SVG icon"), iconDetail);
 
     // Stop and the timeout end the process themselves: terminate, then kill.
     const auto stop = solve(QStringLiteral("nec2"), located.path, LongDeck, 600, 1500);

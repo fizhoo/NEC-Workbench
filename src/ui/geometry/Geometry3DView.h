@@ -26,7 +26,9 @@ public:
     void setLengthUnit(model::LengthUnit unit);
     void fitToView() override;
     void setIsometricView();
-    [[nodiscard]] auto infoText() const -> QString override;
+    [[nodiscard]] auto infoParts() const -> std::vector<InfoPart> override;
+    // Where a model point is drawn in the view.
+    [[nodiscard]] auto screenPoint(const model::Point3D& point) const -> QPointF { return project(point).screen; }
 
 protected:
     void mouseMoveEvent(QMouseEvent* event) override;

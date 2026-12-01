@@ -534,12 +534,11 @@ void GeometryView::drawWires(QPainter& painter) const
             painter.drawLine(mapToScreen(geometry::project(model::wirePathPoint(wire, point - 1), plane_)),
                 mapToScreen(geometry::project(model::wirePathPoint(wire, point), plane_)));
     };
+    // The width the selected wire's current colours are drawn at, which its halo surrounds.
+    constexpr auto SelectedCurrentWidth = 5.0;
     for (const auto& wire : model_.wires()) {
         const bool selected = selectedWireTag_ == wire.tag;
-        if (selected && currents) {
-            painter.setPen(selectionHaloPen(10.0));
-            drawPath(wire);
-        }
+        if (selected && currents) drawSelectionHalo(painter, SelectedCurrentWidth, [&] { drawPath(wire); });
         painter.setPen(QPen(colorOf(selected), selected ? 4.0 : 2.5, Qt::SolidLine, Qt::RoundCap));
         drawPath(wire);
     }
@@ -547,7 +546,7 @@ void GeometryView::drawWires(QPainter& painter) const
         for (const auto& segment : currents_->segments) {
             const auto selected = selectedWireTag_ == segment.wireTag;
             painter.setPen(QPen(currentColor(segment.magnitude, currents_->maximumMagnitude),
-                selected ? 5.0 : 4.0, Qt::SolidLine, Qt::FlatCap));
+                selected ? SelectedCurrentWidth : 4.0, Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(mapToScreen(geometry::project(segment.start, plane_)),
                 mapToScreen(geometry::project(segment.end, plane_)));
         }
@@ -574,7 +573,7 @@ void GeometryView::drawWires(QPainter& painter) const
             [this, &painter, label, color, halo = selected && currents](const QRectF& box) {
                 painter.fillRect(box, palette().base().color());
                 if (halo) {
-                    painter.setPen(selectionHaloPen(1.5));
+                    painter.setPen(QPen(palette().color(QPalette::Text), 1.5));
                     painter.setBrush(Qt::NoBrush);
                     painter.drawRect(box);
                 }
@@ -596,10 +595,8 @@ void GeometryView::drawExcitations(QPainter& painter) const
         const auto radius = selected ? 9.0 : 7.0;
         const QPolygonF diamond{screen + QPointF{0.0, -radius}, screen + QPointF{radius, 0.0},
             screen + QPointF{0.0, radius}, screen + QPointF{-radius, 0.0}};
-        if (selected && showsCurrents()) {
-            painter.setPen(selectionHaloPen(7.0));
-            painter.drawPolygon(diamond);
-        }
+        if (selected && showsCurrents())
+            drawSelectionHalo(painter, 3.0, [&] { painter.drawPolygon(diamond); });
         painter.setPen(QPen(selected ? QColor(230, 100, 25) : QColor(190, 45, 55), selected ? 3.0 : 2.0));
         painter.setBrush(QColor(255, 235, 120));
         painter.drawPolygon(diamond);
@@ -638,11 +635,7 @@ void GeometryView::drawAttachments(QPainter& painter) const
         const auto halfSize = selected ? 8.0 : 6.0;
         const QRectF marker(screen.x() - halfSize, screen.y() - halfSize,
             halfSize * 2.0, halfSize * 2.0);
-        if (selected && showsCurrents()) {
-            painter.setPen(selectionHaloPen(7.0));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRect(marker);
-        }
+        if (selected && showsCurrents()) drawSelectionHalo(painter, 3.0, [&] { painter.drawRect(marker); });
         painter.setPen(QPen(selected ? QColor(225, 105, 25) : QColor(45, 145, 115),
             selected ? 3.0 : 2.0));
         painter.setBrush(QColor(205, 245, 225));
@@ -739,24 +732,25 @@ void GeometryView::drawEmptyMessage(QPainter& painter) const
         tr("No valid geometry\nOpen a NEC file or add geometry cards, then run Check Model."));
 }
 
-auto GeometryView::infoText() const -> QString
+auto GeometryView::infoParts() const -> std::vector<InfoPart>
 {
     if (model_.empty()) return {};
-    QStringList parts{geometryCounts(model_)};
-    parts << tr("Grid %1").arg(formattedDistance(gridSpacing()))
-          << tr("Snap %1").arg(formattedDistance(settings_.snapSpacingMeters));
+    std::vector<InfoPart> parts;
     // A model this plane sees as a single point, shown at the whole model's scale.
     if (const auto bounds = geometry::projectedBounds(model_, plane_)) {
         const auto flat = 1.0e-6 * std::max(geometry::modelExtent(model_), 1.0e-12);
-        if (std::max(bounds->width(), bounds->height()) <= flat) parts << tr("seen end-on");
+        if (std::max(bounds->width(), bounds->height()) <= flat) parts.push_back({tr("seen end-on")});
     }
-    // Before the cursor, which is the first to go when the line is too long.
-    if (!currentsNote().isEmpty()) parts << currentsNote();
-    parts << (cursorWorld_
-        ? tr("%1 %2  %3 %4").arg(horizontalAxis(plane_), formattedDistance(cursorWorld_->horizontal),
-              verticalAxis(plane_), formattedDistance(cursorWorld_->vertical))
-        : tr("Cursor —"));
-    return parts.join(QStringLiteral(" · "));
+    if (!currentsNote().isEmpty()) parts.push_back({currentsNote()});
+    parts.push_back({geometryCounts(model_), InfoPart::Counts});
+    parts.push_back({tr("Grid %1").arg(formattedDistance(gridSpacing())), InfoPart::Grid});
+    parts.push_back({tr("Snap %1").arg(formattedDistance(settings_.snapSpacingMeters)), InfoPart::Snap});
+    parts.push_back({cursorWorld_
+            ? tr("%1 %2  %3 %4").arg(horizontalAxis(plane_), formattedDistance(cursorWorld_->horizontal),
+                  verticalAxis(plane_), formattedDistance(cursorWorld_->vertical))
+            : tr("Cursor —"),
+        InfoPart::Cursor});
+    return parts;
 }
 
 void GeometryView::changed()

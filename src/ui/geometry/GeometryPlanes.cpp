@@ -1,8 +1,8 @@
 #include "ui/geometry/GeometryPlanes.h"
 
 #include "ui/ColorScale.h"
-#include "ui/ElidedLabel.h"
 #include "ui/geometry/GeometryView.h"
+#include "ui/geometry/InfoLine.h"
 
 #include <QAction>
 #include <QContextMenuEvent>
@@ -74,7 +74,7 @@ GeometryPane::GeometryPane(const QString& title, GeometryInteractionView* view, 
     auto* infoLayout = new QHBoxLayout(infoRow);
     infoLayout->setContentsMargins(7, 1, 7, 2);
     infoLayout->setSpacing(10);
-    info_ = new ElidedLabel(infoRow);
+    info_ = new InfoLine(infoRow);
     info_->setObjectName(QStringLiteral("geometryInfoLine"));
     info_->setForegroundRole(QPalette::PlaceholderText);
     scale_ = new ColorScaleBar(infoRow);
@@ -85,10 +85,7 @@ GeometryPane::GeometryPane(const QString& title, GeometryInteractionView* view, 
     layout->addWidget(header_);
     layout->addWidget(view, 1);
     layout->addWidget(infoRow);
-    const auto refresh = [this, view] {
-        info_->setText(view->infoText());
-        info_->setToolTip(view->infoText());
-    };
+    const auto refresh = [this, view] { info_->setParts(view->infoParts()); };
     connect(view, &GeometryInteractionView::infoChanged, this, refresh);
     refresh();
 }

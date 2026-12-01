@@ -164,7 +164,7 @@ jobs:
             throw "DLL import check failed"
           }
           Write-Output ("::notice title=Windows DLL imports::" + ($imports -join "%0A"))
-          foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "solvers/onec.exe", "solvers/onec-build.txt", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
+          foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "solvers/onec.exe", "solvers/onec-build.txt", "Qt6Svg.dll", "iconengines/qsvgicon.dll", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
             if (-not (Test-Path (Join-Path $check $file))) { throw "$file is missing" }
           }
           $tracked = (git -c core.quotePath=off ls-files "examples/*.nec" | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object) -join "|"

@@ -4,6 +4,7 @@
 #include "model/AntennaModel.h"
 #include "model/ModelSetup.h"
 #include "model/SegmentSharing.h"
+#include "ui/geometry/InfoLine.h"
 
 #include <QWidget>
 
@@ -48,6 +49,11 @@ class GeometryInteractionView : public QWidget {
     Q_OBJECT
 
 public:
+    // How far a selection's light ring and then its rim reach beyond the selected stroke, in
+    // pixels (drawSelectionHalo).
+    static constexpr double SelectionRing = 2.5;
+    static constexpr double SelectionRim = 2.0;
+
     using QWidget::QWidget;
 
     // Shows a model just opened: fits the view and clears the selection.
@@ -73,8 +79,11 @@ public:
     // The note ("currents out of date") goes in the info line either way.
     void setCurrents(std::shared_ptr<const analysis::DisplayedCurrents> currents, QString note);
     [[nodiscard]] auto showsCurrents() const -> bool { return currents_ != nullptr; }
-    // The line under the view: counts, grid, cursor, and the currents note.
-    [[nodiscard]] virtual auto infoText() const -> QString = 0;
+    // What the line under the view shows: notes first, then the counts, settings and cursor
+    // in the order they are dropped from a narrow line (InfoPart).
+    [[nodiscard]] virtual auto infoParts() const -> std::vector<InfoPart> = 0;
+    // The whole line, as its tooltip shows it.
+    [[nodiscard]] auto infoText() const -> QString { return joinInfoParts(infoParts()); }
 
 signals:
     void infoChanged();
@@ -121,8 +130,12 @@ protected:
         const std::function<QPointF(const model::Point3D&)>& toScreen) const;
     void setInteractionModel(const model::AntennaModel& model, bool resetWireSelection);
     // A selection outline that does not rely on hue, since the current colours include the
-    // selection orange: the text colour, wider than the stroke it surrounds.
-    [[nodiscard]] auto selectionHaloPen(double width) const -> QPen;
+    // selection orange, and hides none of them: `draw` draws the outline of what is selected
+    // twice, first as a thin rim in the text colour, then as a light ring inside it, each wider
+    // than `strokeWidth`; the caller then draws the selected thing itself, current colours and
+    // all, at full width on the ring. Even the darkest current colour shows against the ring,
+    // and the rim shows the ring on a light background.
+    void drawSelectionHalo(QPainter& painter, double strokeWidth, const std::function<void()>& draw) const;
     [[nodiscard]] auto currentsNote() const -> const QString& { return currentsNote_; }
 
     model::AntennaModel model_;

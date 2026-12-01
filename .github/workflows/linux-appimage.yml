@@ -138,6 +138,9 @@ jobs:
             test -f squashfs-root/usr/bin/solvers/$engine-build.txt
           done
           grep -q '^Exec=nec-workbench' squashfs-root/*.desktop
+          # Qt SVG and its icon engine, which draws the SVG toolbar and tree icons.
+          test -f squashfs-root/usr/plugins/iconengines/libqsvgicon.so
+          ls squashfs-root/usr/lib/libQt6Svg.so.6
           diff <(git -C "$GITHUB_WORKSPACE" -c core.quotePath=off ls-files 'examples/*.nec' | sed 's|^examples/||' | sort) \
             <(ls squashfs-root/usr/share/nec-workbench/examples | sort)
           diff <(printf '%s\n' nec-card-support.md nec-validation-reference.md user-guide.md) \
@@ -160,7 +163,9 @@ jobs:
           if ! grep -qx "Qt $qt" "$licenses"; then
             echo "::error title=Linux license notices::$licenses does not name Qt $qt, the Qt the package runs on"; exit 1
           fi
-          CI_STEP_NOTICE=1 $step "Linux package check" "./$PACKAGE" --package-check
+          # It opens no window, but draws an SVG icon, so it runs on xcb under Xvfb too.
+          CI_STEP_NOTICE=1 $step "Linux package check" \
+            xvfb-run -a env QT_QPA_PLATFORM=xcb "./$PACKAGE" --package-check
           test ! -e "$check/home/.config/NEC Workbench"
 
       # The packaged nec2c against a second build of the same commit with upstream's own

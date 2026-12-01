@@ -12,7 +12,9 @@
 //   necwb_engine_check compare --engines <differences> <deck-dir> <nec2c-output> <onec-output>
 //     Compares the parsed results of two engines, with impedance measured against |Z| (see
 //     compareParsed). A deck that differs must be on the differences list with its reason,
-//     and every deck on it must differ, so the list cannot go stale.
+//     and every deck on it must differ, so the list cannot go stale. The list excuses only
+//     values that differ: in every mode, an output that is missing, empty or without results,
+//     or two outputs with different numbers of results, fail the deck, listed or not.
 
 #include "analysis/NecOutputParser.h"
 #include "analysis/SolverCommand.h"
@@ -130,9 +132,14 @@ auto comparableText(const std::string& text) -> std::vector<std::string>
     return lines;
 }
 
+// What a comparison found. Problems (an output missing, empty or without results, or the
+// two outputs giving different numbers of results) always fail a deck; only differences in
+// values, between two outputs that both parsed alike, can be excused by a differences list.
 struct Differences {
+    std::vector<std::string> problems;
     std::vector<std::string> lines;
     void add(std::string text) { lines.push_back(std::move(text)); }
+    void problem(std::string text) { problems.push_back(std::move(text)); }
 };
 
 auto describe(const char* what, double frequency, int index, double first, double second) -> std::string
@@ -182,7 +189,7 @@ auto compareParsed(const std::string& first, const std::string& second, Basis ba
     };
     if (a.feedpoints.size() != b.feedpoints.size() || a.currents.size() != b.currents.size()
         || a.radiation.size() != b.radiation.size() || frequencies(a) != frequencies(b)) {
-        differences.add("counts differ: frequencies " + std::to_string(frequencies(a)) + "/"
+        differences.problem("counts differ: frequencies " + std::to_string(frequencies(a)) + "/"
             + std::to_string(frequencies(b)) + ", feedpoints " + std::to_string(a.feedpoints.size())
             + "/" + std::to_string(b.feedpoints.size()) + ", segment currents "
             + std::to_string(a.currents.size()) + "/" + std::to_string(b.currents.size())
@@ -190,7 +197,7 @@ auto compareParsed(const std::string& first, const std::string& second, Basis ba
             + std::to_string(b.radiation.size()));
         return {};
     }
-    if (a.feedpoints.empty()) differences.add("no feedpoint results");
+    if (a.feedpoints.empty()) differences.problem("no feedpoint results");
     for (std::size_t index = 0; index < a.feedpoints.size(); ++index) {
         const auto& x = a.feedpoints[index];
         const auto& y = b.feedpoints[index];
@@ -256,7 +263,7 @@ auto compare(Mode mode, const fs::path& differencesList, const fs::path& decks, 
         Differences differences;
         std::string compared;
         if (a.empty() || b.empty()) {
-            differences.add(std::string("missing or empty output in ")
+            differences.problem(std::string("missing or empty output in ")
                 + (a.empty() ? first : second).string());
         } else if (mode == Mode::Strict) {
             const auto x = comparableText(a);
@@ -272,22 +279,29 @@ auto compare(Mode mode, const fs::path& differencesList, const fs::path& decks, 
         }
         const auto reason = listed.find(name + ".nec");
         const auto known = reason != listed.end();
+        const auto broken = !differences.problems.empty();
         const auto same = differences.lines.empty();
-        std::cout << (same ? (known ? "FAIL same " : "same ") : known ? "known difference " : "DIFFERENT ")
-                  << name << (compared.empty() ? "" : " (" + compared + ")") << '\n';
+        // A problem fails the deck whether or not it is listed: the list excuses values that
+        // differ, never an output that is missing, empty or does not parse alike.
+        const auto label = broken ? "FAIL " : same ? (known ? "FAIL same " : "same ")
+            : known ? "known difference " : "DIFFERENT ";
+        std::cout << label << name << (compared.empty() ? "" : " (" + compared + ")") << '\n';
         if (known) {
-            std::cout << "  " << (same ? "on the differences list but agrees; take it off:" : "listed:")
+            std::cout << "  " << (broken ? "listed, but this is not a difference in values:"
+                                         : same ? "on the differences list but agrees; take it off:"
+                                                : "listed:")
                       << reason->second << '\n';
             listed.erase(reason);
         }
+        for (const auto& problem : differences.problems) std::cout << "  " << problem << '\n';
         for (std::size_t index = 0; index < std::min<std::size_t>(differences.lines.size(), 20); ++index)
             std::cout << "  " << differences.lines[index] << '\n';
         if (differences.lines.size() > 20)
             std::cout << "  … and " << differences.lines.size() - 20 << " more\n";
         // A listed deck passes only while it still differs, so the list stays true.
-        failed += same == known ? 1 : 0;
-        if (known && !same) ++knownDifferences;
-        if (same && !known) ++matched;
+        failed += broken || same == known ? 1 : 0;
+        if (!broken && known && !same) ++knownDifferences;
+        if (!broken && same && !known) ++matched;
     }
     for (const auto& [file, reason] : listed) {
         std::cout << "FAIL " << file << " is on the differences list but was not found\n";

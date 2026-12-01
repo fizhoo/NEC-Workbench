@@ -307,10 +307,19 @@ void GeometryInteractionView::setCurrents(
     emit infoChanged();
 }
 
-auto GeometryInteractionView::selectionHaloPen(double width) const -> QPen
+void GeometryInteractionView::drawSelectionHalo(QPainter& painter, double strokeWidth,
+    const std::function<void()>& draw) const
 {
-    return QPen(palette().color(QPalette::Text), width, Qt::SolidLine, Qt::RoundCap,
-        Qt::RoundJoin);
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    const std::pair<QColor, double> layers[]{
+        {palette().color(QPalette::Text), strokeWidth + 2.0 * (SelectionRing + SelectionRim)},
+        {QColor(255, 255, 255), strokeWidth + 2.0 * SelectionRing}};
+    for (const auto& [color, width] : layers) {
+        painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        draw();
+    }
+    painter.restore();
 }
 
 void GeometryInteractionView::drawConnectors(QPainter& painter,
@@ -326,11 +335,11 @@ void GeometryInteractionView::drawConnectors(QPainter& painter,
         const auto end = toScreen(*second);
         const auto radius = selected ? 5.0 : 4.0;
         if (selected && showsCurrents()) {
-            painter.setPen(selectionHaloPen(7.0));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawLine(start, end);
-            painter.drawEllipse(start, radius, radius);
-            painter.drawEllipse(end, radius, radius);
+            drawSelectionHalo(painter, 3.0, [&] {
+                painter.drawLine(start, end);
+                painter.drawEllipse(start, radius, radius);
+                painter.drawEllipse(end, radius, radius);
+            });
         }
         painter.setPen(QPen(selected ? QColor(225, 105, 25) : color, selected ? 3.0 : 2.0, style));
         painter.setBrush(palette().base());

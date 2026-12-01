@@ -16,6 +16,7 @@ class QLabel;
 namespace necwb::ui {
 
 class ColorScaleBar;
+class InfoLine;
 class GeometryInteractionView;
 class GeometryView;
 
@@ -23,13 +24,14 @@ class GeometryView;
 [[nodiscard]] auto makeViewButtonRow(const QList<QAction*>& actions, QWidget* parent) -> QWidget*;
 
 // One view with its thin title line above and its info line below, so nothing is drawn over
-// the view itself. The info line follows the view's infoText() and shows the current scale.
+// the view itself. The info line follows the view's infoParts() (notes first; the rest dropped
+// from a narrow line before a note is cut) and shows the current scale.
 class GeometryPane final : public QWidget {
 public:
     GeometryPane(const QString& title, GeometryInteractionView* view, QWidget* parent);
 
     [[nodiscard]] auto header() const -> QWidget* { return header_; }
-    [[nodiscard]] auto info() const -> QLabel* { return info_; }
+    [[nodiscard]] auto info() const -> InfoLine* { return info_; }
     [[nodiscard]] auto colorScale() const -> ColorScaleBar* { return scale_; }
     // Puts `tools` at the right end of the title line.
     void addHeaderTools(QWidget* tools);
@@ -42,7 +44,7 @@ private:
     QWidget* header_{};
     QLabel* title_{};
     QHBoxLayout* headerLayout_{};
-    QLabel* info_{};
+    InfoLine* info_{};
     ColorScaleBar* scale_{};
 };
 
