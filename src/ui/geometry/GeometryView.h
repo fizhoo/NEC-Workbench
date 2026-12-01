@@ -38,7 +38,7 @@ public:
     void setSnapSpacing(double meters);
     void setSettings(const GeometrySettings& settings);
     [[nodiscard]] auto plane() const -> geometry::ProjectionPlane { return plane_; }
-    [[nodiscard]] auto infoText() const -> QString override;
+    [[nodiscard]] auto infoParts() const -> std::vector<InfoPart> override;
     // The grid labels drawn along the bottom (Horizontal) or the left edge (Vertical).
     [[nodiscard]] auto tickLabels(Qt::Orientation orientation) const -> QStringList;
     // Where a model point is drawn in this view.

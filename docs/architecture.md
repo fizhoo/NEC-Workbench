@@ -87,8 +87,10 @@ the big view when a model opens and swaps on request, or the 3D view; the big vi
 line holds the Top, Front, Side, 3D, Fit and Currents buttons, which the View menu shares
 and which bring the geometry forward from the Deck or a result view, keeping its 2D or 3D
 page; Units builds its control per place, so a narrow toolbar's ›› menu gets a working copy;
-and each view's counts, grid and cursor go in a thin info line under it, never over the
-drawing; the wire, source and load labels go through `LabelPlacer`, which places them after
+and each view's notes, counts, grid, snap and cursor go in a thin info line under it
+(`InfoLine`), never over the drawing: notes such as "seen end-on" first, and on a narrow line
+the cursor, snap, grid and counts dropped in that order before a note is cut, the notes then
+taking a line each, with the whole line in the tooltip; the wire, source and load labels go through `LabelPlacer`, which places them after
 everything else is drawn, beside their anchor on the side facing the middle of the view,
 whole inside it and clear of the markers, the wire-end dots and the labels placed before). In its place the center shows one
 of the other views, each a `CenterView` under the same `CenterViewHeader` (← Geometry, Esc):
@@ -246,13 +248,19 @@ examples (inside the package or install prefix) where
 `2m-3-element-yagi.nec` from there with nec2c, finds the user guide and the two pages it links to where
 Help › User Guide looks (`doc/` beside the executable, else `../share/nec-workbench/doc`;
 CMake installs exactly those three from `docs/`, and Help opens this version's guide on
-GitHub when there is none), and stops long runs with Stop and with a timeout. CI
+GitHub when there is none), draws a toolbar SVG icon at 64 px through Qt SVG's icon engine
+and compares it with Qt SVG's own rendering (so it runs with the platform plugin, on xcb
+under Xvfb on Linux), and stops long runs with Stop and with a timeout. CMake requires Qt
+SVG, which Workbench links, so both packages carry its icon-engine plugin. CI
 also compares the packaged nec2c's output with a reference build's, as text; each packaged
 engine's with the same engine rebuilt offline from its release source archive
 (`BUILDING.txt` in it); each engine's Windows build's parsed results with its Linux
 build's; and OpenNEC's with nec2c's, on each platform (`necwb_engine_check`, `engines.yml`).
 The engine comparison measures impedance against |Z| and fails on any deck that differs
-and is not in `engine-differences.txt` with its reason, or is listed and agrees.
+and is not in `engine-differences.txt` with its reason, or is listed and agrees. The list
+excuses only values that differ: an output that is missing, empty or without results, or two
+outputs with different numbers of results, fail in every mode, listed or not
+(`necwb_engine_check_tests`).
 
 The Windows ZIP carries the Visual C++ runtime DLLs that Workbench and Qt import,
 app-locally beside `nec-workbench.exe`, copied from the redistributable folder of the MSVC
@@ -332,7 +340,10 @@ radiation records. Views consume these records rather than reparsing output.
   `ResultsController::setColumnChangedCallback`, so they follow the selected frequency and
   live points, and draw the wires plain while that frequency is stale.
 - `ui/ColorScale` holds the one magnitude scale (Turbo) and its legend, used for radiation
-  gain and for current on the wires in the 3D pattern and the geometry views.
+  gain and for current on the wires in the 3D pattern and the geometry views. A selected wire
+  with currents shown keeps its current colours at full width inside a white ring and a rim
+  in the text colour (`GeometryInteractionView::drawSelectionHalo`, 2D and 3D alike), so
+  even the darkest current colour stays visible.
 - Radiation datasets retain their frequency and request identity.
 - `analysis/GainDirection` turns NEC θ/φ into elevation/azimuth and formats every
   displayed gain, cut name, reference level, and F/B or F/R definition, so widgets

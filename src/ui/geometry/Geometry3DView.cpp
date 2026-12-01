@@ -66,13 +66,15 @@ void Geometry3DView::setLengthUnit(model::LengthUnit unit)
     emit infoChanged();
 }
 
-auto Geometry3DView::infoText() const -> QString
+auto Geometry3DView::infoParts() const -> std::vector<InfoPart>
 {
     if (model_.empty()) return {};
-    QStringList parts{geometryCounts(model_)};
-    parts << tr("Extent %1").arg(formattedLength(modelExtent_));
-    if (!currentsNote().isEmpty()) parts << currentsNote();
-    return parts.join(QStringLiteral(" · "));
+    std::vector<InfoPart> parts;
+    if (!currentsNote().isEmpty()) parts.push_back({currentsNote()});
+    parts.push_back({geometryCounts(model_), InfoPart::Counts});
+    // The extent goes first, as the grid does in the planes.
+    parts.push_back({tr("Extent %1").arg(formattedLength(modelExtent_)), InfoPart::Grid});
+    return parts;
 }
 
 void Geometry3DView::fitToView()
@@ -310,22 +312,28 @@ void Geometry3DView::paintEvent(QPaintEvent*)
     });
 
     const auto currents = showsCurrents();
+    // The width the selected wire's current colours are drawn at, which its halo surrounds.
+    constexpr auto SelectedCurrentWidth = 5.5;
     if (currents) {
         // The selected wire's halo goes under everything, so it outlines the current colours.
         for (const auto& rendered : renderWires) {
             if (selectedWireTag_ != rendered.wire->tag) continue;
-            painter.setPen(selectionHaloPen(11.0));
-            painter.drawLine(rendered.start.screen, rendered.end.screen);
+            drawSelectionHalo(painter, SelectedCurrentWidth,
+                [&] { painter.drawLine(rendered.start.screen, rendered.end.screen); });
         }
     }
     for (const auto& rendered : renderWires) {
         const bool selected = selectedWireTag_ == rendered.wire->tag;
-        const auto color = currents ? (selected ? palette().color(QPalette::Text)
-                                                : palette().color(QPalette::Mid))
+        // Under the current colours every wire is the neutral base, the selected one too: its
+        // halo marks it.
+        const auto color = currents ? palette().color(QPalette::Mid)
             : selected ? QColor(230, 126, 34) : QColor(40, 105, 170);
         painter.setPen(QPen(color, selected ? 4.5 : 2.75, Qt::SolidLine, Qt::RoundCap));
         painter.drawLine(rendered.start.screen, rendered.end.screen);
-        painter.setBrush(color);
+        // Its ends and label stay the text colour, as in the 2D views.
+        const auto marks = currents && selected ? palette().color(QPalette::Text) : color;
+        painter.setPen(QPen(marks, selected ? 4.5 : 2.75, Qt::SolidLine, Qt::RoundCap));
+        painter.setBrush(marks);
         const auto endpointRadius = selected ? 5.0 : 3.5;
         if (rendered.drawStart)
             painter.drawEllipse(rendered.start.screen, endpointRadius, endpointRadius);
@@ -356,7 +364,7 @@ void Geometry3DView::paintEvent(QPaintEvent*)
         for (const auto& rendered : renderCurrents) {
             const auto selected = selectedWireTag_ == rendered.current->wireTag;
             painter.setPen(QPen(currentColor(rendered.current->magnitude,
-                currents_->maximumMagnitude), selected ? 5.5 : 4.0, Qt::SolidLine, Qt::FlatCap));
+                currents_->maximumMagnitude), selected ? SelectedCurrentWidth : 4.0, Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(rendered.start.screen, rendered.end.screen);
         }
     }
@@ -369,11 +377,7 @@ void Geometry3DView::paintEvent(QPaintEvent*)
         const auto halfSize = selected ? 8.0 : 6.0;
         const QRectF marker(screen.x() - halfSize, screen.y() - halfSize,
             halfSize * 2.0, halfSize * 2.0);
-        if (selected && currents) {
-            painter.setPen(selectionHaloPen(7.0));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRect(marker);
-        }
+        if (selected && currents) drawSelectionHalo(painter, 3.0, [&] { painter.drawRect(marker); });
         painter.setPen(QPen(selected ? QColor(225, 105, 25) : QColor(45, 145, 115),
             selected ? 3.0 : 2.0));
         painter.setBrush(QColor(205, 245, 225));
@@ -392,10 +396,7 @@ void Geometry3DView::paintEvent(QPaintEvent*)
         const auto radius = selected ? 10.0 : 8.0;
         const QPolygonF diamond{screen + QPointF{0.0, -radius}, screen + QPointF{radius, 0.0},
             screen + QPointF{0.0, radius}, screen + QPointF{-radius, 0.0}};
-        if (selected && currents) {
-            painter.setPen(selectionHaloPen(7.0));
-            painter.drawPolygon(diamond);
-        }
+        if (selected && currents) drawSelectionHalo(painter, 3.0, [&] { painter.drawPolygon(diamond); });
         painter.setPen(QPen(selected ? QColor(230, 100, 25) : QColor(190, 45, 55), selected ? 3.0 : 2.0));
         painter.setBrush(QColor(255, 235, 120));
         painter.drawPolygon(diamond);

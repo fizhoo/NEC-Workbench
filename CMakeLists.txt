@@ -104,7 +104,9 @@ else()
 endif()
 
 if(NECWB_BUILD_GUI)
-    find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+    # Svg: the toolbar and tree icons are SVG files, drawn by Qt SVG's icon engine; without it
+    # they draw nothing and icon-only buttons vanish, so a build without it must fail.
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Svg)
     qt_standard_project_setup()
 
     qt_add_library(necwb_ui STATIC
@@ -237,6 +239,7 @@ if(NECWB_BUILD_GUI)
         src/ui/geometry/GeometryWorkspace.cpp
         src/ui/geometry/GeometryWorkspace.h
         src/ui/geometry/GeometryPlanes.cpp
+        src/ui/geometry/InfoLine.cpp
         src/ui/geometry/GeometryPlanes.h
         src/ui/geometry/GeometryPreview.cpp
         src/ui/geometry/GeometryPreview.h
@@ -307,7 +310,7 @@ if(NECWB_BUILD_GUI)
             resources/icons/validate.svg
             resources/icons/variables.svg
     )
-    target_link_libraries(necwb_ui PUBLIC necwb_core Qt6::Widgets)
+    target_link_libraries(necwb_ui PUBLIC necwb_core Qt6::Widgets Qt6::Svg)
     target_compile_definitions(necwb_ui PUBLIC NECWB_DISPLAY_VERSION="${NECWB_DISPLAY_VERSION}")
     if(MSVC)
         target_compile_options(necwb_ui PRIVATE /W4 /permissive-)
@@ -385,6 +388,12 @@ if(NECWB_BUILD_TESTS)
     # with nec2c (packaging/engines, packaging/decks).
     add_executable(necwb_engine_check tests/EngineCheck.cpp)
     target_link_libraries(necwb_engine_check PRIVATE necwb_core)
+    # The differences list excuses values that differ, never a missing or broken output.
+    add_test(NAME necwb_engine_check_tests
+        COMMAND ${CMAKE_COMMAND} -DCHECK=$<TARGET_FILE:necwb_engine_check>
+            -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/engine-check
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/engine-check-tests
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/EngineCheckTests.cmake)
 
     if(NECWB_BUILD_GUI)
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)

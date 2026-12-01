@@ -38,6 +38,7 @@
 #include "ui/geometry/GeometryWorkspace.h"
 #include "model/WireGeometry.h"
 #include "ui/geometry/GeometryView.h"
+#include "ui/geometry/InfoLine.h"
 #include "ui/geometry/Geometry3DView.h"
 #include "ui/optimization/OptimizationWorkspace.h"
 #include "ui/optimization/OptimizationComparePanel.h"
@@ -67,6 +68,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QImage>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -1636,15 +1638,65 @@ auto main(int argc, char* argv[]) -> int
         const auto followsFrequency = matchesCurrentsView(14.2)
             && !near(pixelAt(xy->grab().toImage(), firstSegment), lowColour);
 
-        // The selected wire keeps an outline that does not rely on hue.
-        const auto beside = xy->screenPoint({-1.5, 0.0, 0.0}) + QPointF(0.0, 4.0);
+        // The selected wire keeps an outline that does not rely on hue and hides none of its
+        // current colours: wire 2's weak current is the darkest blue of the scale, and with
+        // wire 2 selected each of its segments still shows that colour, inside a light ring and
+        // a rim in the text colour. The same in 3D, and with a dark palette.
+        const auto weakColour = necwb::ui::currentColor(0.05, 1.0);
+        using Interaction = necwb::ui::GeometryInteractionView;
+        // Checks the four segment middles of wire 2, then the ring and the rim beside the
+        // second, across the stroke; `screenOf` places a model point in the view.
+        const auto haloKeepsColours = [&](QWidget* view, const auto& screenOf, double strokeWidth) {
+            const auto image = view->grab().toImage();
+            auto ok = true;
+            for (auto segment = 1; segment <= 4; ++segment) {
+                const auto x = -2.0 + (segment - 0.5);
+                const auto colour = pixelAt(image, screenOf(necwb::model::Point3D{x, 1.5, 0.0}));
+                if (!near(colour, weakColour)) {
+                    qWarning() << "selected segment" << segment << colour << "not" << weakColour;
+                    ok = false;
+                }
+            }
+            const auto middle = screenOf(necwb::model::Point3D{-0.5, 1.5, 0.0});
+            const auto along = screenOf(necwb::model::Point3D{0.5, 1.5, 0.0}) - middle;
+            const auto length = std::hypot(along.x(), along.y());
+            const QPointF across(-along.y() / length, along.x() / length);
+            const auto half = strokeWidth / 2.0;
+            const auto ring = pixelAt(image, middle + across * (half + Interaction::SelectionRing / 2.0));
+            const auto rim = pixelAt(image,
+                middle + across * (half + Interaction::SelectionRing + Interaction::SelectionRim / 2.0));
+            if (!near(ring, Qt::white) || !near(rim, view->palette().color(QPalette::Text))) {
+                qWarning() << "selection ring" << ring << "rim" << rim << "text" << view->palette().color(QPalette::Text);
+                ok = false;
+            }
+            return ok;
+        };
+        const auto onXY = [&](const necwb::model::Point3D& point) { return xy->screenPoint(point); };
         const auto unselected = xy->grab().toImage();
-        for (auto* view : workspace->views()) view->selectWire(1);
+        for (auto* view : workspace->views()) view->selectWire(2);
         application.processEvents();
-        const auto selectedImage = xy->grab().toImage();
-        const auto selectionShows = selectedImage != unselected
-            && near(pixelAt(selectedImage, beside), xy->palette().color(QPalette::Text))
-            && !near(pixelAt(unselected, beside), xy->palette().color(QPalette::Text));
+        const auto selected2D = xy->grab().toImage() != unselected && haloKeepsColours(xy, onXY, 5.0)
+            && matchesCurrentsView(14.2);
+        // A dark theme: the rim is then light too.
+        const auto lightPalette = xy->palette();
+        auto darkPalette = lightPalette;
+        darkPalette.setColor(QPalette::Base, QColor(30, 30, 30));
+        darkPalette.setColor(QPalette::Window, QColor(45, 45, 45));
+        darkPalette.setColor(QPalette::Text, QColor(230, 230, 230));
+        darkPalette.setColor(QPalette::Mid, QColor(90, 90, 90));
+        xy->setPalette(darkPalette);
+        application.processEvents();
+        const auto selectedDark = haloKeepsColours(xy, onXY, 5.0);
+        xy->setPalette(lightPalette);
+        to3D->trigger();
+        application.processEvents();
+        auto* view3D = workspace->view3D();
+        const auto selected3D = view3D->showsCurrents()
+            && haloKeepsColours(view3D, [&](const necwb::model::Point3D& point) { return view3D->screenPoint(point); }, 5.5);
+        toTop->trigger();
+        application.processEvents();
+        const auto selectionShows = selected2D && selectedDark && selected3D;
+        if (!selectionShows) qWarning() << "selection halo" << selected2D << selectedDark << selected3D;
         for (auto* view : workspace->views()) view->selectWire(-1);
 
         // Stale results: plain wires, and the info line says why.
@@ -1676,6 +1728,93 @@ auto main(int argc, char* argv[]) -> int
                        << followsFrequency << selectionShows << stalePlain << liveShown
                        << offRemembered << xyInfo->text();
             return NECWB_SMOKE_FAILURE("geometry info lines, view buttons, labels and currents");
+        }
+    }
+    // The small planes' info lines keep their notes. A narrow line drops the cursor, then snap,
+    // then grid, then the counts, before a note is cut, and the tooltip keeps the whole line.
+    // At the first-start size on a 1920×1080 screen (85% of its 1920×1040 working area), the
+    // small plane that sees the model end-on shows "seen end-on" and the currents note in full:
+    // a wire along X (seen end-on in YZ Side), then one along Y (in XZ Front).
+    NECWB_SMOKE_STEP();
+    {
+        using necwb::ui::InfoPart;
+        const std::vector<InfoPart> sample{{QStringLiteral("seen end-on")},
+            {QStringLiteral("Currents out of date: run again")},
+            {QStringLiteral("1 wire · 11 segments"), InfoPart::Counts}, {QStringLiteral("Grid 1 m"), InfoPart::Grid},
+            {QStringLiteral("Snap 0.1 m"), InfoPart::Snap}, {QStringLiteral("X 1 m  Y 2 m"), InfoPart::Cursor}};
+        const QFontMetrics metrics(QApplication::font());
+        const auto widthOf = [&](std::initializer_list<int> kept) {
+            std::vector<InfoPart> parts;
+            for (const auto index : kept) parts.push_back(sample[static_cast<std::size_t>(index)]);
+            return metrics.horizontalAdvance(necwb::ui::joinInfoParts(parts));
+        };
+        const auto fits = [&](int width) { return necwb::ui::fitInfoParts(sample, metrics, width); };
+        const auto line = [&](std::initializer_list<int> kept) {
+            std::vector<InfoPart> parts;
+            for (const auto index : kept) parts.push_back(sample[static_cast<std::size_t>(index)]);
+            return QStringList{necwb::ui::joinInfoParts(parts)};
+        };
+        const auto tooNarrow = fits(widthOf({0, 1}) - 1);
+        const auto dropOrder = fits(widthOf({0, 1, 2, 3, 4, 5})) == line({0, 1, 2, 3, 4, 5})
+            && fits(widthOf({0, 1, 2, 3, 4})) == line({0, 1, 2, 3, 4})
+            && fits(widthOf({0, 1, 2, 3})) == line({0, 1, 2, 3})
+            && fits(widthOf({0, 1, 2})) == line({0, 1, 2})
+            && fits(widthOf({0, 1})) == line({0, 1})
+            && tooNarrow == QStringList({sample[0].text, sample[1].text})
+            && fits(widthOf({0}) - 1).size() == 2 && fits(widthOf({0}) - 1).front().endsWith(QStringLiteral("…"));
+        if (!dropOrder) qWarning() << "info line drop order" << fits(widthOf({0, 1, 2})) << tooNarrow;
+
+        QSettings infoSettings;
+        const QStringList infoKeys{QStringLiteral("files/recentModels"),
+            QStringLiteral("files/recentOpened"), QStringLiteral("files/reopenLastModel")};
+        std::vector<QVariant> savedInfo;
+        for (const auto& key : infoKeys) savedInfo.push_back(infoSettings.value(key));
+        QTemporaryDir infoDirectory;
+        const auto endOnShown = [&](const char* name, const QByteArray& wire,
+                                    necwb::geometry::ProjectionPlane endOn) {
+            const auto path = infoDirectory.filePath(QString::fromLatin1(name));
+            QFile deck(path);
+            if (!deck.open(QIODevice::WriteOnly)) return false;
+            deck.write("CE\n" + wire + "\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n");
+            deck.close();
+            infoSettings.setValue(QStringLiteral("files/recentModels"), QStringList{path});
+            necwb::ui::recentModels::setReopenAtStartup(true);
+            necwb::ui::MainWindow window;
+            window.resize(1632, 884);
+            window.show();
+            application.processEvents();
+            window.reopenLastModel(false);
+            application.processEvents();
+            auto* planes = dynamic_cast<necwb::ui::GeometryPlanes*>(
+                window.findChild<QSplitter*>(QStringLiteral("geometryPlanes")));
+            if (planes == nullptr) return false;
+            const auto index = static_cast<std::size_t>(endOn == necwb::geometry::ProjectionPlane::XZ ? 1 : 2);
+            auto* pane = planes->panes()[index];
+            auto* view = planes->views()[index];
+            // Stale currents, as after an edit since the last run.
+            view->setCurrents(nullptr, QStringLiteral("Currents out of date: run again"));
+            application.processEvents();
+            auto* line = pane->info();
+            const auto shown = line->shownText();
+            const auto ok = planes->widget(0) != pane && pane->isVisible()
+                && shown.contains(QStringLiteral("seen end-on"))
+                && shown.contains(QStringLiteral("Currents out of date: run again"))
+                && shown.startsWith(QStringLiteral("seen end-on")) && line->toolTip() == view->infoText()
+                && line->toolTip().contains(QStringLiteral("Snap"));
+            if (!ok) qWarning() << "small plane info line" << name << line->width() << shown << line->toolTip();
+            return ok;
+        };
+        const auto alongX = endOnShown("along-x.nec", "GW 1 11 -5 0 10 5 0 10 0.001",
+            necwb::geometry::ProjectionPlane::YZ);
+        const auto alongY = endOnShown("along-y.nec", "GW 1 11 0 -5 10 0 5 10 0.001",
+            necwb::geometry::ProjectionPlane::XZ);
+        for (std::size_t index = 0; index < infoKeys.size(); ++index) {
+            if (savedInfo[index].isValid()) infoSettings.setValue(infoKeys[index], savedInfo[index]);
+            else infoSettings.remove(infoKeys[index]);
+        }
+        if (!dropOrder || !alongX || !alongY) {
+            qWarning() << "small plane info lines" << dropOrder << alongX << alongY;
+            return NECWB_SMOKE_FAILURE("small plane info lines keep their notes");
         }
     }
     // The line under a card table sits under its last row, or at the bottom, visible, when

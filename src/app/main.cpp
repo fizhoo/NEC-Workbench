@@ -3,7 +3,7 @@
 #include "ui/WorkspaceDensity.h"
 
 #include <QApplication>
-#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QTimer>
 
 #include <optional>
@@ -11,9 +11,10 @@
 
 auto main(int argc, char* argv[]) -> int
 {
-    // Checks a built package (docs/architecture.md, Solver Integration); never opens a window.
+    // Checks a built package (docs/architecture.md, Solver Integration); never opens a window,
+    // but draws an icon, so it needs the platform plugin.
     if (argc == 2 && std::string_view(argv[1]) == "--package-check") {
-        QCoreApplication application(argc, argv);
+        QGuiApplication application(argc, argv);
         return necwb::ui::runPackageCheck();
     }
     // Starts as normal and quits once the main window is on screen (PackageCheck.h).

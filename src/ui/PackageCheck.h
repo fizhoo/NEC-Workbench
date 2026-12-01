@@ -18,8 +18,9 @@ private:
 
 // `nec-workbench --package-check`, for CI on the built packages: with throwaway settings and
 // no window, finds each bundled engine (nec2c, onec) beside the executable, reads its version
-// from its build information and runs a solve; solves a shipped example with nec2c, and stops
-// a long solve both with Stop and with a timeout. Prints a PASS or FAIL line per
+// from its build information and runs a solve; solves a shipped example with nec2c, draws an
+// SVG icon through Qt SVG's icon engine, and stops a long solve both with Stop and with a
+// timeout. It opens no window but needs the platform plugin. Prints a PASS or FAIL line per
 // step and returns 0 only when all pass.
 [[nodiscard]] auto runPackageCheck() -> int;
 
