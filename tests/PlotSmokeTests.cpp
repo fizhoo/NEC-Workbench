@@ -295,7 +295,7 @@ auto main(int argc, char* argv[]) -> int
                                                const QByteArray& executable, const QByteArray& release = {}) {
             QFile file(folder + QStringLiteral("/") + QString::fromLatin1(name) + QStringLiteral("-build.txt"));
             file.open(QIODevice::WriteOnly);
-            file.write("name=" + name + "\nversion=" + version + (release.isEmpty() ? "" : "\nrelease=" + release)
+            file.write("name=" + name + "\nversion=" + version + (release.isEmpty() ? QByteArray() : "\nrelease=" + release)
                 + "\ncommit=" + commit + "\nsha256="
                 + QCryptographicHash::hash(executable, QCryptographicHash::Sha256).toHex() + "\n");
         };
