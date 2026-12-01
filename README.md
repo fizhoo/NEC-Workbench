@@ -85,7 +85,7 @@ ctest --test-dir build --output-on-failure
 Download the package for your system from the repository's **Releases** page. The
 current release is `0.1.0-alpha.3`. There is nothing else to install: each package
 contains the Qt runtime, the examples and two engines built from pinned upstream commits
-in `packaging/engines`: `nec2c` 1.3.3, the default, and OpenNEC 2.5.0 (`onec`), built with
+in `packaging/engines`: `nec2c` 1.3.3, the default, and OpenNEC 2.5.0 b3 (`onec`), built with
 its own matrix code (no BLAS, no OpenMP), so it needs nothing else either.
 `THIRD_PARTY_LICENSES.txt` in each package covers nec2c, OpenNEC (MIT), Qt (LGPL-3.0, with
 where to get its source) and every other bundled library. Each release also carries the
@@ -110,7 +110,7 @@ and `NEC-Workbench-0.1.0-alpha.3-x86_64.AppImage`.
   Without FUSE, run it with `--appimage-extract-and-run`.
 
 The engine list beside Run offers **nec2c 1.3.3 (bundled)**, the default, and
-**OpenNEC 2.5.0 (bundled)**. To use your own build instead, for example an OpenNEC built
+**OpenNEC 2.5.0 b3 (bundled)**. To use your own build instead, for example an OpenNEC built
 with BLAS and OpenMP for large models, choose **Configure…** in the engine list, pick the
 engine and browse to its executable; Workbench labels it by its own `--version`. See the
 user guide's [Calculation Engine](docs/user-guide.md#calculation-engine) section.

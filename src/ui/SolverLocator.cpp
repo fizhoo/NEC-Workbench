@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -66,8 +67,15 @@ auto find(const QString& backendId, const QStringList& folders) -> QString
     return path.isEmpty() ? QString{} : QDir::toNativeSeparators(path);
 }
 
-// "onec 2.5.0 (ad63b74)" from the build information packaging/engines/build.sh writes beside
-// the executable it built, read only for that executable as its own engine: the file is named
+// An upstream release word of the build information, such as OpenNEC's "b3".
+auto isRelease(const QString& word) -> bool
+{
+    static const QRegularExpression release(QStringLiteral("^b[0-9]+$"));
+    return release.match(word).hasMatch();
+}
+
+// "onec 2.5.0 b3 (9bacb4c)" from the build information packaging/engines/build.sh writes
+// beside the executable it built, with the upstream release (the beta) when the pin names one, read only for that executable as its own engine: the file is named
 // as the engine's executable, the information names it, and its SHA-256 is the executable's.
 // So another program beside it, or a different build put in its place, is never labelled with it.
 auto builtVersion(const QString& backendId, const QString& path) -> std::optional<QString>
@@ -93,12 +101,15 @@ auto builtVersion(const QString& backendId, const QString& path) -> std::optiona
     if (!program.open(QIODevice::ReadOnly) || !hash.addData(&program)
         || QString::fromLatin1(hash.result().toHex()) != values.value(QStringLiteral("sha256")).toLower())
         return std::nullopt;
-    return QStringLiteral("%1 %2 (%3)").arg(name, values.value(QStringLiteral("version")),
-        values.value(QStringLiteral("commit")).left(7));
+    auto version = values.value(QStringLiteral("version"));
+    if (const auto release = values.value(QStringLiteral("release")); isRelease(release))
+        version += QLatin1Char(' ') + release;
+    return QStringLiteral("%1 %2 (%3)").arg(name, version, values.value(QStringLiteral("commit")).left(7));
 }
 
-// "2.5.0" from "onec 2.5.0" or "nec2c 1.3.3 (55be1e0)": the word after the executable's
-// name, when it starts with a digit.
+// "2.5.0" from "onec 2.5.0" or "nec2c 1.3.3 (55be1e0)", "2.5.0 b3" from "onec 2.5.0 b3
+// (9bacb4c)": the word after the executable's name, when it starts with a digit, and the
+// release word after it, if there is one.
 auto versionNumber(const QString& backendId, const QString& version) -> QString
 {
     const auto* known = engine(backendId);
@@ -106,6 +117,7 @@ auto versionNumber(const QString& backendId, const QString& version) -> QString
     if (known == nullptr || words.size() < 2 || words[0].compare(known->executable, Qt::CaseInsensitive) != 0
         || !words[1].front().isDigit())
         return {};
+    if (words.size() > 2 && isRelease(words[2])) return words[1] + QLatin1Char(' ') + words[2];
     return words[1];
 }
 

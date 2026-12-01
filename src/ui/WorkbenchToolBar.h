@@ -32,7 +32,7 @@ public:
     explicit WorkbenchToolBar(const Actions& actions, QWidget* parent = nullptr);
 
     // Shows the engine in use without reporting a change: every engine under its label
-    // (solverLabels: "nec2c 1.3.3 (bundled)", "OpenNEC 2.5.0 (bundled)"), and the tooltip
+    // (solverLabels: "nec2c 1.3.3 (bundled)", "OpenNEC 2.5.0 b3 (bundled)"), and the tooltip
     // saying which executable the engine in use is.
     void setBackend(const QString& backendId, const QHash<QString, QString>& labels,
         const QString& description);

@@ -8,13 +8,15 @@
 # an empty or missing directory is cloned. CC picks the compiler (gcc by default); a Windows
 # build must use the MinGW-w64 gcc (x86_64-w64-mingw32), never MSYS gcc, and links statically.
 # Writes the executable (.exe on Windows) and <executable>-build.txt, the build information
-# Workbench shows: name, version, commit, source, compiler, target, how it was built, and
+# Workbench shows: name, version, the upstream release of that version when the pin names
+# one (OpenNEC's beta, such as b3), commit, source, compiler, target, how it was built, and
 # the executable's SHA-256, so the information is never shown for another executable.
 set -euo pipefail
 engine=$1
 recipe=$(cd "$(dirname "$0")/$engine" && pwd)
 out=$(mkdir -p "$2" && cd "$2" && pwd)
 source=$3
+release=
 # shellcheck source=nec2c/engine
 . "$recipe/engine"
 cc=${CC:-gcc}
@@ -47,7 +49,8 @@ test -x "$out/$executable$suffix"
 cat > "$out/$executable-build.txt" <<METADATA
 name=$executable
 version=$version
-commit=$commit
+${release:+release=$release
+}commit=$commit
 source=$repository/tree/$commit
 compiler=$("$cc" --version | head -n 1)
 target=$machine

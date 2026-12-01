@@ -44,7 +44,7 @@ struct LocatedSolver {
 
 // The name users see for an engine id; ids stay internal.
 [[nodiscard]] auto solverName(const QString& backendId) -> QString;
-// The engine list's label: "nec2c 1.3.3 (bundled)" or "OpenNEC 2.5.0 (bundled)" for a bundled
+// The engine list's label: "nec2c 1.3.3 (bundled)" or "OpenNEC 2.5.0 b3 (bundled)" for a bundled
 // build, by its build information; "OpenNEC 2.6.0" for another build, by its own version
 // answer; the engine's name while that is asked or when it cannot be told.
 [[nodiscard]] auto solverLabel(const QString& backendId, const LocatedSolver& located) -> QString;
@@ -53,7 +53,7 @@ struct LocatedSolver {
 // "nec2c 1.3.3 (55be1e0) · bundled · /path", for the engine list's tooltip and the Run log.
 [[nodiscard]] auto solverDescription(const QString& backendId, const LocatedSolver& located) -> QString;
 // The bundled builds beside this Workbench, by their build information:
-// "nec2c 1.3.3 (55be1e0)", "onec 2.5.0 (ad63b74)".
+// "nec2c 1.3.3 (55be1e0)", "onec 2.5.0 b3 (9bacb4c)".
 [[nodiscard]] auto bundledBuilds(const QString& applicationDirectory = {}) -> QStringList;
 // The bundled engines for Help › About.
 [[nodiscard]] auto bundledSolverSummary() -> QString;
