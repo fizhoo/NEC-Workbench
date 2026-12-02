@@ -200,3 +200,11 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: #e9eff4; bord
 
 .opt-detail { margin-top: 3.5rem; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 .opt-detail figure { order: 0; }
+
+/* Goals statement: the one dark band on the page */
+.band.statement { background: var(--ink); color: #dfe7ee; border-top: 0; padding-top: 3.5rem; padding-bottom: 3.5rem; }
+.band.statement h2 { color: var(--white); }
+.band.statement p { max-width: var(--measure); font-size: 1.15rem; margin: 0 0 1rem; }
+.band.statement p:last-child { margin-bottom: 0; }
+.band.statement a { color: var(--white); }
+.band.statement + .band { border-top: 0; }
