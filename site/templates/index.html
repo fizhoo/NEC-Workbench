@@ -64,13 +64,41 @@
       <div>
         <h3>Whole-band results and checks</h3>
         <p>Sweep a band and plot SWR, gain and front-to-back against frequency. Run the average gain test and a convergence check to see whether the model can be trusted.</p>
-        <p>An optimizer in its own window adjusts your variables toward goals such as lowest SWR or best front-to-back, and lets you review each candidate before applying it.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band paper" id="download">
+<section class="band paper" id="optimizer">
+  <div class="inner">
+    <h2>Let the optimizer tune it</h2>
+    <p class="intro">Tell the optimizer what a good antenna means: lowest SWR across the band, SWR under 2 with the most gain, best front-to-back, or a mix you weight yourself. Tick the variables it may change, give each a range, and it builds and solves candidate antennas until it finds the best one. It runs in its own window, so the model stays in view while it works.</p>
+
+    <figure class="shot">
+      <img src="assets/img/optimizer.webp" width="1600" height="1000" loading="lazy"
+           alt="The optimizer window after a Differential Evolution run: three element lengths ticked with their ranges, a table of 108 scored candidates with SWR, impedance and peak gain, and a plot of each candidate's score.">
+      <figcaption>
+        <ul class="reading" aria-label="Optimizer result for a detuned 2 m Yagi">
+          <li><span class="what">Detuned 2 m Yagi</span> three lengths, 144–148 MHz</li>
+          <li>Worst SWR <b>4.1 → 1.92</b></li>
+          <li>Gain <b>8.33 dBi</b></li>
+          <li>Candidates <b>108</b></li>
+        </ul>
+      </figcaption>
+    </figure>
+
+    <div class="feature opt-detail">
+      <figure><img src="assets/img/optimizer-compare.webp" width="1200" height="458" loading="lazy" alt="SWR from 144 to 148 MHz: the detuned starting model as a dashed line between 2.9 and 4.1, and the optimized candidate as a solid line under 2 across the band."></figure>
+      <div>
+        <h3>Check before you keep it</h3>
+        <p>Open any candidate to see its SWR, impedance and patterns, with the starting model dashed behind it. Nothing changes in your model until you apply a candidate, and applying is one step you can undo.</p>
+        <p>Four search methods share the same goals and review: a parameter sweep to see one variable's whole range, a simple adaptive search, Nelder–Mead for a few variables that interact, and Differential Evolution when the best answer could be anywhere in the range.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="download">
   <div class="inner">
     <h2>Download</h2>
     <p class="intro">The current release is {{version}}. Downloads come from the project's GitHub Releases page, where older versions and checksums are kept too.</p>
