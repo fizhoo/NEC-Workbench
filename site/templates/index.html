@@ -1,0 +1,202 @@
+{{head}}
+<main id="main">
+
+<section class="hero paper">
+  <div class="inner">
+    <h1>Antenna modeling with NEC, on one screen</h1>
+    <p class="lede">NEC Workbench is a free program for building, running and tuning NEC antenna models. Edit the wires, drag a variable and watch the antenna move, then read SWR, gain and patterns right beside it.</p>
+    <div class="actions">
+      <a class="button primary" href="#download">Download for Windows or Linux</a>
+      <a class="button" href="docs/user-guide.html">Read the user guide</a>
+    </div>
+    <p class="note">Version {{version}}, an early test release: please send <a href="https://github.com/fizhoo/NEC-Workbench/issues">feedback</a>. Two NEC-2 solvers, nec2c and OpenNEC, and the example models come with it, so there is nothing else to install.</p>
+
+    <figure class="shot">
+      <img src="assets/img/workbench.webp" width="1600" height="1000"
+           alt="NEC Workbench showing a 2 m three-element Yagi: the model tree and variable sliders on the left, the wires coloured by current in the centre, and SWR, azimuth, elevation and current plots on the right.">
+      <figcaption>
+        <ul class="reading" aria-label="Results for the 2 m three-element Yagi example at 145.2 MHz">
+          <li><span class="what">2 m three-element Yagi</span> at 145.2 MHz</li>
+          <li>Z <b>51.85 − j0.14 Ω</b></li>
+          <li>SWR <b>1.04</b></li>
+          <li>Gain <b>7.37 dBi</b></li>
+          <li>F/B <b>18.1 dB</b></li>
+        </ul>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band statement" id="goals">
+  <div class="inner">
+    <h2>Open source, and meant to stay that way</h2>
+    <p>NEC Workbench is not trying to replace 4nec2, EZNEC Pro or AutoEZ. They are good tools that many of us learned on, but they are closed source: only their authors can fix them, extend them or keep them running on new computers.</p>
+    <p>NEC Workbench is open source under the GNU GPL. The goal is a modeling program the amateur radio community maintains and improves together, so it keeps working long after any one person moves on. Found a problem or want a feature? <a href="https://github.com/fizhoo/NEC-Workbench/issues">Open an issue</a>, or send a change on <a href="https://github.com/fizhoo/NEC-Workbench">GitHub</a>.</p>
+  </div>
+</section>
+
+<section class="band" id="features">
+  <div class="inner">
+    <h2>What it does</h2>
+    <p class="intro">NEC Workbench reads and writes ordinary NEC decks, so models from EZNEC exports, 4nec2 and the NEC-2 manuals open as they are. It runs the solver for you and lays the results out where you can compare them.</p>
+    <p class="intro">Two solvers are included: nec2c, the default, and OpenNEC. Pick either from the list beside Run, or point Workbench at your own build, such as an OpenNEC compiled with BLAS for large models.</p>
+
+    <div class="feature">
+      <figure><img class="native" src="assets/img/variables.webp" width="460" height="500" loading="lazy" alt="The model tree with frequency, wires, sources, ground and requests, and below it six variable sliders for a Yagi."></figure>
+      <div>
+        <h3>Tune with sliders</h3>
+        <p>Give a length a name in the deck and it becomes a slider. Drag it and the wires move as you go; let go and the deck changes once, as one step you can undo.</p>
+        <p>Turn on Live and each release runs a quick single-frequency solve, so the numbers follow the antenna.</p>
+      </div>
+    </div>
+
+    <div class="feature">
+      <figure><img src="assets/img/geometry-3d.webp" width="780" height="500" loading="lazy" alt="Three Yagi elements in a 3D view, coloured from blue to red by current, with the feed point marked."></figure>
+      <div>
+        <h3>See the antenna and its currents</h3>
+        <p>Top, front, side and 3D views of the wires, with the feed point and loads marked. After a run, each wire is coloured by its current.</p>
+        <p>Wires, sources, loads, transmission lines and networks are edited in tables, in feet or metres, and a checker points out problems before you run.</p>
+      </div>
+    </div>
+
+    <div class="feature">
+      <figure><img src="assets/img/pattern-3d.webp" width="780" height="560" loading="lazy" alt="A 3D radiation pattern of the Yagi drawn as a shaded surface around the antenna."></figure>
+      <div>
+        <h3>Patterns in 2D and 3D</h3>
+        <p>Azimuth and elevation plots, a 3D pattern you can turn and zoom, impedance and current tables, and the raw NEC output when you want to check a number at its source.</p>
+      </div>
+    </div>
+
+    <div class="feature">
+      <figure><img src="assets/img/performance.webp" width="780" height="720" loading="lazy" alt="A plot of forward gain and front-to-back ratio from 144 to 148 MHz."></figure>
+      <div>
+        <h3>Whole-band results and checks</h3>
+        <p>Sweep a band and plot SWR, gain and front-to-back against frequency. Run the average gain test and a convergence check to see whether the model can be trusted.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band paper" id="optimizer">
+  <div class="inner">
+    <h2>Let the optimizer tune it</h2>
+    <p class="intro">Tell the optimizer what a good antenna means: lowest SWR across the band, SWR under 2 with the most gain, best front-to-back, or a mix you weight yourself. Tick the variables it may change, give each a range, and it builds and solves candidate antennas until it finds the best one. It runs in its own window, so the model stays in view while it works.</p>
+
+    <figure class="shot">
+      <img src="assets/img/optimizer.webp" width="1600" height="1000" loading="lazy"
+           alt="The optimizer window after a Differential Evolution run: three element lengths ticked with their ranges, a table of 108 scored candidates with SWR, impedance and peak gain, and a plot of each candidate's score.">
+      <figcaption>
+        <ul class="reading" aria-label="Optimizer result for a detuned 2 m Yagi">
+          <li><span class="what">Detuned 2 m Yagi</span> three lengths, 144–148 MHz</li>
+          <li>Worst SWR <b>4.1 → 1.92</b></li>
+          <li>Gain <b>8.33 dBi</b></li>
+          <li>Candidates <b>108</b></li>
+        </ul>
+      </figcaption>
+    </figure>
+
+    <div class="feature opt-detail">
+      <figure><img src="assets/img/optimizer-compare.webp" width="1200" height="458" loading="lazy" alt="SWR from 144 to 148 MHz: the detuned starting model as a dashed line between 2.9 and 4.1, and the optimized candidate as a solid line under 2 across the band."></figure>
+      <div>
+        <h3>Check before you keep it</h3>
+        <p>Open any candidate to see its SWR, impedance and patterns, with the starting model dashed behind it. Nothing changes in your model until you apply a candidate, and applying is one step you can undo.</p>
+        <p>Four search methods share the same goals and review: a parameter sweep to see one variable's whole range, a simple adaptive search, Nelder–Mead for a few variables that interact, and Differential Evolution when the best answer could be anywhere in the range.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="coming">
+  <div class="inner">
+    <h2>What's coming</h2>
+    <p class="intro">These are plans, not promises. Want one of these sooner, or have an idea that isn't here? Say so on <a href="https://github.com/fizhoo/NEC-Workbench/issues">GitHub</a>.</p>
+
+    <div class="plans">
+      <div class="plan">
+        <h3>Next up</h3>
+        <ul>
+          <li>Smith chart of the feedpoint impedance</li>
+          <li>Measured <code>.s1p</code> files overlaid on the Smith chart</li>
+          <li>Matching: transmission-line, stub and L-network matching from the feedpoint impedance</li>
+          <li>NEC-4 and NEC-5: run a licensed copy you supply</li>
+          <li>A faster optimizer that solves several candidates at once</li>
+        </ul>
+      </div>
+      <div class="plan">
+        <h3>Planned</h3>
+        <ul>
+          <li>Tolerance analysis: how much the best design suffers from small building errors</li>
+          <li>Pass/fail limits in the optimizer, alongside weighted goals</li>
+          <li>Two-variable sweeps shown as a heat map</li>
+          <li>CSV export of the result tables</li>
+          <li>Currents and fields scaled to a chosen input power</li>
+          <li>Near-field results and plots</li>
+          <li>Antenna templates and a guided antenna builder</li>
+          <li>Standalone transmission-line, stub and phasing-line calculators</li>
+        </ul>
+      </div>
+      <div class="plan">
+        <h3>Further out</h3>
+        <ul>
+          <li>Signed installers, so Windows stops warning on first launch</li>
+          <li>More polarization views</li>
+          <li>Accessibility and theme options</li>
+        </ul>
+        <p class="mac"><strong>A Mac version is coming.</strong> Like to help build or test it? <a href="https://github.com/fizhoo/NEC-Workbench/issues">Reach out on GitHub</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band paper" id="download">
+  <div class="inner">
+    <h2>Download</h2>
+    <p class="intro">The current release is {{version}}. Downloads come from the project's GitHub Releases page, where older versions and checksums are kept too.</p>
+
+    <div class="downloads">
+      <div class="download">
+        <h3>Windows</h3>
+        <p>For 64-bit Windows 10 and 11. Unzip the folder anywhere and run <code>nec-workbench.exe</code>. Keep the files together: the solvers are in <code>solvers</code> and the examples in <code>examples</code>.</p>
+        <p>The program isn't digitally signed yet, so Windows may say "Windows protected your PC" the first time. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        <a class="button primary" href="{{release_url}}">Get the Windows ZIP</a>
+      </div>
+      <div class="download">
+        <h3>Linux</h3>
+        <p>An AppImage for 64-bit Linux, built on Ubuntu 22.04; it needs a distribution of similar age or newer.</p>
+        <p>Make the file executable (<code>chmod +x</code>, or Properties › Allow executing) and run it.</p>
+        <a class="button primary" href="{{release_url}}">Get the AppImage</a>
+      </div>
+    </div>
+
+    <div class="fine">
+      <p>There's no macOS version yet, but one is coming. You can build from source on any platform Qt 6 supports; the steps are in the <a href="https://github.com/fizhoo/NEC-Workbench#build">README</a>.</p>
+      <p>This is an early test release, so expect the layout to change. If something goes wrong, please <a href="https://github.com/fizhoo/NEC-Workbench/issues">open an issue</a> with the deck that shows it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="docs">
+  <div class="inner">
+    <h2>Documentation</h2>
+    <ul class="doclist">
+      <li><a href="docs/user-guide.html">User guide</a><p>A tour of the main window, editing models, running analyses and reading results.</p></li>
+      <li><a href="docs/nec-card-support.html">NEC card support</a><p>Which NEC cards Workbench reads, edits and passes to the solver.</p></li>
+      <li><a href="docs/nec-validation-reference.html">Validation reference</a><p>Every check the model checker runs, and what each message means.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band paper" id="built-on">
+  <div class="inner">
+    <h2>Built on</h2>
+    <p class="intro">NEC Workbench is the program you work in; the antenna calculations come from NEC-2 engines that run beside it.</p>
+    <ul class="credits">
+      <li><a href="https://github.com/maurymarkowitz/OpenNEC">OpenNEC</a> by Maury Markowitz, a great, modern NEC-2 engine. It comes bundled with NEC Workbench. Check it out.</li>
+      <li><a href="https://github.com/KJ7LNW/nec2c">nec2c</a>, the C translation of NEC-2 by Neoklis Kyriazis (5B4AZ), the default engine.</li>
+      <li>NEC-2 itself, written by G. J. Burke and A. J. Poggio at Lawrence Livermore National Laboratory.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+{{foot}}

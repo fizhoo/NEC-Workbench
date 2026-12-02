@@ -138,6 +138,18 @@ conversion, solver input generation, result parsing, validation, and optimizatio
 logic remain separate from the Qt Widgets interface so they can be tested and
 reused independently.
 
+## Acknowledgements
+
+NEC Workbench is the program you work in; the antenna calculations come from NEC-2
+engines that run beside it.
+
+- [OpenNEC](https://github.com/maurymarkowitz/OpenNEC) by Maury Markowitz, a great,
+  modern NEC-2 engine. It is bundled with NEC Workbench. Check it out.
+- [nec2c](https://github.com/KJ7LNW/nec2c), the C translation of NEC-2 by Neoklis
+  Kyriazis (5B4AZ), the default engine.
+- NEC-2 itself, written by G. J. Burke and A. J. Poggio at Lawrence Livermore National
+  Laboratory.
+
 ## License
 
 NEC Workbench is free software licensed under the
