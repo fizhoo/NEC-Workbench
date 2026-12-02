@@ -78,6 +78,28 @@ def fix_links(body: str, repo_blob: str) -> str:
     return re.sub(r'href="([^"]+)"', replace, body)
 
 
+def release_label(version: str) -> str:
+    """'0.1.0-alpha.4' -> 'Alpha 4', '0.2.0-beta.1' -> 'Beta 1', '1.0.0-rc.2' ->
+    'Release candidate 2'; '' for a final release."""
+    m = re.search(r"-(alpha|beta|rc)\.?(\d+)?", version)
+    if not m:
+        return ""
+    name = {"alpha": "Alpha", "beta": "Beta", "rc": "Release candidate"}[m.group(1)]
+    return f"{name} {m.group(2)}" if m.group(2) else name
+
+
+def banner_html(version: str, mode: str) -> str:
+    label = release_label(version)
+    if mode == "off" or (mode == "auto" and not label):
+        return ""
+    label = label or f"Version {version}"
+    return ('<div class="test-banner" role="note"><div class="inner">'
+            f'<strong>{html.escape(label)}: early test release.</strong> '
+            'It works, but expect rough edges and changes between versions. '
+            'Please try it and <a href="https://github.com/fizhoo/NEC-Workbench/issues">'
+            'report what breaks</a>.</div></div>')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -85,6 +107,9 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--site-url", default="https://necworkbench.fizhoo.com")
+    parser.add_argument("--banner", choices=["auto", "on", "off"], default="auto",
+                        help="test-release banner on every page: auto shows it for "
+                             "alpha, beta and rc versions (default)")
     options = parser.parse_args()
 
     if shutil.which("pandoc") is None:
@@ -102,6 +127,7 @@ def main() -> None:
         "year": str(datetime.date.today().year),
         "site_url": options.site_url.rstrip("/"),
         "release_url": f"{repo_url}/releases/tag/{tag}",
+        "banner": banner_html(version, options.banner),
     }
     head = read(TEMPLATES / "_head.html")
     foot = read(TEMPLATES / "_foot.html")

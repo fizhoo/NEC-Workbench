@@ -208,3 +208,24 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: #e9eff4; bord
 .band.statement p:last-child { margin-bottom: 0; }
 .band.statement a { color: var(--white); }
 .band.statement + .band { border-top: 0; }
+
+/* What's coming */
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; }
+.plan { border-top: 3px solid var(--grid-major); padding-top: 1rem; }
+.plan:first-child { border-top-color: var(--wire); }
+.plan ul { margin: 0; padding-left: 1.1rem; }
+.plan li { margin: 0 0 .55rem; }
+.plan .mac { margin: 1.4rem 0 0; padding: .9rem 1rem; background: var(--paper); border-left: 4px solid var(--feed); }
+@media (max-width: 900px) { .plans { grid-template-columns: 1fr; gap: 1.75rem; } }
+
+/* Test-release banner under the header, on every page */
+.test-banner { background: #f2c230; color: var(--ink); border-bottom: 1px solid #d9a915; font-size: .98rem; }
+.site-head + .test-banner { margin-top: 3px; }
+.test-banner .inner { max-width: var(--wide); margin: 0 auto; padding: .6rem 1.25rem; }
+.test-banner a { color: var(--ink); text-decoration-thickness: 2px; }
+.test-banner a:focus-visible { outline-color: var(--ink); }
+
+/* Built on */
+.credits { list-style: none; margin: 0; padding: 0; max-width: var(--measure); }
+.credits li { margin: 0 0 .9rem; padding-left: 1.1rem; border-left: 3px solid var(--grid-major); }
+.credits li:first-child { border-left-color: var(--wire); }

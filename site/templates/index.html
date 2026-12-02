@@ -9,7 +9,7 @@
       <a class="button primary" href="#download">Download for Windows or Linux</a>
       <a class="button" href="docs/user-guide.html">Read the user guide</a>
     </div>
-    <p class="note">Version {{version}}, an early test release. Two NEC-2 solvers, nec2c and OpenNEC, and the example models come with it, so there is nothing else to install.</p>
+    <p class="note">Version {{version}}, an early test release: please send <a href="https://github.com/fizhoo/NEC-Workbench/issues">feedback</a>. Two NEC-2 solvers, nec2c and OpenNEC, and the example models come with it, so there is nothing else to install.</p>
 
     <figure class="shot">
       <img src="assets/img/workbench.webp" width="1600" height="1000"
@@ -106,7 +106,49 @@
   </div>
 </section>
 
-<section class="band" id="download">
+<section class="band" id="coming">
+  <div class="inner">
+    <h2>What's coming</h2>
+    <p class="intro">These are plans, not promises. Want one of these sooner, or have an idea that isn't here? Say so on <a href="https://github.com/fizhoo/NEC-Workbench/issues">GitHub</a>.</p>
+
+    <div class="plans">
+      <div class="plan">
+        <h3>Next up</h3>
+        <ul>
+          <li>Smith chart of the feedpoint impedance</li>
+          <li>Measured <code>.s1p</code> files overlaid on the Smith chart</li>
+          <li>Matching: transmission-line, stub and L-network matching from the feedpoint impedance</li>
+          <li>NEC-4 and NEC-5: run a licensed copy you supply</li>
+          <li>A faster optimizer that solves several candidates at once</li>
+        </ul>
+      </div>
+      <div class="plan">
+        <h3>Planned</h3>
+        <ul>
+          <li>Tolerance analysis: how much the best design suffers from small building errors</li>
+          <li>Pass/fail limits in the optimizer, alongside weighted goals</li>
+          <li>Two-variable sweeps shown as a heat map</li>
+          <li>CSV export of the result tables</li>
+          <li>Currents and fields scaled to a chosen input power</li>
+          <li>Near-field results and plots</li>
+          <li>Antenna templates and a guided antenna builder</li>
+          <li>Standalone transmission-line, stub and phasing-line calculators</li>
+        </ul>
+      </div>
+      <div class="plan">
+        <h3>Further out</h3>
+        <ul>
+          <li>Signed installers, so Windows stops warning on first launch</li>
+          <li>More polarization views</li>
+          <li>Accessibility and theme options</li>
+        </ul>
+        <p class="mac"><strong>A Mac version is coming.</strong> Like to help build or test it? <a href="https://github.com/fizhoo/NEC-Workbench/issues">Reach out on GitHub</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band paper" id="download">
   <div class="inner">
     <h2>Download</h2>
     <p class="intro">The current release is {{version}}. Downloads come from the project's GitHub Releases page, where older versions and checksums are kept too.</p>
@@ -127,7 +169,7 @@
     </div>
 
     <div class="fine">
-      <p>There's no macOS version yet. You can build from source on any platform Qt 6 supports; the steps are in the <a href="https://github.com/fizhoo/NEC-Workbench#build">README</a>.</p>
+      <p>There's no macOS version yet, but one is coming. You can build from source on any platform Qt 6 supports; the steps are in the <a href="https://github.com/fizhoo/NEC-Workbench#build">README</a>.</p>
       <p>This is an early test release, so expect the layout to change. If something goes wrong, please <a href="https://github.com/fizhoo/NEC-Workbench/issues">open an issue</a> with the deck that shows it.</p>
     </div>
   </div>
@@ -140,6 +182,18 @@
       <li><a href="docs/user-guide.html">User guide</a><p>A tour of the main window, editing models, running analyses and reading results.</p></li>
       <li><a href="docs/nec-card-support.html">NEC card support</a><p>Which NEC cards Workbench reads, edits and passes to the solver.</p></li>
       <li><a href="docs/nec-validation-reference.html">Validation reference</a><p>Every check the model checker runs, and what each message means.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band paper" id="built-on">
+  <div class="inner">
+    <h2>Built on</h2>
+    <p class="intro">NEC Workbench is the program you work in; the antenna calculations come from NEC-2 engines that run beside it.</p>
+    <ul class="credits">
+      <li><a href="https://github.com/maurymarkowitz/OpenNEC">OpenNEC</a> by Maury Markowitz, a great, modern NEC-2 engine. It comes bundled with NEC Workbench. Check it out.</li>
+      <li><a href="https://github.com/KJ7LNW/nec2c">nec2c</a>, the C translation of NEC-2 by Neoklis Kyriazis (5B4AZ), the default engine.</li>
+      <li>NEC-2 itself, written by G. J. Burke and A. J. Poggio at Lawrence Livermore National Laboratory.</li>
     </ul>
   </div>
 </section>
