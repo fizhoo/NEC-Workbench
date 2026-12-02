@@ -74,6 +74,9 @@ center; the results column on the right; and the bottom panel for Problems, the 
 log, Runs and Raw output. The optimizer, its candidate review and historical Run Review
 are separate windows. It also ships nec2c and the examples, so it works out of the box.
 
+`v0.1.0-alpha.4` bundles OpenNEC 2.5.0 b3 beside nec2c, which stays the default, ships the
+user guide in the packages, and follows up on the single-window rework with smaller fixes.
+
 Next steps:
 
 - Smith chart of the feedpoint impedance, with a measured `.s1p` file as an overlay
