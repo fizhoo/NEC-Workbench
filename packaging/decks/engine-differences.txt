@@ -9,7 +9,7 @@
 # None at present. The four GM repeat decks (gm-repeat-*.nec and examples/geometry-gm-array.nec)
 # agree since OpenNEC 2.5.0 b3 and stay in the run as regression checks.
 #
-# Not a difference in results, on record for upstream: OpenNEC prints "Some segments have
+# Not a difference in results, noted here: OpenNEC prints "Some segments have
 # been loaded more than once; 3 segments duplicated. Tag 1, LD cards 0 and 0 ..." on stderr
 # for loaded-dipole-perfect-ground.nec, whose LD 5 0 0 0 (wire conductivity on every
 # segment, tag 0) is meant to overlap the other LD cards' segments, as NEC-2 allows. The
