@@ -1,0 +1,43 @@
+CM 20 m Moxon rectangle, #14 wire, 35 ft over average ground
+CM
+CM A two-element beam folded into a rectangle: the driven element (front, +X)
+CM and the reflector (back, -X) each have their ends bent toward each other,
+CM leaving a small gap. The coupling across the gap gives a deep rear null
+CM and a direct 50-ohm feed with no matching network. Beam points toward +X.
+CM
+CM Seen from above (beam toward the right):
+CM
+CM        +---- d ----+  c  +---- b ----+
+CM        |                             |
+CM        a  reflector          driven  a   (a = width, along Y)
+CM        |                             |
+CM        +---- d ----+  c  +---- b ----+
+CM
+CM   a     width of both elements, m (25.5 ft)
+CM   b     driven-element tail, m
+CM   c     gap between the tails, m
+CM   d     reflector tail, m
+CM   h_ft  height above ground, feet
+CM   rad   wire radius, m (#14 AWG = 1.63 mm diameter)
+CM
+CM Tuned in free space for 50 ohms at 14.15 MHz: about 6.1 dBi and 30 dB F/B
+CM there. Over ground at 35 ft: SWR under 1.7 across 14.0-14.35 MHz (lowest
+CM near 14.12), about 10.9 dBi at 25 degrees elevation, F/B 13-24 dB.
+CM The gap c is the touchiest dimension: try nudging it with its slider and
+CM watch the F/B. This model is a good one to try in the optimizer, too.
+CE
+SY a=7.77, b=1.16, c=0.26, d=1.41
+SY h_ft=35, rad=0.000814, nseg=21
+SY e=b+c+d, xd=e/2, xr=-e/2, hgt=h_ft*0.3048
+GW 1 nseg xd -a/2 hgt xd a/2 hgt rad
+GW 2 3 xd a/2 hgt xd-b a/2 hgt rad
+GW 3 3 xd -a/2 hgt xd-b -a/2 hgt rad
+GW 4 nseg xr -a/2 hgt xr a/2 hgt rad
+GW 5 4 xr a/2 hgt xr+d a/2 hgt rad
+GW 6 4 xr -a/2 hgt xr+d -a/2 hgt rad
+GE 1
+GN 2 0 0 0 13 0.005
+EX 0 1 (nseg+1)/2 0 1 0
+FR 0 36 0 0 14.0 0.01
+RP 0 19 73 1000 0 0 5 5
+EN

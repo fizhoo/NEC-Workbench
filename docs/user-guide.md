@@ -33,7 +33,9 @@ install or configure.
   descendant that also accepts the 4nec2 extensions it implements. The bundled build uses
   OpenNEC's own matrix code, without BLAS and without OpenMP, so it needs no other libraries
   and gives the same results on Windows and Linux. It agrees with nec2c on the example
-  models and the result-check decks, including `GM` cards with repeated copies.
+  models and the result-check decks, including `GM` cards with repeated copies, except
+  that with lumped coil and trap loads (`LD 0`, `LD 1`) the feed impedance can differ by
+  a fraction of a percent; SWR still agrees to two decimals.
 
 Each is a separate program shipped with Workbench (on Windows `nec2c.exe` and `onec.exe`
 in the `solvers` folder beside `nec-workbench.exe`, and in the AppImage's `solvers` folder), run

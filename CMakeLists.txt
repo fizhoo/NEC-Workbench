@@ -341,15 +341,18 @@ if(NECWB_BUILD_GUI)
     )
     # The examples in the repository, named so that a local file in examples/ never ships.
     install(FILES
-        "examples/20m_dipole.nec"
+        "examples/20m-dipole-with-feedline.nec"
+        "examples/20m-loaded-mobile-whip.nec"
+        "examples/20m-moxon-rectangle.nec"
+        "examples/20m-whip-with-l-network.nec"
         "examples/2m-3-element-yagi.nec"
+        "examples/40m-inverted-v.nec"
         "examples/40m-phased-vertical-array.nec"
         "examples/40m-symbolic-dipole.nec"
         "examples/40m-vertical-elevated-radials.nec"
+        "examples/80-40m-trap-dipole.nec"
         "examples/80-6 ocfd.nec"
         "examples/dipole.nec"
-        "examples/folded_dipole.nec"
-        "examples/folded_dipole_with_TL.nec"
         "examples/geometry-gm-array.nec"
         "examples/geometry-gr-array.nec"
         "examples/geometry-gx-symmetry.nec"

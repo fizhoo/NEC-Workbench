@@ -1,0 +1,52 @@
+CM 20 m mobile whip matched to 50 ohms with an L-network (NT card)
+CM
+CM The 8 ft base-loaded whip from 20m-loaded-mobile-whip.nec has only about
+CM 9.7 ohms at 14.2 MHz (SWR about 5). Here an L-network brings that up to
+CM 50 ohms: a series inductor from the whip's base to a shunt capacitor across
+CM the 50-ohm side.
+CM
+CM     radio --+-- series L --+-- whip (9.7 ohms)
+CM             |
+CM          shunt C
+CM             |
+CM           ground
+CM
+CM NEC has no "inductor between two points" card, so the network is entered as
+CM a two-port with an NT card: port 1 is a tiny separate source wire (wire 2),
+CM port 2 is the whip's base segment. Its admittances come from the classic
+CM L-network design, worked out below from the load resistance r0:
+CM
+CM   qn = (z0/r0 - 1)^0.5   network Q
+CM   xs = qn * r0           series reactance (inductive), about 19.7 ohms
+CM   xp = z0 / qn           shunt reactance (capacitive), about 24.5 ohms
+CM   Y11 = -j/xs + j/xp,  Y12 = +j/xs,  Y22 = -j/xs
+CM
+CM That is about 0.22 uH in series and about 460 pF across the input. NT
+CM values don't change with frequency, so the network is exact only at fq
+CM (14.2 MHz); across 14.0-14.35 MHz the error is small.
+CM
+CM Result: about 50 ohms and SWR near 1.0 at 14.2 MHz, under 2 from about
+CM 14.13 to 14.28 MHz, and 3-5 at the band edges: a short loaded whip is a
+CM narrow antenna, and stepping its 9.7 ohms up to 50 narrows it further.
+CM The network is lossless, so the efficiency is the same as without it.
+CM Change r0 if you change the whip.
+CE
+SY whip_ft=8, rad=0.003, nseg=11
+SY lc=4.95e-6, qc=200, fq=14.2e6, sig=1.4e6
+SY pi=3.14159265
+SY hgt=whip_ft*0.3048, rc=2*pi*fq*lc/qc
+SY r0=9.66, z0=50
+SY qn=(z0/r0-1)^0.5, xs=qn*r0, xp=z0/qn
+SY ls=xs/(2*pi*fq), cp=1/(2*pi*fq*xp)
+GW 1 nseg 0 0 0 0 0 hgt rad
+GW 2 1 10 0 1 10 0 2 1e-06
+GE 1
+GN 1
+LD 0 1 2 2 rc lc 0
+LD 5 1 1 1 sig
+LD 5 1 3 nseg sig
+NT 2 1 1 1 0 -1/xs+1/xp 0 1/xs 0 -1/xs
+EX 0 2 1 0 1 0
+FR 0 36 0 0 14.0 0.01
+RP 0 19 73 1000 0 0 5 5
+EN

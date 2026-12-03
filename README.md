@@ -50,9 +50,16 @@ The [examples](examples) folder contains ready-to-run decks, also shipped in bot
   with drooping radials; takeoff angle and currents at a multi-wire junction
 - `40m-phased-vertical-array.nec` — two verticals fed in quadrature over perfect
   ground; multiple sources, a cardioid pattern, and the animated currents view
-- `40m-symbolic-dipole.nec` — `SY` variables and expressions
-- `80-6 ocfd.nec`, the folded dipoles, and the `geometry-*` decks — off-center feeds,
-  transmission lines, and generated `GM`/`GR`/`GX` geometry
+- `40m-symbolic-dipole.nec` — a first model built from `SY` variables, with sliders
+- `40m-inverted-v.nec` — a dipole with drooping legs from one support
+- `20m-dipole-with-feedline.nec` — the impedance at the radio end of 50 ft of coax (`TL`)
+- `20m-moxon-rectangle.nec` — a two-element beam with a direct 50 Ω feed; a good one to
+  optimize
+- `80-40m-trap-dipole.nec` — one dipole for two bands with parallel L-C traps (`LD 1`)
+- `20m-loaded-mobile-whip.nec` and `20m-whip-with-l-network.nec` — a short base-loaded
+  whip with coil and wire loss, then matched to 50 Ω with an L-network (`NT`)
+- `80-6 ocfd.nec` and the `geometry-*` decks — an off-center feed and generated
+  `GM`/`GR`/`GX` geometry
 
 ## Build
 

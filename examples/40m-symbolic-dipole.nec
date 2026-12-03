@@ -1,16 +1,25 @@
-CE 40m Center-Fed Dipole at 35 ft
-SY freq = 7.25
-SY h_ft = 35.0
-SY len_ft = 66.0
-SY rad_in = 0.04025
-SY height = h_ft*0.3048
-SY hlen = len_ft*0.3048/2
-SY rad = rad_in*0.0254
-GW 1 29 0 -10.0584 10.668 0 10.0584 10.668 0.00102235
+CM 40 m center-fed half-wave dipole, 35 ft over average ground
+CM
+CM A first model built from variables: every dimension is a symbol, so you can
+CM change len_ft, h_ft or rad_in in the Variables panel (or drag its slider)
+CM and the wire, the feed point and the results all follow.
+CM
+CM   len_ft  overall length, feet (66 ft of #12 wire)
+CM   h_ft    height above ground, feet
+CM   rad_in  wire radius, inches (#12 AWG = 0.0808 in diameter)
+CM   nseg    segments on the wire; keep it odd so there is a centre segment
+CM
+CM Resonant near 7.19 MHz with about 83 ohms at this height. Lengthening it
+CM to 67 ft moves resonance down to about 7.06 MHz, near the CW end.
+CM Over average ground (conductivity 0.005 S/m, dielectric constant 13).
+CE
+SY len_ft=66, h_ft=35, rad_in=0.0404
+SY nseg=29
+SY hlen=len_ft*0.3048/2, height=h_ft*0.3048, rad=rad_in*0.0254
+GW 1 nseg 0 -hlen height 0 hlen height rad
 GE 1
 GN 2 0 0 0 13 0.005
-EX 0 1 15 0 1 0
-FR 0 144 0 0 7 0.1
-RP 0 37 37 1000 0 0 5 10 0 0
-XQ 0
+EX 0 1 (nseg+1)/2 0 1 0
+FR 0 31 0 0 7.0 0.01
+RP 0 19 73 1000 0 0 5 5
 EN
