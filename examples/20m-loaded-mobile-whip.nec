@@ -1,0 +1,40 @@
+CM 20 m base-loaded 8 ft mobile whip over a perfect ground plane
+CM
+CM A vertical much shorter than a quarter wave (8 ft against 17 ft) is brought
+CM to resonance with a loading coil at its base. It shows what short antennas
+CM cost: a low feed resistance and real loss in the coil and the whip.
+CM
+CM   whip_ft  whip height, feet
+CM   rad      whip radius, m (6 mm diameter)
+CM   lc       loading coil inductance, H (4.95 uH resonates it at 14.2 MHz)
+CM   qc, fq   coil Q at frequency fq; the coil's loss resistance is
+CM            rc = 2*pi*fq*lc/qc, about 2.2 ohms here
+CM   sig      whip conductivity, S/m (stainless steel, about 1.4e6)
+CM
+CM The coil is an LD 0 (series R-L) load on the second segment, just above
+CM the feed on segment 1. The whip's own loss is an LD 5 (wire conductivity)
+CM load on every other segment.
+CM
+CM The car body and the ground under it are modelled as a perfect ground
+CM plane (GN 1), the usual first approximation for a roof-mounted whip. A real
+CM car adds ground loss, so expect a somewhat higher feed resistance.
+CM
+CM At 14.2 MHz: about 9.7 ohms, efficiency about 74%, SWR about 5 on 50-ohm
+CM coax. A whip like this needs a match; see 20m-whip-with-l-network.nec.
+CM The bandwidth is narrow, too: watch the reactance across the sweep.
+CM Try qc=400 for a better coil, or a longer whip, and watch the efficiency.
+CE
+SY whip_ft=8, rad=0.003, nseg=11
+SY lc=4.95e-6, qc=200, fq=14.2e6, sig=1.4e6
+SY pi=3.14159265
+SY hgt=whip_ft*0.3048, rc=2*pi*fq*lc/qc
+GW 1 nseg 0 0 0 0 0 hgt rad
+GE 1
+GN 1
+LD 0 1 2 2 rc lc 0
+LD 5 1 1 1 sig
+LD 5 1 3 nseg sig
+EX 0 1 1 0 1 0
+FR 0 36 0 0 14.0 0.01
+RP 0 19 73 1000 0 0 5 5
+EN

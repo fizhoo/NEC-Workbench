@@ -1,5 +1,6 @@
-CM Palomar Engineers 80-6 OCF Dipole
-CM Standard dimensions: 95 ft long side, 40 ft short side
+CM Palomar Engineers 80-6 OCF dipole, 35 ft over average ground
+CM Published dimensions are 95 ft (long side) and 40 ft (short side);
+CM this model uses 97.5 ft and 39 ft (LONG_FT and SHORT_FT).
 CM SY variables permit independent optimization of each leg
 CM
 CM Coordinate system:

@@ -1,0 +1,42 @@
+CM 40 m inverted V, #14 wire, apex at 40 ft and ends at 20 ft, average ground
+CM
+CM The most common wire antenna: a dipole hung from one support at the centre,
+CM with its legs sloping down to the ends. Compared with a flat dipole it needs
+CM only one tall support and is a little shorter for the same frequency.
+CM
+CM                         apex  (feed on wire 1)
+CM                        /    \
+CM                  leg  /      \  leg
+CM                      /        \
+CM                  end o        o end
+CM
+CM   leg      length of each leg along the wire, m (32.6 ft)
+CM   apex_ft  height of the centre, feet
+CM   end_ft   height of the two ends, feet
+CM   rad      wire radius, m (#14 AWG = 1.63 mm diameter)
+CM
+CM The legs' horizontal reach is worked out from the leg length and the drop,
+CM run = (leg^2 - drop^2)^0.5, so changing apex_ft or end_ft keeps the wire
+CM length and just changes the droop. Here the droop is about 38 degrees
+CM (an included angle near 105 degrees).
+CM
+CM The feed sits on a short one-segment wire at the apex (wire 1), so the
+CM source is centred between the legs.
+CM
+CM Resonant at 7.15 MHz with about 62 ohms; SWR under 1.6 from 7.05 to
+CM 7.25 MHz and under 2 across the band. Try end_ft=10: the feed resistance
+CM drops to about 20 ohms and resonance moves up, so the legs need lengthening.
+CE
+SY leg=9.94, apex_ft=40, end_ft=20, rad=0.000814
+SY nleg=17, c=0.3
+SY apex=apex_ft*0.3048, end=end_ft*0.3048
+SY drop=apex-end, run=(leg^2-drop^2)^0.5
+GW 1 1 0 -c apex 0 c apex rad
+GW 2 nleg 0 c apex 0 c+run end rad
+GW 3 nleg 0 -c apex 0 -c-run end rad
+GE 1
+GN 2 0 0 0 13 0.005
+EX 0 1 1 0 1 0
+FR 0 31 0 0 7.0 0.01
+RP 0 19 73 1000 0 0 5 5
+EN

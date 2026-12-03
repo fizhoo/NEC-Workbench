@@ -1,0 +1,47 @@
+CM 80/40 m W3DZZ-style trap dipole, #14 wire, 40 ft over average ground
+CM
+CM One coax-fed dipole for two bands. A parallel L-C trap in each leg is
+CM resonant just below 7.1 MHz: on 40 m it looks like an open circuit, so only
+CM the inner 33 ft legs work and the antenna is a 40 m dipole. On 80 m the traps
+CM look like loading coils, and the whole wire (about 111 ft) is a shortened
+CM 80 m dipole.
+CM
+CM        outer        trap        inner     feed     inner        trap        outer
+CM   o-------------[L||C]---------------  ><  ---------------[L||C]-------------o
+CM
+CM   inner   centre to trap, m (32.9 ft)
+CM   outer   trap to end, m (21.8 ft)
+CM   trapw   physical length given to each trap, m
+CM   nin     segments on the centre wire (odd; the feed is the middle one)
+CM   lt, ct  trap inductance (H) and capacitance (F); 8.2 uH and 62 pF
+CM           resonate at 7.06 MHz
+CM   qt      trap coil Q; sets the trap's loss resistance rt = qt * 2*pi*f0*lt
+CM
+CM Each trap is a one-segment wire (wires 2 and 3) carrying an LD 1 card,
+CM NEC's parallel R-L-C load. Wire conductivity is ignored (perfect wire).
+CM
+CM About 53 ohms at 3.75 MHz and about 97 ohms at 7.10 MHz. As with the real
+CM antenna, the 80 m bandwidth is narrow (watch the SWR) and the 40 m match
+CM is higher than 50 ohms. Tune 40 m with inner, then 80 m with outer.
+CM Trap loss shows in the efficiency: about 98% on 80 m and 92% on 40 m with
+CM a coil Q of 200; try qt=100 to see what a lossy trap costs.
+CE
+SY inner=10.03, outer=6.63, trapw=0.3, nin=41
+SY h_ft=40, rad=0.000814
+SY lt=8.2e-6, ct=62e-12, qt=200
+SY pi=3.14159265
+SY f0=1/(2*pi*(lt*ct)^0.5), rt=qt*2*pi*f0*lt
+SY hgt=h_ft*0.3048, t1=inner, t2=inner+trapw, tip=t2+outer
+GW 1 nin 0 -t1 hgt 0 t1 hgt rad
+GW 2 1 0 t1 hgt 0 t2 hgt rad
+GW 3 1 0 -t1 hgt 0 -t2 hgt rad
+GW 4 13 0 t2 hgt 0 tip hgt rad
+GW 5 13 0 -t2 hgt 0 -tip hgt rad
+GE 1
+GN 2 0 0 0 13 0.005
+LD 1 2 1 1 rt lt ct
+LD 1 3 1 1 rt lt ct
+EX 0 1 (nin+1)/2 0 1 0
+FR 0 77 0 0 3.5 0.05
+RP 0 19 73 1000 0 0 5 5
+EN

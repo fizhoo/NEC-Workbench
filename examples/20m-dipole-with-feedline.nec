@@ -1,0 +1,31 @@
+CM 20 m half-wave dipole at 25 ft, fed through 50 ft of 50-ohm coax
+CM
+CM Shows what the radio sees at the shack end of the feedline, not at the
+CM antenna. The dipole (wire 1, 33.8 ft of #12 wire) is resonant near
+CM 14.17 MHz with about 85 ohms at its centre. A TL card joins its centre
+CM segment to a tiny separate source wire (wire 2) through 50 ft (15.24 m) of
+CM lossless 50-ohm line; the source sits on wire 2, so the impedance shown is
+CM the one at the radio end of the coax.
+CM
+CM Things to notice:
+CM  - The impedance at the radio end is very different from the antenna's
+CM    85 ohms, but the SWR is the same at both ends, because the line is
+CM    lossless (NEC's TL card has no loss).
+CM  - Wire 2 is only 1 m long, has one segment and a very thin radius, and
+CM    sits well away from the dipole, so it doesn't couple to it. That is the
+CM    usual way to put a source at the far end of a TL in NEC.
+CM  - The TL card's length is the physical length; velocity factor isn't
+CM    modelled, so for real coax (VF 0.66) enter the electrical length,
+CM    physical length / VF.
+CM
+CM Over average ground (conductivity 0.005 S/m, dielectric constant 13).
+CE
+GW 1 11 -5.15 0 7.62 5.15 0 7.62 0.001
+GW 2 1 0 0 1 0 0 2 1e-06
+GE 0
+GN 2 0 0 0 13 0.005
+TL 1 6 2 1 50 15.24 0 0 0 0
+EX 0 2 1 0 1 0
+FR 0 36 0 0 14 0.01
+RP 0 19 73 1000 0 0 5 5
+EN
