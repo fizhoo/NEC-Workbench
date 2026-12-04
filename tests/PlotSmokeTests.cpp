@@ -7,6 +7,7 @@
 #include "ui/ExampleLocator.h"
 #include "ui/WorkbenchLayout.h"
 #include "ui/WorkbenchToolBar.h"
+#include "ui/results/KeyNumberStrip.h"
 #include "ui/results/ResultFullView.h"
 #include "ui/results/ResultsColumn.h"
 #include "ui/results/ResultsController.h"
@@ -177,6 +178,136 @@ auto optimizerChild(const QString& objectName) -> T*
         } \
     } while (false)
 
+// Frequency pickers step to the next higher frequency on Up, Right and wheel-up, and the
+// frequency form's arrows step by the sweep step, a 1-2-5 step or 0.01 for a multiplier.
+auto checkFrequencyStepping() -> int
+{
+    necwb::ui::KeyNumberStrip strip;
+    strip.setFrequencies({7.15, 7.16, 7.17, 7.18, 7.19}, 7.17);
+    strip.show();
+    auto* picker = strip.findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+    if (picker == nullptr) return NECWB_SMOKE_FAILURE("results frequency picker");
+    const auto at = [picker] { return picker->currentData().toDouble(); };
+    const auto wheel = [picker](int delta) {
+        const QPointF centre(picker->width() / 2.0, picker->height() / 2.0);
+        QWheelEvent event(centre, picker->mapToGlobal(centre), {}, QPoint(0, delta),
+            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(picker, &event);
+    };
+    QTest::keyClick(picker, Qt::Key_Up);
+    const auto upHigher = std::abs(at() - 7.18) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Down);
+    QTest::keyClick(picker, Qt::Key_Down);
+    const auto downLower = std::abs(at() - 7.16) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Right);
+    const auto rightHigher = std::abs(at() - 7.17) < 1.0e-9;
+    wheel(120);
+    const auto wheelUpHigher = std::abs(at() - 7.18) < 1.0e-9;
+    wheel(-120);
+    wheel(-60);
+    wheel(-60);
+    const auto wheelDownLower = std::abs(at() - 7.16) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Left);
+    QTest::keyClick(picker, Qt::Key_Left);
+    QTest::keyClick(picker, Qt::Key_Left);
+    const auto firstStays = std::abs(at() - 7.15) < 1.0e-9;
+    picker->setCurrentIndex(picker->count() - 1);
+    QTest::keyClick(picker, Qt::Key_Up);
+    wheel(120);
+    const auto lastStays = std::abs(at() - 7.19) < 1.0e-9
+        && picker->itemData(0).toDouble() < picker->itemData(1).toDouble();
+    if (!upHigher || !downLower || !rightHigher || !wheelUpHigher || !wheelDownLower
+        || !firstStays || !lastStays) {
+        qWarning() << "picker" << upHigher << downLower << rightHigher << wheelUpHigher
+                   << wheelDownLower << firstStays << lastStays;
+        return NECWB_SMOKE_FAILURE("frequency picker stepping");
+    }
+
+    necwb::ui::SetupEditor form;
+    auto* page = form.frequencyPage();
+    auto* sweep = page->findChild<QCheckBox*>(QStringLiteral("frequencySweep"));
+    auto* spacing = page->findChild<QComboBox*>(QStringLiteral("frequencySpacing"));
+    auto* start = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyStart"));
+    auto* end = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyEnd"));
+    auto* step = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyStep"));
+    if (sweep == nullptr || spacing == nullptr || start == nullptr || end == nullptr
+        || step == nullptr)
+        return NECWB_SMOKE_FAILURE("frequency form controls");
+    const auto near = [](const QDoubleSpinBox* box, double value) {
+        return std::abs(box->value() - value) < 1.0e-9;
+    };
+    sweep->setChecked(true);
+    spacing->setCurrentIndex(spacing->findData(0));
+    start->setValue(7.0);
+    end->setValue(7.3);
+    step->setValue(0.01);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto startBySweepStep = near(start, 7.01);
+    QTest::keyClick(end, Qt::Key_Down);
+    const auto endBySweepStep = near(end, 7.29);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto stepUpOneTwoFive = near(step, 0.02);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto stepUpToFive = near(step, 0.05);
+    const auto stepsFrom = [&](double from, Qt::Key key, double expected) {
+        step->setValue(from);
+        QTest::keyClick(step, key);
+        return near(step, expected);
+    };
+    const auto stepDownBetween = stepsFrom(0.03, Qt::Key_Down, 0.02)
+        && stepsFrom(0.03, Qt::Key_Up, 0.05) && stepsFrom(0.07, Qt::Key_Down, 0.05)
+        && stepsFrom(0.07, Qt::Key_Up, 0.1);
+    const auto stepFromExactValues = stepsFrom(0.01, Qt::Key_Down, 0.005)
+        && stepsFrom(0.01, Qt::Key_Up, 0.02) && stepsFrom(0.02, Qt::Key_Down, 0.01)
+        && stepsFrom(0.02, Qt::Key_Up, 0.05) && stepsFrom(0.05, Qt::Key_Down, 0.02)
+        && stepsFrom(0.05, Qt::Key_Up, 0.1) && stepsFrom(0.1, Qt::Key_Down, 0.05)
+        && stepsFrom(0.1, Qt::Key_Up, 0.2) && stepsFrom(0.005, Qt::Key_Down, 0.002)
+        && stepsFrom(0.002, Qt::Key_Down, 0.001) && stepsFrom(0.5, Qt::Key_Down, 0.2)
+        && stepsFrom(5.0, Qt::Key_Down, 2.0) && stepsFrom(2.0, Qt::Key_Up, 5.0);
+    step->setValue(0.001);
+    QTest::keyClick(step, Qt::Key_Down);
+    const auto stepStopsAtSmallest = near(step, 0.001);
+    sweep->setChecked(false);
+    start->setValue(14.175);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto singleByOnePercent = near(start, 14.275);
+    start->setValue(7.1);
+    QTest::keyClick(start, Qt::Key_Down);
+    const auto singleDownByOnePercent = near(start, 7.05);
+    // Typed but not committed: the arrow steps from the typed value.
+    auto* startText = start->findChild<QLineEdit*>();
+    start->setFocus();
+    startText->selectAll();
+    QTest::keyClicks(start, QStringLiteral("14.175"));
+    const auto typedNotCommitted = near(start, 7.05);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto stepsFromTyped = typedNotCommitted && near(start, 14.275);
+    sweep->setChecked(true);
+    spacing->setCurrentIndex(spacing->findData(1));
+    step->setValue(1.1);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto multiplierUp = near(step, 1.11);
+    step->setValue(1.01);
+    QTest::keyClick(step, Qt::Key_Down);
+    const auto multiplierStaysAboveOne = near(step, 1.01);
+    start->setValue(144.0);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto multiplicativeStartByOnePercent = near(start, 145.0);
+    if (!startBySweepStep || !endBySweepStep || !stepUpOneTwoFive || !stepUpToFive
+        || !stepDownBetween || !stepFromExactValues || !stepsFromTyped
+        || !stepStopsAtSmallest || !singleByOnePercent
+        || !singleDownByOnePercent || !multiplierUp || !multiplierStaysAboveOne
+        || !multiplicativeStartByOnePercent) {
+        qWarning() << "form" << startBySweepStep << endBySweepStep << stepUpOneTwoFive
+                   << stepUpToFive << stepDownBetween << stepFromExactValues
+                   << typedNotCommitted << stepsFromTyped << stepStopsAtSmallest
+                   << singleByOnePercent << singleDownByOnePercent << multiplierUp
+                   << multiplierStaysAboveOne << multiplicativeStartByOnePercent;
+        return NECWB_SMOKE_FAILURE("frequency form stepping");
+    }
+    return 0;
+}
+
 auto main(int argc, char* argv[]) -> int
 {
     if (argc == 3 && QByteArray(argv[1]).startsWith("-i")
@@ -261,6 +392,8 @@ auto main(int argc, char* argv[]) -> int
     if (!backendChoicesValid || !backendChangeRestoresExecutable
         || !backendReturnRestoresExecutable || !switchingSavesNothing || !typedPathChosen)
         return NECWB_SMOKE_FAILURE("solver backend selection");
+    NECWB_SMOKE_STEP();
+    if (const auto failed = checkFrequencyStepping()) return failed;
     // Finding an engine: the path the user chose, even one that has gone; else the copy in
     // solvers/ beside Workbench, or beside it; else the PATH. Only a chosen path outside
     // Workbench's folder is saved, and a bundled build's version comes from its metadata.
@@ -5759,6 +5892,30 @@ auto main(int argc, char* argv[]) -> int
         && radiation2DDataset->count() == 2
         && radiation3DDataset->count() == 2
         && radiation3DDataset->currentData().toInt() == 0;
+    radiation2D.activateWindow();
+    const auto radiation2DActive = QTest::qWaitForWindowActive(&radiation2D);
+    const auto cutBeforeArrows = radiation2DCutPlane->currentIndex();
+    radiation2DFrequency->setFocus();
+    QTest::keyClick(radiation2DFrequency, Qt::Key_Left);
+    application.processEvents();
+    const auto focusedPickerTakesArrows = radiation2DActive
+        && radiation2DFrequency->currentData().toDouble() == 14.1
+        && radiation2DCutPlane->currentIndex() == cutBeforeArrows;
+    QTest::keyClick(radiation2DFrequency, Qt::Key_Right);
+    application.processEvents();
+    radiation2DCutPlane->setFocus();
+    QTest::keyClick(radiation2DCutPlane, Qt::Key_Right);
+    application.processEvents();
+    const auto viewArrowsStepCut = radiation2DFrequency->currentData().toDouble() == 14.2
+        && radiation2DCutPlane->currentIndex()
+            == (cutBeforeArrows + 1) % radiation2DCutPlane->count();
+    radiation2DCutPlane->setCurrentIndex(cutBeforeArrows);
+    application.processEvents();
+    if (!focusedPickerTakesArrows || !viewArrowsStepCut) {
+        qWarning() << "pattern arrows" << radiation2DActive << focusedPickerTakesArrows
+                   << viewArrowsStepCut;
+        return NECWB_SMOKE_FAILURE("pattern view frequency arrows");
+    }
     radiation2DDataset->setCurrentIndex(radiation2DDataset->findData(1));
     application.processEvents();
     const auto horizontalDatasetSelectsCompatibleCut = radiation2DOrientation->isEnabled()

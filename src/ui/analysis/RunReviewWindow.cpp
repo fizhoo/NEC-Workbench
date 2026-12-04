@@ -5,6 +5,7 @@
 #include "nec/NecModelConverter.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
+#include "ui/FrequencyStepping.h"
 #include "ui/SolverLocator.h"
 #include "ui/analysis/AverageGainResultsView.h"
 #include "ui/analysis/ConvergenceWorkspace.h"
@@ -88,6 +89,7 @@ RunReviewWindow::RunReviewWindow(QWidget* parent)
     frequencyLayout->addWidget(new QLabel(tr("Result Frequency:"), frequencyBar_));
     frequencyControl_ = new QComboBox(frequencyBar_);
     frequencyControl_->setObjectName(QStringLiteral("runReviewFrequency"));
+    stepThroughFrequencies(frequencyControl_);
     frequencyControl_->setMinimumContentsLength(18);
     frequencyLayout->addWidget(frequencyControl_);
     frequencyLayout->addStretch();

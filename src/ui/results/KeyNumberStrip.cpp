@@ -4,6 +4,7 @@
 #include "analysis/GainDirection.h"
 #include "ui/DisplayFormat.h"
 #include "ui/ElidedLabel.h"
+#include "ui/FrequencyStepping.h"
 
 #include <QComboBox>
 #include <QEvent>
@@ -44,6 +45,7 @@ KeyNumberStrip::KeyNumberStrip(QWidget* parent) : QWidget(parent)
     frequencyRow->addWidget(new QLabel(tr("At:"), this));
     frequency_ = new QComboBox(this);
     frequency_->setObjectName(QStringLiteral("resultsFrequency"));
+    stepThroughFrequencies(frequency_);
     frequency_->setToolTip(tr("Selected frequency: every result view and the status bar "
         "follow it. Double-click a point on a sweep plot to pick one there."));
     frequency_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);

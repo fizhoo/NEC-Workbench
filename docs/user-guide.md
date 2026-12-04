@@ -543,6 +543,13 @@ short parallel wire to put the load across the port instead.
 Edit the model's supported `FR` definition here. A sweep is represented by start,
 spacing, and point count; the displayed final frequency is derived from those values.
 
+The up and down arrows (and the mouse wheel) step **Start** and **End** by the sweep's
+**Step**, so a 7.000–7.300 MHz sweep in 0.010 MHz steps moves Start to 7.010. For a
+single frequency or a multiplicative sweep they step by the largest 1, 2 or 5 value at
+most 1% of the frequency (0.05 MHz at 7.1 MHz, 0.1 MHz at 14.175 MHz, 1 MHz at 144 MHz).
+**Step** moves through 0.001, 0.002, 0.005, 0.01, 0.02, 0.05 … MHz; a **Multiplier**
+moves by 0.01 and stays above 1. Typing a value works as before.
+
 **Quick Frequency Sweep** runs a temporary linear or logarithmic sweep without
 rewriting the authored `FR` card.
 
@@ -655,6 +662,11 @@ windows open. From top to bottom it shows:
   it. Double-click a point on a sweep plot or the Performance plot, or click a row of
   the impedance table, to select that frequency there. A new run keeps the selected
   frequency when it has it; the first run of a model starts at its minimum SWR.
+  Up, Right and the mouse wheel up move to the next higher frequency; Down, Left and
+  wheel down to the next lower; both stop at the ends. Every list of solved frequencies
+  steps this way, including Raw output, the pattern views and Run Review. In the
+  pattern views Left and Right still step the cut angle unless the frequency list has
+  focus.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
   at the selected frequency, then the band's minimum SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more

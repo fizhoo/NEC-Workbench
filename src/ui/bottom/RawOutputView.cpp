@@ -2,6 +2,7 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "ui/DisplayFormat.h"
+#include "ui/FrequencyStepping.h"
 
 #include <QComboBox>
 #include <QFontDatabase>
@@ -27,6 +28,7 @@ RawOutputView::RawOutputView(QWidget* parent)
     controls->setSpacing(4);
     frequency_ = new QComboBox(this);
     frequency_->setObjectName(QStringLiteral("rawOutputFrequencyControl"));
+    stepThroughFrequencies(frequency_);
     frequency_->setMinimumContentsLength(12);
     frequency_->setEnabled(false);
     frequency_->setToolTip(tr("Jump to the output section for this frequency"));

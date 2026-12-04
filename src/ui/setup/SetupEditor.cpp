@@ -1,6 +1,7 @@
 #include "ui/setup/SetupEditor.h"
 
 #include "ui/DisplayFormat.h"
+#include "ui/FrequencyStepping.h"
 #include "ui/PendingEditIndicator.h"
 
 #include <QAbstractItemView>
@@ -27,9 +28,10 @@ constexpr auto GroundConductivityRole = Qt::UserRole + 2;
 // what the column gives them.
 constexpr auto FieldMinimumWidth = 96;
 
-auto createDecimalControl(QWidget* parent) -> QDoubleSpinBox*
+template <typename SpinBox = QDoubleSpinBox>
+auto createDecimalControl(QWidget* parent) -> SpinBox*
 {
-    auto* control = new QDoubleSpinBox(parent);
+    auto* control = new SpinBox(parent);
     control->setDecimals(9);
     control->setRange(-1.0e12, 1.0e12);
     control->setKeyboardTracking(false);
@@ -75,23 +77,48 @@ SetupEditor::SetupEditor(QWidget* parent)
     frequencyPage_->setObjectName(QStringLiteral("frequencyEditorPage"));
     auto* frequencyLayout = compactForm(frequencyPage_);
     frequencySweepControl_ = new QCheckBox(tr("Sweep"), frequencyPage_);
+    frequencySweepControl_->setObjectName(QStringLiteral("frequencySweep"));
     frequencySweepControl_->setToolTip(tr("Solve at a range of frequencies (FR with several points)"));
     frequencyModeControl_ = compactCombo(frequencyPage_);
+    frequencyModeControl_->setObjectName(QStringLiteral("frequencySpacing"));
     frequencyModeControl_->addItem(tr("Additive"), 0);
     frequencyModeControl_->setItemData(0, tr("Each point adds the step"), Qt::ToolTipRole);
     frequencyModeControl_->addItem(tr("Multiplicative"), 1);
     frequencyModeControl_->setItemData(1, tr("Each point multiplies by the step"), Qt::ToolTipRole);
-    startFrequencyControl_ = createDecimalControl(frequencyPage_);
-    startFrequencyControl_->setDecimals(DisplayDecimalPlaces);
-    startFrequencyControl_->setRange(0.000001, 1.0e12);
-    startFrequencyControl_->setSuffix(tr(" MHz"));
-    endFrequencyControl_ = createDecimalControl(frequencyPage_);
-    endFrequencyControl_->setDecimals(DisplayDecimalPlaces);
-    endFrequencyControl_->setRange(0.000001, 1.0e12);
-    endFrequencyControl_->setSuffix(tr(" MHz"));
-    frequencyStepControl_ = createDecimalControl(frequencyPage_);
-    frequencyStepControl_->setDecimals(DisplayDecimalPlaces);
-    frequencyStepControl_->setRange(0.0, 1.0e12);
+    auto* start = createDecimalControl<RuleStepSpinBox>(frequencyPage_);
+    auto* end = createDecimalControl<RuleStepSpinBox>(frequencyPage_);
+    auto* step = createDecimalControl<RuleStepSpinBox>(frequencyPage_);
+    for (auto* control : {start, end, step}) {
+        control->setDecimals(DisplayDecimalPlaces);
+        control->setRange(0.000001, 1.0e12);
+    }
+    start->setObjectName(QStringLiteral("frequencyStart"));
+    end->setObjectName(QStringLiteral("frequencyEnd"));
+    step->setObjectName(QStringLiteral("frequencyStep"));
+    start->setSuffix(tr(" MHz"));
+    end->setSuffix(tr(" MHz"));
+    step->setRange(0.0, 1.0e12);
+    // Start and End step by the sweep's step; otherwise by a 1-2-5 step near 1% of the value.
+    // Step moves through 1-2-5 values and a multiplier by 0.01, staying above 1.
+    const auto smallest = std::pow(10.0, -DisplayDecimalPlaces);
+    const auto linearStep = [this] {
+        return frequencySweepControl_->isChecked() && frequencyModeControl_->currentData().toInt() == 0
+            ? frequencyStepControl_->value() : 0.0;
+    };
+    const auto frequencyRule = [linearStep, smallest](double value, int direction) {
+        const auto step = linearStep();
+        return value + direction * (step > 0.0 ? step : oneTwoFiveStepFor(value, smallest));
+    };
+    start->setStepRule(frequencyRule);
+    end->setStepRule(frequencyRule);
+    step->setStepRule([this, smallest](double value, int direction) {
+        if (frequencyModeControl_->currentData().toInt() == 1)
+            return std::max(value + direction * 0.01, 1.0 + 0.01);
+        return adjacentOneTwoFive(value, direction, smallest);
+    });
+    startFrequencyControl_ = start;
+    endFrequencyControl_ = end;
+    frequencyStepControl_ = step;
     startFrequencyLabel_ = new QLabel(tr("Frequency"), frequencyPage_);
     endFrequencyLabel_ = new QLabel(tr("End"), frequencyPage_);
     frequencyModeLabel_ = new QLabel(tr("Spacing"), frequencyPage_);
