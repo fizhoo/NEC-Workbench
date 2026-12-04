@@ -9,7 +9,7 @@
 # build must use the MinGW-w64 gcc (x86_64-w64-mingw32), never MSYS gcc, and links statically.
 # Writes the executable (.exe on Windows) and <executable>-build.txt, the build information
 # Workbench shows: name, version, the upstream release of that version when the pin names
-# one (OpenNEC's beta, such as b3), commit, source, compiler, target, how it was built, and
+# one (an upstream beta, such as b1), commit, source, compiler, target, how it was built, and
 # the executable's SHA-256, so the information is never shown for another executable.
 set -euo pipefail
 engine=$1

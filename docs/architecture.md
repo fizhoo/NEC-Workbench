@@ -210,13 +210,13 @@ All adapters feed the same run store and backend-neutral result model. Solvers a
 always separate processes, so a crash cannot take the application down, `SolverProcessRunner`
 can always stop one (terminate, then kill), and several could run at once.
 
-The packages bundle two engines, nec2c 1.3.3 (the default) and OpenNEC 2.5.0 b3 (`onec`),
+The packages bundle two engines, nec2c 1.3.3 (the default) and OpenNEC 2.5.0 (`onec`),
 each built from a pinned upstream commit in CI by one set of scripts in
 `packaging/engines`: `build.sh` (check out the pin, run the engine's recipe, write the build
 information), `run-decks.sh`, `source-archive.sh` (the pinned source, the scripts and a
 `BUILDING.txt`), `check-imports.sh` and `runtime-notices.sh`. Each engine's folder holds its
-pin (`engine`: repository, commit, version, the upstream release when there is one, such
-as OpenNEC's `b3`, executable, how Workbench runs it) and its
+pin (`engine`: repository, commit, version, the upstream release when the pin is a beta, such
+as `b1`, executable, how Workbench runs it) and its
 `recipe.sh`; nec2c's also holds the MinGW-w64 compat headers and the autotools reference
 build. OpenNEC is built with its own Makefile as `BACKEND=original OPENMP=0 RELEASE=1`: its
 built-in matrix code, since the Makefile's default backend links any BLAS it finds, and no
@@ -232,8 +232,8 @@ build information only when the file name, the information's name and the SHA-25
 match, so another build in its place is never taken for it, and asks other builds (`nec2c
 -v`, `onec --version`) in the background, cached by engine, path, size and modification
 time. The engine list labels every engine at once (`solverLabels`): "nec2c 1.3.3
-(bundled)", "OpenNEC 2.5.0 b3 (bundled)" (the release from the build information, as onec's
-`--version` answer is 2.5.0 for every beta), or a user's build by its own version answer.
+(bundled)", "OpenNEC 2.5.0 (bundled)" (a beta's release word, such as `b1`, from the build
+information, as onec's `--version` answer is the same for every beta of a version), or a user's build by its own version answer.
 `ui/SolverSettings` is the only writer of the engine settings: it saves the chosen engine
 and only paths the user typed or browsed to, never a bundled engine or a path in a mounted
 AppImage (`$APPDIR`, `/tmp/.mount_*`); a path the user picked inside the application folder

@@ -453,8 +453,8 @@ auto main(int argc, char* argv[]) -> int
             && !sidecarVersions.isBundledBuild(QStringLiteral("opennec"), appOnec)
             && sidecarVersions.version(QStringLiteral("nec2"), appOnec) == QStringLiteral("version unknown")
             && sidecarVersions.version(QStringLiteral("opennec"), bundled.path) == QStringLiteral("version unknown");
-        // The bundled onec, by its own build information and its release (b3; the nec2c above has
-        // none, so its label keeps the version alone), beside the bundled nec2c in a second
+        // The bundled onec, by its own build information (a final release, with no release field,
+        // like the nec2c above, so its label keeps the version alone), beside the bundled nec2c in a second
         // package; then a different onec put in its place, whose stale build information is not
         // its own; and the user's own build elsewhere (a BLAS build), labelled by its answer to
         // --version, never as bundled. (On Windows the stand-ins are not executables, so they are
@@ -464,7 +464,7 @@ auto main(int argc, char* argv[]) -> int
         const auto packageOnec = package + QStringLiteral("/solvers/onec") + ExecutableSuffix;
         makeExecutable(packageOnec, bundledOnec);
         writeBuildInformation(package + QStringLiteral("/solvers"), "onec", "2.5.0",
-            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec, "b3");
+            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec);
         makeExecutable(package + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, bundledNec2c);
         writeBuildInformation(package + QStringLiteral("/solvers"), "nec2c", "1.3.3",
             "55be1e0e3fe5ee9dad4ce6050711450d19c562fd", bundledNec2c);
@@ -473,14 +473,25 @@ auto main(int argc, char* argv[]) -> int
         };
         const auto bundledOnecFound = packageEngine(QStringLiteral("opennec"));
         const auto onecBundled = bundledOnecFound.origin == LocatedSolver::Origin::Bundled
-            && sidecarVersions.version(QStringLiteral("opennec"), packageOnec) == QStringLiteral("onec 2.5.0 b3 (9bacb4c)")
+            && sidecarVersions.version(QStringLiteral("opennec"), packageOnec) == QStringLiteral("onec 2.5.0 (9bacb4c)")
             && necwb::ui::solverLabel(QStringLiteral("opennec"), bundledOnecFound)
-                == QStringLiteral("OpenNEC 2.5.0 b3 (bundled)")
+                == QStringLiteral("OpenNEC 2.5.0 (bundled)")
             && necwb::ui::solverDescription(QStringLiteral("opennec"), bundledOnecFound)
-                .startsWith(QStringLiteral("onec 2.5.0 b3 (9bacb4c) · bundled · "))
+                .startsWith(QStringLiteral("onec 2.5.0 (9bacb4c) · bundled · "))
             && necwb::ui::bundledBuilds(package)
-                == QStringList({QStringLiteral("nec2c 1.3.3 (55be1e0)"), QStringLiteral("onec 2.5.0 b3 (9bacb4c)")})
+                == QStringList({QStringLiteral("nec2c 1.3.3 (55be1e0)"), QStringLiteral("onec 2.5.0 (9bacb4c)")})
             && necwb::ui::bundledSolverIds() == QStringList({QStringLiteral("nec2"), QStringLiteral("opennec")});
+        // A bundled upstream beta keeps its release word, as each beta answers the same version.
+        const auto betaPackage = elsewhere.filePath(QStringLiteral("beta-package"));
+        const auto betaOnec = betaPackage + QStringLiteral("/solvers/onec") + ExecutableSuffix;
+        makeExecutable(betaOnec, bundledOnec);
+        writeBuildInformation(betaPackage + QStringLiteral("/solvers"), "onec", "2.5.0",
+            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec, "b4");
+        const auto betaFound = necwb::ui::locateSolver(QStringLiteral("opennec"), {}, betaPackage);
+        const auto betaReleaseShown = sidecarVersions.version(QStringLiteral("opennec"), betaOnec)
+                == QStringLiteral("onec 2.5.0 b4 (9bacb4c)")
+            && necwb::ui::solverLabel(QStringLiteral("opennec"), betaFound)
+                == QStringLiteral("OpenNEC 2.5.0 b4 (bundled)");
         const auto waitForVersion = [&sidecarVersions](const QString& backendId, const QString& path) {
             QElapsedTimer waited;
             waited.start();
@@ -498,7 +509,7 @@ auto main(int argc, char* argv[]) -> int
         const auto blas = elsewhere.filePath(QStringLiteral("blas/onec")) + ExecutableSuffix;
         makeExecutable(blas, userOnec);
         writeBuildInformation(elsewhere.filePath(QStringLiteral("blas")), "onec", "2.5.0",
-            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec, "b3");
+            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec, "b4");
         const auto userBuild = packageEngine(QStringLiteral("opennec"), blas);
         waitForVersion(QStringLiteral("opennec"), blas);
         const auto userBuildLabelled = userBuild.origin == LocatedSolver::Origin::Chosen
@@ -649,11 +660,11 @@ auto main(int argc, char* argv[]) -> int
         if (!nothing || !onPath || !beside || !solversFirst || !chosenFirst || !probed || !notAsked
             || !refusesBundled || !refusesAppImage || !savesInside || !savesChosen || !runRecordsEngine
             || !sharedExamples || !prefixInstall || !containment || !examplesBeside || !sidecarForNec2cOnly
-            || !userGuide || !onecBundled || !replacedNotBundled || !userBuildLabelled) {
+            || !userGuide || !onecBundled || !betaReleaseShown || !replacedNotBundled || !userBuildLabelled) {
             qWarning() << "solver lookup" << nothing << onPath << beside << solversFirst << chosenFirst
                        << probed << notAsked << refusesBundled << refusesAppImage << savesInside << savesChosen
                        << runRecordsEngine << sharedExamples << prefixInstall << containment << examplesBeside << sidecarForNec2cOnly << userGuide << versions.version(QStringLiteral("nec2"), userNec2c)
-                       << onecBundled << replacedNotBundled << userBuildLabelled
+                       << onecBundled << betaReleaseShown << replacedNotBundled << userBuildLabelled
                        << necwb::ui::solverLabel(QStringLiteral("opennec"), bundledOnecFound)
                        << necwb::ui::solverLabel(QStringLiteral("opennec"), replaced)
                        << necwb::ui::solverLabel(QStringLiteral("opennec"), userBuild);
@@ -6499,13 +6510,13 @@ auto main(int argc, char* argv[]) -> int
     // Only the engine in use is named for where it was found.
     // Every engine under its own label, side by side, whichever is in use.
     const QHash<QString, QString> bundledLabels{{QStringLiteral("nec2"), QStringLiteral("nec2c 1.3.3 (bundled)")},
-        {QStringLiteral("opennec"), QStringLiteral("OpenNEC 2.5.0 b3 (bundled)")}};
+        {QStringLiteral("opennec"), QStringLiteral("OpenNEC 2.5.0 (bundled)")}};
     toolBar.setBackend(QStringLiteral("nec2"), bundledLabels,
         QStringLiteral("nec2c 1.3.3 (55be1e0) · bundled · /opt/nec2c"));
     auto* backend = toolBar.findChild<QComboBox*>(QStringLiteral("toolBarBackend"));
     const auto bundledNamed = backend != nullptr
         && backend->itemText(backend->findData(QStringLiteral("nec2"))) == QStringLiteral("nec2c 1.3.3 (bundled)")
-        && backend->itemText(backend->findData(QStringLiteral("opennec"))) == QStringLiteral("OpenNEC 2.5.0 b3 (bundled)")
+        && backend->itemText(backend->findData(QStringLiteral("opennec"))) == QStringLiteral("OpenNEC 2.5.0 (bundled)")
         && backend->itemText(backend->findData(QStringLiteral("nec2dxs"))) == QStringLiteral("4nec2 NEC2dXS")
         && backend->toolTip().contains(QStringLiteral("1.3.3 (55be1e0) · bundled"));
     toolBar.setBackend(QStringLiteral("opennec"), {{QStringLiteral("opennec"), QStringLiteral("OpenNEC")}},

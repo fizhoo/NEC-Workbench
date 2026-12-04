@@ -1,7 +1,7 @@
-# The bundled OpenNEC: the upstream repository, the pinned commit (tag v.2.5.0b3), the
-# version it builds (VERSION_STRING in src/opennec.h) and the upstream beta of that version
-# (release), which the build information carries so Workbench can tell betas apart, as the
-# version is the same in each. Read by the scripts in
+# The bundled OpenNEC: the upstream repository, the pinned commit (tag v.2.5.0) and the
+# version it builds (VERSION_STRING in src/opennec.h). A pin of an upstream beta also names
+# it (release=b1, ...), which the build information carries so Workbench can tell betas
+# apart, as the version is the same in each; a final release has none. Read by the scripts in
 # packaging/engines. The executable name is also the name in the build information file
 # Workbench reads (onec-build.txt).
 title=OpenNEC
@@ -9,7 +9,6 @@ executable=onec
 repository=https://github.com/maurymarkowitz/OpenNEC
 commit=9bacb4c536fa3b8a9c07c16b85998d3902d321a9
 version=2.5.0
-release=b3
 
 # How the packages build it, for the source archive's BUILDING.txt.
 built_with='make BACKEND=original OPENMP=0 RELEASE=1 (no BLAS, no OpenMP); on Windows also STATIC_LINK=1 and the C99 printf (see recipe.sh)'
