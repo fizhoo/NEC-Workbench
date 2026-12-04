@@ -77,6 +77,9 @@ are separate windows. It also ships nec2c and the examples, so it works out of t
 `v0.1.0-alpha.4` bundles OpenNEC 2.5.0 b3 beside nec2c, which stays the default, ships the
 user guide in the packages, and follows up on the single-window rework with smaller fixes.
 
+`v0.1.0-alpha.5` moves the bundled OpenNEC to the final 2.5.0 release, refreshes the
+examples and makes frequency stepping go up on Up and wheel-up in every frequency picker.
+
 Next steps:
 
 - Smith chart of the feedpoint impedance, with a measured `.s1p` file as an overlay

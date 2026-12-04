@@ -29,7 +29,7 @@ NEC Workbench comes with two engines, so it runs out of the box: there is nothin
 install or configure.
 
 - **nec2c 1.3.3**, the default: the C translation of NEC-2.
-- **OpenNEC 2.5.0 b3** (`onec`, upstream's third 2.5.0 beta): a maintained NEC-2
+- **OpenNEC 2.5.0** (`onec`): a maintained NEC-2
   descendant that also accepts the 4nec2 extensions it implements. The bundled build uses
   OpenNEC's own matrix code, without BLAS and without OpenMP, so it needs no other libraries
   and gives the same results on Windows and Linux. It agrees with nec2c on the example
@@ -41,7 +41,7 @@ Each is a separate program shipped with Workbench (on Windows `nec2c.exe` and `o
 in the `solvers` folder beside `nec-workbench.exe`, and in the AppImage's `solvers` folder), run
 once per analysis, so a solver crash or error never takes Workbench down and **Stop**
 always ends a run. The engine list beside Run shows them as **nec2c 1.3.3 (bundled)** and
-**OpenNEC 2.5.0 b3 (bundled)**, the versions read from the build information shipped beside
+**OpenNEC 2.5.0 (bundled)**, the versions read from the build information shipped beside
 each; hover the list to see the version, commit and executable of the engine in use.
 Choose OpenNEC there to use it; nec2c stays selected until you do.
 

@@ -90,34 +90,38 @@ ctest --test-dir build --output-on-failure
 ## Install
 
 Download the package for your system from the repository's **Releases** page. The
-current release is `0.1.0-alpha.4`. There is nothing else to install: each package
+current release is `0.1.0-alpha.5`. There is nothing else to install: each package
 contains the Qt runtime, the examples and two engines built from pinned upstream commits
-in `packaging/engines`: `nec2c` 1.3.3, the default, and OpenNEC 2.5.0 b3 (`onec`), built with
+in `packaging/engines`: `nec2c` 1.3.3, the default, and OpenNEC 2.5.0 (`onec`), built with
 its own matrix code (no BLAS, no OpenMP), so it needs nothing else either.
 `THIRD_PARTY_LICENSES.txt` in each package covers nec2c, OpenNEC (MIT), Qt (LGPL-3.0, with
 where to get its source) and every other bundled library. Each release also carries the
 corresponding nec2c and OpenNEC sources, each of which rebuilds offline (see `BUILDING.txt`
 in it), and `SHA256SUMS.txt`.
 
-Package names carry the version, such as `NEC-Workbench-0.1.0-alpha.4-windows-x64.zip`
-and `NEC-Workbench-0.1.0-alpha.4-x86_64.AppImage`.
+Package names carry the version, such as `NEC-Workbench-0.1.0-alpha.5-windows-x64.zip`
+and `NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage`.
 
 - **Windows:** extract `NEC-Workbench-<version>-windows-x64.zip` and run `nec-workbench.exe`;
   the Visual C++ runtime it needs is included. Keep
   the extracted files together: the DLLs and folders beside the executable are needed,
   nec2c and onec are in `solvers/`, the examples are in `examples/`, and the user guide is in
   `doc/`.
+
+  **First launch:** NEC Workbench isn't digitally signed yet, so Windows SmartScreen may
+  show "Windows protected your PC". Click **More info**, then **Run anyway**. Windows
+  usually asks only the first time.
 - **Linux:** make `NEC-Workbench-<version>-x86_64.AppImage` executable and run it:
 
   ```sh
-  chmod +x NEC-Workbench-0.1.0-alpha.4-x86_64.AppImage
-  ./NEC-Workbench-0.1.0-alpha.4-x86_64.AppImage
+  chmod +x NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage
+  ./NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage
   ```
 
   Without FUSE, run it with `--appimage-extract-and-run`.
 
 The engine list beside Run offers **nec2c 1.3.3 (bundled)**, the default, and
-**OpenNEC 2.5.0 b3 (bundled)**. To use your own build instead, for example an OpenNEC built
+**OpenNEC 2.5.0 (bundled)**. To use your own build instead, for example an OpenNEC built
 with BLAS and OpenMP for large models, choose **Configure…** in the engine list, pick the
 engine and browse to its executable; Workbench labels it by its own `--version`. See the
 user guide's [Calculation Engine](docs/user-guide.md#calculation-engine) section.

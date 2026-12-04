@@ -43,12 +43,12 @@ What:    OpenNEC (onec), a C antenna analysis program descended from NEC-2, by M
          Windows) beside the Workbench executable; it is not linked into Workbench. The
          bundled build uses OpenNEC's own matrix code: no BLAS or LAPACK library and no
          OpenMP runtime is in it or in the packages.
-Version: 2.5.0 b3 (tag v.2.5.0b3), commit 9bacb4c536fa3b8a9c07c16b85998d3902d321a9
+Version: 2.5.0 (tag v.2.5.0), commit 9bacb4c536fa3b8a9c07c16b85998d3902d321a9
 Source:  https://github.com/maurymarkowitz/OpenNEC/tree/9bacb4c536fa3b8a9c07c16b85998d3902d321a9
          The exact source of the bundled build, with the scripts and settings it was built
          with (packaging/engines and packaging/engines/opennec in the NEC Workbench
          source), is attached to each NEC Workbench release as
-         onec-2.5.0-b3-9bacb4c-source.tar.gz.
+         onec-2.5.0-9bacb4c-source.tar.gz.
 
 OpenNEC's LICENSE file, as it stands at that commit:
 
