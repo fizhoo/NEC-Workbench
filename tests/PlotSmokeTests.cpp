@@ -249,9 +249,21 @@ auto checkFrequencyStepping() -> int
     const auto stepUpOneTwoFive = near(step, 0.02);
     QTest::keyClick(step, Qt::Key_Up);
     const auto stepUpToFive = near(step, 0.05);
-    step->setValue(0.03);
-    QTest::keyClick(step, Qt::Key_Down);
-    const auto stepDownBetween = near(step, 0.02);
+    const auto stepsFrom = [&](double from, Qt::Key key, double expected) {
+        step->setValue(from);
+        QTest::keyClick(step, key);
+        return near(step, expected);
+    };
+    const auto stepDownBetween = stepsFrom(0.03, Qt::Key_Down, 0.02)
+        && stepsFrom(0.03, Qt::Key_Up, 0.05) && stepsFrom(0.07, Qt::Key_Down, 0.05)
+        && stepsFrom(0.07, Qt::Key_Up, 0.1);
+    const auto stepFromExactValues = stepsFrom(0.01, Qt::Key_Down, 0.005)
+        && stepsFrom(0.01, Qt::Key_Up, 0.02) && stepsFrom(0.02, Qt::Key_Down, 0.01)
+        && stepsFrom(0.02, Qt::Key_Up, 0.05) && stepsFrom(0.05, Qt::Key_Down, 0.02)
+        && stepsFrom(0.05, Qt::Key_Up, 0.1) && stepsFrom(0.1, Qt::Key_Down, 0.05)
+        && stepsFrom(0.1, Qt::Key_Up, 0.2) && stepsFrom(0.005, Qt::Key_Down, 0.002)
+        && stepsFrom(0.002, Qt::Key_Down, 0.001) && stepsFrom(0.5, Qt::Key_Down, 0.2)
+        && stepsFrom(5.0, Qt::Key_Down, 2.0) && stepsFrom(2.0, Qt::Key_Up, 5.0);
     step->setValue(0.001);
     QTest::keyClick(step, Qt::Key_Down);
     const auto stepStopsAtSmallest = near(step, 0.001);
@@ -262,6 +274,14 @@ auto checkFrequencyStepping() -> int
     start->setValue(7.1);
     QTest::keyClick(start, Qt::Key_Down);
     const auto singleDownByOnePercent = near(start, 7.05);
+    // Typed but not committed: the arrow steps from the typed value.
+    auto* startText = start->findChild<QLineEdit*>();
+    start->setFocus();
+    startText->selectAll();
+    QTest::keyClicks(start, QStringLiteral("14.175"));
+    const auto typedNotCommitted = near(start, 7.05);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto stepsFromTyped = typedNotCommitted && near(start, 14.275);
     sweep->setChecked(true);
     spacing->setCurrentIndex(spacing->findData(1));
     step->setValue(1.1);
@@ -274,11 +294,13 @@ auto checkFrequencyStepping() -> int
     QTest::keyClick(start, Qt::Key_Up);
     const auto multiplicativeStartByOnePercent = near(start, 145.0);
     if (!startBySweepStep || !endBySweepStep || !stepUpOneTwoFive || !stepUpToFive
-        || !stepDownBetween || !stepStopsAtSmallest || !singleByOnePercent
+        || !stepDownBetween || !stepFromExactValues || !stepsFromTyped
+        || !stepStopsAtSmallest || !singleByOnePercent
         || !singleDownByOnePercent || !multiplierUp || !multiplierStaysAboveOne
         || !multiplicativeStartByOnePercent) {
         qWarning() << "form" << startBySweepStep << endBySweepStep << stepUpOneTwoFive
-                   << stepUpToFive << stepDownBetween << stepStopsAtSmallest
+                   << stepUpToFive << stepDownBetween << stepFromExactValues
+                   << typedNotCommitted << stepsFromTyped << stepStopsAtSmallest
                    << singleByOnePercent << singleDownByOnePercent << multiplierUp
                    << multiplierStaysAboveOne << multiplicativeStartByOnePercent;
         return NECWB_SMOKE_FAILURE("frequency form stepping");

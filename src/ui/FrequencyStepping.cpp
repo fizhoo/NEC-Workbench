@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace necwb::ui {
 namespace {
@@ -26,21 +27,42 @@ auto keyDirection(const QKeyEvent* event) -> int
     }
 }
 
+// The 1-2-5 values from a decade below `value` to a decade above it, ascending.
+auto oneTwoFiveAround(double value) -> std::vector<double>
+{
+    const auto exponent = static_cast<int>(std::floor(std::log10(value)));
+    std::vector<double> values;
+    for (int e = exponent - 1; e <= exponent + 1; ++e) {
+        const auto decade = std::pow(10.0, e);
+        for (const auto mantissa : {1.0, 2.0, 5.0}) values.push_back(mantissa * decade);
+    }
+    return values;
+}
+
 // Largest 1-2-5 value at or below `value` (which must be positive).
 auto oneTwoFiveAtMost(double value) -> double
 {
-    const auto decade = std::pow(10.0, std::floor(std::log10(value)));
-    const auto mantissa = value / decade;
-    if (mantissa >= 5.0 * (1.0 - Tolerance)) return 5.0 * decade;
-    if (mantissa >= 2.0 * (1.0 - Tolerance)) return 2.0 * decade;
-    return decade;
+    auto result = 0.0;
+    for (const auto candidate : oneTwoFiveAround(value))
+        if (candidate <= value * (1.0 + Tolerance)) result = candidate;
+    return result;
 }
 
+// Largest 1-2-5 value strictly below `value` (which must be positive).
+auto oneTwoFiveBelow(double value) -> double
+{
+    auto result = 0.0;
+    for (const auto candidate : oneTwoFiveAround(value))
+        if (candidate < value * (1.0 - Tolerance)) result = candidate;
+    return result;
+}
+
+// Smallest 1-2-5 value strictly above `value` (which must be positive).
 auto oneTwoFiveAbove(double value) -> double
 {
-    const auto decade = std::pow(10.0, std::floor(std::log10(value) + Tolerance));
-    const auto mantissa = std::round(value / decade);
-    return (mantissa >= 5.0 ? 10.0 : mantissa >= 2.0 ? 5.0 : 2.0) * decade;
+    for (const auto candidate : oneTwoFiveAround(value))
+        if (candidate > value * (1.0 + Tolerance)) return candidate;
+    return 10.0 * oneTwoFiveAtMost(value);
 }
 
 class FrequencyStepFilter final : public QObject {
@@ -103,8 +125,7 @@ void stepThroughFrequencies(QComboBox* picker)
 auto adjacentOneTwoFive(double value, int direction, double smallest) -> double
 {
     if (value < smallest * (1.0 - Tolerance)) return smallest;
-    const auto next = direction > 0 ? oneTwoFiveAbove(oneTwoFiveAtMost(value * (1.0 + Tolerance)))
-                                    : oneTwoFiveAtMost(value * (1.0 - Tolerance));
+    const auto next = direction > 0 ? oneTwoFiveAbove(value) : oneTwoFiveBelow(value);
     return std::max(next, smallest);
 }
 
@@ -120,6 +141,8 @@ void RuleStepSpinBox::stepBy(int steps)
         QDoubleSpinBox::stepBy(steps);
         return;
     }
+    // With keyboard tracking off, typed text is not yet the value: step from what was typed.
+    interpretText();
     auto next = value();
     for (int i = 0; i < std::abs(steps); ++i) next = rule_(next, steps > 0 ? 1 : -1);
     setValue(next);
