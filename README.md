@@ -120,6 +120,12 @@ and `NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage`.
 
   Without FUSE, run it with `--appimage-extract-and-run`.
 
+  **First launch:** the AppImage must be made executable before it runs (the `chmod +x`
+  above, or in your file manager: right-click → **Properties** → **Permissions** → **Allow
+  executing file as program**). Double-clicking it without that makes the file manager
+  treat it as a disk image: it may ask for your password to set up a loop device, and the
+  program still doesn't start. Cancel that prompt and make the file executable instead.
+
 The engine list beside Run offers **nec2c 1.3.3 (bundled)**, the default, and
 **OpenNEC 2.5.0 (bundled)**. To use your own build instead, for example an OpenNEC built
 with BLAS and OpenMP for large models, choose **Configure…** in the engine list, pick the
