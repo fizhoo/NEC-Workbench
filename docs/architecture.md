@@ -120,7 +120,11 @@ pieces among them, coarser while dragging a dense pattern;
 the pattern on the middle of the antenna's bounding box and sizes it by the antenna's largest
 half-dimension, so an antenna raised or moved sideways keeps the same picture, and the fit
 covers the pattern and antenna, not the origin. `FlowLayout` wraps a
-row of controls that would otherwise widen a narrow view. The **bottom panel** (`BottomPanel`)
+row of controls that would otherwise widen a narrow view. Every picker of solved frequencies, listed low to high,
+steps through `stepThroughFrequencies` (`ui/FrequencyStepping`): Up, Right and wheel-up go to
+the next higher frequency, and a focused picker keeps the arrows from a view's own shortcuts.
+The same file's `RuleStepSpinBox` gives the frequency form's Start, End and Step their step
+rules. The **bottom panel** (`BottomPanel`)
 along the bottom of the main window holds Problems, the Run log, Runs, and Raw output;
 `WorkbenchStatusBar` shows backend, the selected and loaded result frequencies, run state,
 and check counts. Menus expose the complete command set.

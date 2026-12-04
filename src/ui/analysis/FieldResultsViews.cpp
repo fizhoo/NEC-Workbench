@@ -5,6 +5,7 @@
 #include "model/WireGeometry.h"
 #include "ui/DisplayFormat.h"
 #include "ui/FlowLayout.h"
+#include "ui/FrequencyStepping.h"
 #include "ui/analysis/CurrentAntennaView.h"
 #include "ui/analysis/RadiationSurfaceMesh.h"
 #include "ui/analysis/SweepPlotsView.h"
@@ -1408,6 +1409,7 @@ CurrentDistributionView::CurrentDistributionView(QWidget* parent) : QWidget(pare
 {
     auto* layout = new QVBoxLayout(this);
     frequency_ = new QComboBox(this); frequency_->hide();
+    stepThroughFrequencies(frequency_);
     summary_ = new QLabel(tr("Run an analysis to populate segment currents."), this);
     views_ = new QTabWidget(this);
     auto* views = views_;
@@ -1511,6 +1513,7 @@ RadiationPatternView::RadiationPatternView(QWidget* parent) : QWidget(parent)
     auto* layout = new QVBoxLayout(this);
     auto* form = new QGridLayout;
     frequency_ = new QComboBox(this); frequency_->setObjectName(QStringLiteral("radiation2DFrequency"));
+    stepThroughFrequencies(frequency_);
     frequency_->setMinimumContentsLength(20);
     dataset_ = new QComboBox(this); dataset_->setObjectName(QStringLiteral("radiation2DDataset"));
     phi_ = new QComboBox(this); phi_->setObjectName(QStringLiteral("radiation2DCutPlane"));
@@ -2088,6 +2091,7 @@ Radiation3DView::Radiation3DView(QWidget* parent) : QWidget(parent)
     controlsLayout->setContentsMargins(0, 0, 0, 0);
     auto* form = new QGridLayout;
     frequency_ = new QComboBox(this); frequency_->setObjectName(QStringLiteral("radiation3DFrequency"));
+    stepThroughFrequencies(frequency_);
     dataset_ = new QComboBox(this); dataset_->setObjectName(QStringLiteral("radiation3DDataset"));
     component_ = new QComboBox(this); component_->setObjectName(QStringLiteral("radiation3DComponent"));
     scale_ = new QComboBox(this); scale_->setObjectName(QStringLiteral("radiation3DScale"));
