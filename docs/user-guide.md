@@ -263,7 +263,8 @@ for 4nec2 should define it.
 A mistake is reported like any other bad expression, in Problems and in the table's
 **Invalid Expression** warning, and the field is never sent to the engine: an unknown
 function, a missing or extra value, a square root of a negative number, a log of zero or
-less, `asin` or `acos` outside −1 to 1, `tan` of 90°, or a result too large. 4nec2's `mod`,
+less, `asin` or `acos` outside −1 to 1, `tan` of 90°, a power that is not a real number
+such as `(-1)^0.5`, or any result too large, such as `10^1000`. 4nec2's `mod`,
 `min` and `max` take two values, which Workbench does not support yet. Typing in a card
 cell offers the functions, with their bracket, and `pi` alongside the variables.
 

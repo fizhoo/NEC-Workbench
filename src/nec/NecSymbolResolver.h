@@ -61,6 +61,10 @@ public:
 // degrees, as in 4nec2; pi is built in unless the deck defines its own.
 [[nodiscard]] auto expressionFunctionNames() -> std::vector<std::string>;
 
+// Whether the name ending at `end` in expression is followed by "(", after any spaces, so it
+// calls a function rather than naming a symbol: int(3.2) calls int even when SY int=5.
+[[nodiscard]] auto namesFunctionCall(std::string_view expression, std::size_t end) -> bool;
+
 // The names an expression uses that are not defined, each once, in the order they appear.
 [[nodiscard]] auto undefinedSymbols(std::string_view expression,
     const std::vector<SymbolDefinition>& definitions) -> std::vector<std::string>;

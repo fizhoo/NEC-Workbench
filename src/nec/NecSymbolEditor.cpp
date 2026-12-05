@@ -2,6 +2,7 @@
 
 #include "nec/NecCardFieldEditor.h"
 #include "nec/NecParser.h"
+#include "nec/NecSymbolResolver.h"
 
 #include <algorithm>
 #include <array>
@@ -102,7 +103,8 @@ auto isOperator(char character) -> bool
         || character == '/' || character == '^';
 }
 
-// Rewrites whole-word uses of target (lower case) after the card mnemonic. Runs that
+// Rewrites whole-word uses of target (lower case) after the card mnemonic, leaving function
+// calls such as int(3.2) alone. Runs that
 // start with a digit or '.' are numbers, so exponents such as 1e5 are never matched.
 auto substituteSymbol(std::string_view fullLine, std::string_view target,
     std::string_view replacement, std::size_t& count) -> std::string
@@ -125,7 +127,10 @@ auto substituteSymbol(std::string_view fullLine, std::string_view target,
             && (identifierCharacter(line[position]) || line[position] == '.')) ++position;
         const auto run = line.substr(start, position - start);
         const auto first = static_cast<unsigned char>(run.front());
-        if ((!std::isalpha(first) && run.front() != '_') || lower(run) != target) {
+        // A name followed by ( calls a function, as the parser reads it, even when a symbol
+        // shares the name.
+        if ((!std::isalpha(first) && run.front() != '_') || lower(run) != target
+            || namesFunctionCall(line, position)) {
             result.append(run);
             continue;
         }

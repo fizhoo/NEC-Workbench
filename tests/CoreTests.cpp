@@ -3766,7 +3766,7 @@ void testSymbolicSegments()
             == "GW field 2, n = 3000000000, is outside the range of a NEC integer field",
         "a whole number too large for a NEC integer field is refused");
     const auto infinite = NecSymbolResolver{}.resolve("SY n=10^400\nGW 1 n 0 0 0 1 0 0 .001\n");
-    expect(!infinite.ok() && infinite.diagnostics.front().message.find("non-finite") != std::string::npos,
+    expect(!infinite.ok() && infinite.diagnostics.front().message.find("10^400 is too large") != std::string::npos,
         "a non-finite segment count is refused");
     expect(errorsOf(NecSymbolResolver{}.resolve(deck, {{"feed", 12.0}}).resolvedSource)
             == std::vector<std::string>{"EX segment is outside the referenced wire",
@@ -4655,9 +4655,33 @@ void testSymbolFunctions()
             && fails("tan(90)", "tan of 90 degrees is infinite") && fails("tan(-270)", "is infinite")
             && fails("exp(1000)", "exp(1000) is too large"),
         "a math error is reported");
+    // An operator reports its own non-finite result, so no function can hide it.
+    expect(fails("(-1)^0.5", "(-1)^0.5 is not a real number") && fails("10^1000", "10^1000 is too large")
+            && fails("1e300*1e300", "is too large") && fails("-1e308-1e308", "(-1e+308)-1e+308 is too large")
+            && fails("1e308+1e308", "is too large") && fails("1e300/1e-300", "is too large"),
+        "an operator with a non-finite result is an error");
+    expect(fails("sgn((-1)^0.5)", "(-1)^0.5 is not a real number") && fails("atn(10^1000)", "10^1000 is too large")
+            && fails("abs(2^2000)", "is too large") && fails("int(0*(-8)^(1/3))", "is not a real number"),
+        "a function never hides a non-finite argument");
     const auto twoArguments = necwb::nec::NecSymbolResolver{}.resolve("SY v=sqr(1,2)\nGE 0\nEN\n");
     expect(!twoArguments.ok() && twoArguments.definitions.empty(),
         "a second argument is never resolved");
+
+    // A symbol named like a function is still a symbol where no ( follows it.
+    const std::string functionNamed = "SY int=5\nSY v=int*2+int(3.2)+INT (1.5)\nGW 1 11 0 0 0 v 0 0 0.001\nGE 0\nEN\n";
+    const auto withoutInt = necwb::nec::removeSymbolDefinition(functionNamed, 1, "int");
+    expect(withoutInt && necwb::nec::symbolReferenceCount(*withoutInt, "int") == 1
+            && necwb::nec::inlineSymbolReferences(*withoutInt, "int", 5.0)
+                == "SY v=5*2+int(3.2)+INT (1.5)\nGW 1 11 0 0 0 v 0 0 0.001\nGE 0\nEN\n"
+            && necwb::nec::NecSymbolResolver{}.resolve(
+                necwb::nec::inlineSymbolReferences(*withoutInt, "int", 5.0)).ok(),
+        "deleting a symbol named like a function leaves its calls alone");
+    const auto renamedInt = necwb::nec::replaceSymbolDefinition(functionNamed, 1, "int", "n", "5");
+    expect(renamedInt && renamedInt->find("SY n=5\nSY v=int*2+int(3.2)+INT (1.5)") == 0,
+        "renaming a symbol named like a function leaves the calls alone");
+    expect(necwb::nec::namesFunctionCall("int (3)", 3) && necwb::nec::namesFunctionCall("int(3)", 3)
+            && !necwb::nec::namesFunctionCall("int*2", 3) && !necwb::nec::namesFunctionCall("int", 3),
+        "a name followed by ( calls a function");
 
     // Make Variable asks only for real names.
     expect(necwb::nec::undefinedSymbols("sqr(len^2 + w^2) * PI + sin (ang) + mod(x)", {})

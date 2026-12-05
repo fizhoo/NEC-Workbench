@@ -132,13 +132,6 @@ constexpr std::array ExpressionFunctions{
 constexpr std::array UnsupportedFunctions{std::string_view{"mod"}, std::string_view{"min"},
     std::string_view{"max"}};
 
-// Whether the name at `end` in expression is followed by "(", so it calls a function.
-auto callsFunction(std::string_view expression, std::size_t end) -> bool
-{
-    while (end < expression.size() && std::isspace(static_cast<unsigned char>(expression[end]))) ++end;
-    return end < expression.size() && expression[end] == '(';
-}
-
 class ExpressionParser final {
 public:
     ExpressionParser(std::string_view expression,
@@ -162,9 +155,15 @@ private:
         auto value = parseMultiplyDivide();
         while (true) {
             skipSpace();
-            if (consume('+')) value += parseMultiplyDivide();
-            else if (consume('-')) value -= parseMultiplyDivide();
-            else return value;
+            if (consume('+')) {
+                const auto right = parseMultiplyDivide();
+                value = checked(value + right, value, '+', right);
+            } else if (consume('-')) {
+                const auto right = parseMultiplyDivide();
+                value = checked(value - right, value, '-', right);
+            } else {
+                return value;
+            }
         }
     }
 
@@ -174,11 +173,12 @@ private:
         while (true) {
             skipSpace();
             if (consume('*')) {
-                value *= parseUnary();
+                const auto right = parseUnary();
+                value = checked(value * right, value, '*', right);
             } else if (consume('/')) {
                 const auto divisor = parseUnary();
                 if (divisor == 0.0) fail("division by zero");
-                value /= divisor;
+                value = checked(value / divisor, value, '/', divisor);
             } else {
                 return value;
             }
@@ -197,7 +197,10 @@ private:
     {
         auto value = parsePrimary();
         skipSpace();
-        if (consume('^')) value = std::pow(value, parseUnary());
+        if (consume('^')) {
+            const auto exponent = parseUnary();
+            value = checked(std::pow(value, exponent), value, '^', exponent);
+        }
         return value;
     }
 
@@ -221,7 +224,7 @@ private:
             }
             const auto written = expression_.substr(start, position_ - start);
             const auto name = lower(written);
-            if (callsFunction(expression_, position_)) return parseCall(written, name);
+            if (namesFunctionCall(expression_, position_)) return parseCall(written, name);
             if (const auto found = symbols_.find(name); found != symbols_.end()) return found->second;
             // Built in, unless the deck defines its own pi, as 4nec2 lets SY lines do.
             if (name == "pi") return Pi;
@@ -252,10 +255,27 @@ private:
         skipSpace();
         if (consume(',')) fail(oneArgument);
         if (!consume(')')) fail("missing closing parenthesis");
+        // Operators already refuse a non-finite result; this keeps a function from hiding one,
+        // as sgn or atn of an infinity would.
+        if (!std::isfinite(argument)) fail(std::string(written) + " needs a finite value");
         const auto value = function->apply(argument);
+        if (std::isnan(value))
+            fail(std::string(written) + "(" + formatValue(argument) + ") is not a real number");
         if (!std::isfinite(value))
             fail(std::string(written) + "(" + formatValue(argument) + ") is too large");
         return value;
+    }
+
+    // An operator's result, or an error naming the operation when it is not a real number
+    // ((-1)^0.5) or too large to represent (10^1000).
+    auto checked(double value, double left, char operation, double right) -> double
+    {
+        if (std::isfinite(value)) return value;
+        const auto operand = [](double number) {
+            return number < 0.0 ? "(" + formatValue(number) + ")" : formatValue(number);
+        };
+        const auto written = operand(left) + operation + operand(right);
+        fail(written + (std::isnan(value) ? " is not a real number" : " is too large"));
     }
 
     void skipSpace()
@@ -537,6 +557,12 @@ auto wholeNumberFieldReached(std::string_view source, const SymbolDefinition& de
     return std::nullopt;
 }
 
+auto namesFunctionCall(std::string_view expression, std::size_t end) -> bool
+{
+    while (end < expression.size() && std::isspace(static_cast<unsigned char>(expression[end]))) ++end;
+    return end < expression.size() && expression[end] == '(';
+}
+
 auto undefinedSymbols(std::string_view expression,
     const std::vector<SymbolDefinition>& definitions) -> std::vector<std::string>
 {
@@ -554,7 +580,7 @@ auto undefinedSymbols(std::string_view expression,
                        || expression[end] == '_')) ++end;
             auto name = std::string(expression.substr(position, end - position));
             // A function call, or the built-in pi, needs no definition.
-            if (!callsFunction(expression, end) && lower(name) != "pi" && !known(name))
+            if (!namesFunctionCall(expression, end) && lower(name) != "pi" && !known(name))
                 names.push_back(std::move(name));
             position = end;
         } else if (std::isdigit(character) || character == '.') {
