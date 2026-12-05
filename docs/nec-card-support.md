@@ -74,7 +74,7 @@ read-only outside Raw Source and the card tables.
 
 | Card | Purpose | Support |
 |---|---|---|
-| `SY` | Workbench parameter/expression | Structured Editable |
+| `SY` | Workbench parameter/expression, with 4nec2's one-value functions (degrees) and a built-in `pi`; `mod`, `min` and `max` not yet | Structured Editable |
 | `Z0` | Workbench/xnec2c reference impedance | Structured Editable |
 | `ZO` | Legacy spelling of reference impedance | Structured Editable |
 | `CM`, `CE` | Comments and comment boundary | Understood; Raw Source editing |

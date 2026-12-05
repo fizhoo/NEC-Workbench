@@ -178,7 +178,11 @@ pushes its source unchanged, so the two cannot disagree.
 ## Symbols and Solver Decks
 
 Workbench `SY` expressions are solver-independent. The core resolver supports
-earlier symbol references, parentheses, and arithmetic operators. A run archives:
+earlier symbol references, parentheses, arithmetic operators, 4nec2's one-value functions
+(`sin`, `sqr`, `log10`, ...; angles in degrees) with `sqrt`, `atan`, `asin` and `acos`, and
+a built-in `pi` that an `SY pi=` replaces. A function outside its domain, an unknown
+function and a wrong argument count are expression errors, so the field is never resolved;
+`nec::expressionFunctionNames` gives the cell completer its list. A run archives:
 
 - `model.source.nec` — the authored source, including symbols
 - `model.nec` — the generated numeric deck sent to the solver

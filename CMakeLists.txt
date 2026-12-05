@@ -385,6 +385,8 @@ if(NECWB_BUILD_TESTS)
     enable_testing()
     add_executable(necwb_core_tests tests/CoreTests.cpp)
     target_link_libraries(necwb_core_tests PRIVATE necwb_core)
+    # Reads the shipped examples (examples/40m-inverted-v.nec).
+    target_compile_definitions(necwb_core_tests PRIVATE NECWB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME necwb_core_tests COMMAND necwb_core_tests)
 
     add_executable(necwb_model_lint_tests tests/ModelLintTests.cpp)

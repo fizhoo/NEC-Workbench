@@ -57,6 +57,21 @@ public:
 [[nodiscard]] auto wholeNumberFieldReached(std::string_view source,
     const SymbolDefinition& definition) -> std::optional<SymbolDiagnostic>;
 
+// The functions an expression can call, as written in it (sin, sqr, log10, ...). Angles are in
+// degrees, as in 4nec2; pi is built in unless the deck defines its own.
+[[nodiscard]] auto expressionFunctionNames() -> std::vector<std::string>;
+
+// Where an expression is written. An SY assignment ends only at a comma, so spaces may come
+// before a function's bracket; a card field ends at a space, so "len (2)" there is the field
+// len and the next field (2).
+enum class ExpressionContext { SymbolLine, CardField };
+
+// Whether the name ending at `end` in expression is followed by "(", so it calls a function
+// rather than naming a symbol: int(3.2) calls int even when SY int=5. On an SY line spaces
+// may come first; in a card field the bracket must follow at once.
+[[nodiscard]] auto namesFunctionCall(std::string_view expression, std::size_t end,
+    ExpressionContext context) -> bool;
+
 // The names an expression uses that are not defined, each once, in the order they appear.
 [[nodiscard]] auto undefinedSymbols(std::string_view expression,
     const std::vector<SymbolDefinition>& definitions) -> std::vector<std::string>;
