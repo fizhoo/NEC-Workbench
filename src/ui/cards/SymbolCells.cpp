@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <numbers>
 
 namespace necwb::ui {
 namespace {
@@ -78,14 +79,23 @@ auto SymbolCells::takesSymbols(const QModelIndex& index) const -> bool
 
 void SymbolCells::offerSymbols(QLineEdit* editor) const
 {
-    if (symbols_.isEmpty()) return;
-    // The list shows each value; choosing one types its name over the word being typed.
+    // The list shows each value; choosing one types its name over the word being typed. The
+    // functions follow the deck's symbols, typed with their "(", and pi unless the deck has one.
     constexpr auto NameRole = Qt::UserRole;
     auto* names = new QStandardItemModel(editor);
-    for (const auto& [name, value] : symbols_) {
-        auto* item = new QStandardItem(QObject::tr("%1 = %2").arg(name).arg(value, 0, 'g', 12));
-        item->setData(name, NameRole);
+    const auto offer = [names](const QString& shown, const QString& typed) {
+        auto* item = new QStandardItem(shown);
+        item->setData(typed, NameRole);
         names->appendRow(item);
+    };
+    for (const auto& [name, value] : symbols_)
+        offer(QObject::tr("%1 = %2").arg(name).arg(value, 0, 'g', 12), name);
+    if (std::ranges::none_of(symbols_, [](const auto& symbol) {
+            return symbol.first.compare(QStringLiteral("pi"), Qt::CaseInsensitive) == 0; }))
+        offer(QObject::tr("pi = %1").arg(std::numbers::pi, 0, 'g', 12), QStringLiteral("pi"));
+    for (const auto& function : nec::expressionFunctionNames()) {
+        const auto name = QString::fromStdString(function);
+        offer(name + QStringLiteral("( )"), name + QLatin1Char('('));
     }
     auto* completer = new QCompleter(names, editor);
     completer->setWidget(editor);

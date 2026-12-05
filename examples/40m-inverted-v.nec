@@ -16,9 +16,10 @@ CM   end_ft   height of the two ends, feet
 CM   rad      wire radius, m (#14 AWG = 1.63 mm diameter)
 CM
 CM The legs' horizontal reach is worked out from the leg length and the drop,
-CM run = (leg^2 - drop^2)^0.5, so changing apex_ft or end_ft keeps the wire
-CM length and just changes the droop. Here the droop is about 38 degrees
-CM (an included angle near 105 degrees).
+CM run = sqr(leg^2 - drop^2), sqr being the square root as 4nec2 spells it,
+CM so changing apex_ft or end_ft keeps the wire length and just changes the
+CM droop. Here the droop is about 38 degrees (an included angle near 105
+CM degrees).
 CM
 CM The feed sits on a short one-segment wire at the apex (wire 1), so the
 CM source is centred between the legs.
@@ -30,7 +31,7 @@ CE
 SY leg=9.94, apex_ft=40, end_ft=20, rad=0.000814
 SY nleg=17, c=0.3
 SY apex=apex_ft*0.3048, end=end_ft*0.3048
-SY drop=apex-end, run=(leg^2-drop^2)^0.5
+SY drop=apex-end, run=sqr(leg^2-drop^2)
 GW 1 1 0 -c apex 0 c apex rad
 GW 2 nleg 0 c apex 0 c+run end rad
 GW 3 nleg 0 -c apex 0 -c-run end rad

@@ -42,11 +42,13 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <functional>
 #include <sstream>
 #include <cmath>
 #include <complex>
 #include <numbers>
+#include <optional>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -4578,6 +4580,107 @@ void testRearBoundaryAndHighAngleSteps()
         "notes quote the RP step as typed, judged by the true spacing");
 }
 
+// SY functions as in 4nec2 (degrees, BASIC's int and fix, sqr and atn), the Workbench extras,
+// a built-in pi a deck may redefine, and every error reported, never resolved.
+void testSymbolFunctions()
+{
+    const auto value = [](const std::string& expression) -> std::optional<double> {
+        const auto resolution = necwb::nec::NecSymbolResolver{}.resolve(
+            "SY a=3, b=4\nSY v=" + expression + "\nGE 0\nEN\n");
+        if (!resolution.ok() || resolution.definitions.size() != 3) return std::nullopt;
+        return resolution.definitions.back().value;
+    };
+    const auto near = [&value](const std::string& expression, double expected) {
+        const auto found = value(expression);
+        return found && std::abs(*found - expected) <= 1e-12 * std::max(1.0, std::abs(expected));
+    };
+    expect(near("sin(30)", 0.5) && near("cos(60)", 0.5) && near("tan(45)", 1.0)
+            && value("sin(180)") == 0.0 && value("cos(90)") == 0.0 && value("cos(-180)") == -1.0
+            && value("sin(450)") == 1.0,
+        "sin, cos and tan take degrees, exact at multiples of 90");
+    expect(near("atn(1)", 45.0) && near("atan(-1)", -45.0) && near("asin(0.5)", 30.0)
+            && near("acos(0.5)", 60.0) && near("acos(-1)", 180.0),
+        "atn, atan, asin and acos give degrees");
+    expect(near("sqr(2)", std::numbers::sqrt2) && near("sqrt(16)", 4.0) && near("exp(1)", std::numbers::e)
+            && near("log(exp(2))", 2.0) && near("log10(1000)", 3.0) && near("abs(-2.5)", 2.5),
+        "sqr, sqrt, exp, log (natural), log10 and abs");
+    expect(value("sgn(-3)") == -1.0 && value("sgn(0)") == 0.0 && value("sgn(2)") == 1.0
+            && value("int(2.7)") == 2.0 && value("int(-2.5)") == -3.0
+            && value("fix(2.7)") == 2.0 && value("fix(-2.5)") == -2.0,
+        "sgn, and int rounding down and fix dropping the fraction, as in BASIC");
+    expect(near("sqr(a^2+b^2)", 5.0) && near("sqr(abs(-a*a - b*b))", 5.0)
+            && near("SIN(30) + Sqr ( 16 )", 4.5) && near("atn(sqr(3))", 60.0),
+        "functions nest, take spaces before their bracket and any case");
+    expect(near("sqr(4)^3", 8.0) && near("-sqr(4)^2", -4.0) && near("2^sqr(9)", 8.0) && near("2*sin(30)^2", 0.5)
+            && near("1+sqr(9)*2", 7.0) && near("sqr(4)/2^2", 0.5),
+        "a function call binds like a bracket in the usual precedence");
+    expect(near("pi", std::numbers::pi) && near("2*PI", 2.0 * std::numbers::pi) && near("cos(pi)", std::cos(std::numbers::pi * std::numbers::pi / 180.0)),
+        "pi is built in");
+    const auto ownPi = necwb::nec::NecSymbolResolver{}.resolve("SY pi=3\nSY v=2*pi\nGW 1 11 0 0 0 pi 0 0 0.001\nGE 0\nEN\n");
+    expect(ownPi.ok() && ownPi.definitions.size() == 2 && ownPi.definitions.back().value == 6.0
+            && ownPi.generatedDeck.find("GW 1 11 0 0 0 3 0 0 0.001") != std::string::npos,
+        "a deck's own SY pi replaces the built-in one, with no duplicate warning");
+    const auto namedLikeFunctions = necwb::nec::NecSymbolResolver{}.resolve("SY int=5, log=2\nSY v=int*log + int(log*1.6)\nGE 0\nEN\n");
+    expect(namedLikeFunctions.ok() && namedLikeFunctions.definitions.back().value == 13.0,
+        "a symbol named like a function is still a symbol where no bracket follows");
+
+    // Every error is a diagnostic, and the field is left as written, never a NaN.
+    const auto fails = [](const std::string& expression, const std::string& reason) {
+        const auto inSy = necwb::nec::NecSymbolResolver{}.resolve("SY v=" + expression + "\nGE 0\nEN\n");
+        const auto inField = necwb::nec::NecSymbolResolver{}.resolve(
+            "GW 1 11 0 0 0 " + expression + " 0 0 0.001\nGE 0\nEN\n");
+        const auto reported = [&reason](const auto& resolution) {
+            return resolution.diagnostics.size() == 1
+                && resolution.diagnostics.front().message.find(reason) != std::string::npos;
+        };
+        const auto ok = reported(inSy) && inSy.definitions.empty() && reported(inField)
+            && inField.generatedDeck.find("0 0 0 " + expression + " 0 0") != std::string::npos
+            && inField.generatedDeck.find("nan") == std::string::npos
+            && inField.generatedDeck.find("inf") == std::string::npos;
+        if (!ok) std::cerr << "  " << expression << ": "
+                           << (inSy.diagnostics.empty() ? std::string{"(none)"} : inSy.diagnostics.front().message) << '\n';
+        return ok;
+    };
+    expect(fails("foo(2)", "unknown function foo") && fails("Sinh(1)", "unknown function Sinh"),
+        "an unknown function is reported");
+    expect(fails("sqr()", "sqr takes one argument") && fails("sqr(1;2)", "missing closing parenthesis")
+            && fails("sqr(2", "missing closing parenthesis"),
+        "a missing argument or bracket is reported");
+    expect(fails("mod(7)", "mod takes two arguments, which Workbench does not support yet")
+            && fails("min(1)", "min takes two arguments") && fails("MAX(1)", "MAX takes two arguments"),
+        "mod, min and max say they are not supported yet");
+    expect(fails("sqr(-1)", "square root of a negative number") && fails("sqrt(-0.5)", "square root")
+            && fails("log(0)", "log needs a value above 0") && fails("log10(-1)", "log10 needs a value above 0")
+            && fails("asin(1.5)", "asin needs a value from -1 to 1") && fails("acos(-2)", "acos needs")
+            && fails("tan(90)", "tan of 90 degrees is infinite") && fails("tan(-270)", "is infinite")
+            && fails("exp(1000)", "exp(1000) is too large"),
+        "a math error is reported");
+    const auto twoArguments = necwb::nec::NecSymbolResolver{}.resolve("SY v=sqr(1,2)\nGE 0\nEN\n");
+    expect(!twoArguments.ok() && twoArguments.definitions.empty(),
+        "a second argument is never resolved");
+
+    // Make Variable asks only for real names.
+    expect(necwb::nec::undefinedSymbols("sqr(len^2 + w^2) * PI + sin (ang) + mod(x)", {})
+            == std::vector<std::string>{"len", "w", "ang", "x"},
+        "function calls and pi need no definition");
+    const auto functions = necwb::nec::expressionFunctionNames();
+    expect(std::ranges::find(functions, "sqr") != functions.end() && functions.size() == 16,
+        "the completer's functions are listed");
+
+    // The inverted V example resolves exactly as it did with ^0.5.
+    std::ifstream file(NECWB_SOURCE_DIR "/examples/40m-inverted-v.nec", std::ios::binary);
+    const std::string example{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    auto before = example;
+    const std::string sqrForm = "run=sqr(leg^2-drop^2)";
+    if (const auto at = before.find(sqrForm); at != std::string::npos)
+        before.replace(at, sqrForm.size(), "run=(leg^2-drop^2)^0.5");
+    const auto now = necwb::nec::NecSymbolResolver{}.resolve(example);
+    const auto then = necwb::nec::NecSymbolResolver{}.resolve(before);
+    expect(example.find(sqrForm) != std::string::npos && before != example && now.ok() && then.ok()
+            && now.generatedDeck == then.generatedDeck && !now.generatedDeck.empty(),
+        "the inverted V's resolved deck is the same with sqr as with ^0.5");
+}
+
 auto main() -> int
 {
     testReferenceRunSelection();
@@ -4595,6 +4698,7 @@ auto main() -> int
     testKnownCardsAreRecognized();
     testCompleteNec2CardCatalog();
     testSymbolResolution();
+    testSymbolFunctions();
     testCardFieldEditingPreservesExpressions();
     testWireConversion();
     testInvalidWireIsDiagnosed();

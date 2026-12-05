@@ -57,6 +57,10 @@ public:
 [[nodiscard]] auto wholeNumberFieldReached(std::string_view source,
     const SymbolDefinition& definition) -> std::optional<SymbolDiagnostic>;
 
+// The functions an expression can call, as written in it (sin, sqr, log10, ...). Angles are in
+// degrees, as in 4nec2; pi is built in unless the deck defines its own.
+[[nodiscard]] auto expressionFunctionNames() -> std::vector<std::string>;
+
 // The names an expression uses that are not defined, each once, in the order they appear.
 [[nodiscard]] auto undefinedSymbols(std::string_view expression,
     const std::vector<SymbolDefinition>& definitions) -> std::vector<std::string>;

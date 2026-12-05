@@ -47,6 +47,98 @@ auto validName(std::string_view name) -> bool
     });
 }
 
+auto formatValue(double value) -> std::string
+{
+    if (value == 0.0) value = 0.0;
+    std::ostringstream output;
+    output << std::setprecision(15) << value;
+    return output.str();
+}
+
+constexpr auto Pi = 3.14159265358979323846;
+constexpr auto RadiansPerDegree = Pi / 180.0;
+
+[[noreturn]] void mathError(std::string message)
+{
+    throw std::runtime_error(std::move(message));
+}
+
+// sin or cos of an angle in degrees, exact at multiples of 90 degrees, where the radian
+// arithmetic would leave 6e-17 for 0.
+auto sineDegrees(double degrees) -> double
+{
+    const auto turn = std::remainder(degrees, 360.0);
+    if (turn == 0.0 || std::abs(turn) == 180.0) return 0.0;
+    if (turn == 90.0) return 1.0;
+    if (turn == -90.0) return -1.0;
+    return std::sin(turn * RadiansPerDegree);
+}
+
+auto degreesFromRadians(double radians) -> double
+{
+    return radians / RadiansPerDegree;
+}
+
+struct ExpressionFunction {
+    std::string_view name;
+    auto (*apply)(double) -> double;
+};
+
+// The functions of 4nec2's SY lines (sin cos tan atn sqr exp log log10 abs sgn int fix, with
+// BASIC's int rounding down and fix dropping the fraction), plus sqrt, atan, asin and acos.
+// Angles are in degrees, as in 4nec2. A value outside a function's domain is an error.
+constexpr std::array ExpressionFunctions{
+    ExpressionFunction{"sin", [](double x) { return sineDegrees(x); }},
+    ExpressionFunction{"cos", [](double x) { return sineDegrees(x + 90.0); }},
+    ExpressionFunction{"tan", [](double x) {
+        if (std::abs(std::remainder(x, 180.0)) == 90.0) mathError("tan of " + formatValue(x) + " degrees is infinite");
+        return sineDegrees(x) / sineDegrees(x + 90.0);
+    }},
+    ExpressionFunction{"atn", [](double x) { return degreesFromRadians(std::atan(x)); }},
+    ExpressionFunction{"atan", [](double x) { return degreesFromRadians(std::atan(x)); }},
+    ExpressionFunction{"asin", [](double x) {
+        if (x < -1.0 || x > 1.0) mathError("asin needs a value from -1 to 1");
+        return degreesFromRadians(std::asin(x));
+    }},
+    ExpressionFunction{"acos", [](double x) {
+        if (x < -1.0 || x > 1.0) mathError("acos needs a value from -1 to 1");
+        return degreesFromRadians(std::acos(x));
+    }},
+    ExpressionFunction{"sqr", [](double x) {
+        if (x < 0.0) mathError("square root of a negative number");
+        return std::sqrt(x);
+    }},
+    ExpressionFunction{"sqrt", [](double x) {
+        if (x < 0.0) mathError("square root of a negative number");
+        return std::sqrt(x);
+    }},
+    ExpressionFunction{"exp", [](double x) { return std::exp(x); }},
+    ExpressionFunction{"log", [](double x) {
+        if (x <= 0.0) mathError("log needs a value above 0");
+        return std::log(x);
+    }},
+    ExpressionFunction{"log10", [](double x) {
+        if (x <= 0.0) mathError("log10 needs a value above 0");
+        return std::log10(x);
+    }},
+    ExpressionFunction{"abs", [](double x) { return std::abs(x); }},
+    ExpressionFunction{"sgn", [](double x) { return x > 0.0 ? 1.0 : x < 0.0 ? -1.0 : 0.0; }},
+    ExpressionFunction{"int", [](double x) { return std::floor(x); }},
+    ExpressionFunction{"fix", [](double x) { return std::trunc(x); }},
+};
+
+// 4nec2's two-argument functions, not supported yet: SY assignments and card fields are both
+// separated by commas.
+constexpr std::array UnsupportedFunctions{std::string_view{"mod"}, std::string_view{"min"},
+    std::string_view{"max"}};
+
+// Whether the name at `end` in expression is followed by "(", so it calls a function.
+auto callsFunction(std::string_view expression, std::size_t end) -> bool
+{
+    while (end < expression.size() && std::isspace(static_cast<unsigned char>(expression[end]))) ++end;
+    return end < expression.size() && expression[end] == '(';
+}
+
 class ExpressionParser final {
 public:
     ExpressionParser(std::string_view expression,
@@ -127,10 +219,13 @@ private:
                 if (!std::isalnum(character) && expression_[position_] != '_') break;
                 ++position_;
             }
-            const auto name = lower(expression_.substr(start, position_ - start));
-            const auto found = symbols_.find(name);
-            if (found == symbols_.end()) fail("unknown symbol " + std::string(expression_.substr(start, position_ - start)));
-            return found->second;
+            const auto written = expression_.substr(start, position_ - start);
+            const auto name = lower(written);
+            if (callsFunction(expression_, position_)) return parseCall(written, name);
+            if (const auto found = symbols_.find(name); found != symbols_.end()) return found->second;
+            // Built in, unless the deck defines its own pi, as 4nec2 lets SY lines do.
+            if (name == "pi") return Pi;
+            fail("unknown symbol " + std::string(written));
         }
         double value{};
         const auto* begin = expression_.data() + position_;
@@ -138,6 +233,28 @@ private:
         const auto parsed = std::from_chars(begin, end, value);
         if (parsed.ec != std::errc{} || parsed.ptr == begin) fail("expected a numeric value");
         position_ = static_cast<std::size_t>(parsed.ptr - expression_.data());
+        return value;
+    }
+
+    auto parseCall(std::string_view written, const std::string& name) -> double
+    {
+        if (std::ranges::find(UnsupportedFunctions, name) != UnsupportedFunctions.end())
+            fail(std::string(written) + " takes two arguments, which Workbench does not support yet");
+        const auto* function = std::ranges::find(ExpressionFunctions, std::string_view(name),
+            &ExpressionFunction::name);
+        if (function == ExpressionFunctions.end()) fail("unknown function " + std::string(written));
+        skipSpace();
+        consume('(');
+        skipSpace();
+        const auto oneArgument = std::string(written) + " takes one argument";
+        if (position_ < expression_.size() && expression_[position_] == ')') fail(oneArgument);
+        const auto argument = parseAddSubtract();
+        skipSpace();
+        if (consume(',')) fail(oneArgument);
+        if (!consume(')')) fail("missing closing parenthesis");
+        const auto value = function->apply(argument);
+        if (!std::isfinite(value))
+            fail(std::string(written) + "(" + formatValue(argument) + ") is too large");
         return value;
     }
 
@@ -163,14 +280,6 @@ private:
     const std::unordered_map<std::string, double>& symbols_;
     std::size_t position_{};
 };
-
-auto formatValue(double value) -> std::string
-{
-    if (value == 0.0) value = 0.0;
-    std::ostringstream output;
-    output << std::setprecision(15) << value;
-    return output.str();
-}
 
 auto needsEvaluation(std::string_view token) -> bool
 {
@@ -444,7 +553,9 @@ auto undefinedSymbols(std::string_view expression,
             while (end < expression.size() && (std::isalnum(static_cast<unsigned char>(expression[end]))
                        || expression[end] == '_')) ++end;
             auto name = std::string(expression.substr(position, end - position));
-            if (!known(name)) names.push_back(std::move(name));
+            // A function call, or the built-in pi, needs no definition.
+            if (!callsFunction(expression, end) && lower(name) != "pi" && !known(name))
+                names.push_back(std::move(name));
             position = end;
         } else if (std::isdigit(character) || character == '.') {
             // A number, with any exponent: the e of 1e3 is not a name.
@@ -481,6 +592,13 @@ auto symbolValueKeeping(std::string_view expression, std::string_view name,
     const auto scale = std::max({1.0, std::abs(*zero), std::abs(*one), std::abs(*two)});
     if (slope == 0.0 || std::abs(*two - 2.0 * *one + *zero) > 1e-9 * scale) return std::nullopt;
     return (target - *zero) / slope;
+}
+
+auto expressionFunctionNames() -> std::vector<std::string>
+{
+    std::vector<std::string> names;
+    for (const auto& function : ExpressionFunctions) names.emplace_back(function.name);
+    return names;
 }
 
 }

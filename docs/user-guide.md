@@ -234,6 +234,39 @@ Optimize, and otherwise ±25% around the value it had when first shown (−1 to 
 Setting a range with **⋯** also sets the optimizer's minimum and maximum for that
 variable. Ranges are kept for the session, not saved with the model.
 
+#### Expressions, Functions and pi
+
+An `SY` value or a card field can be an expression: numbers, variables, parentheses,
+`+`, `-`, `*`, `/` and `^`, and these functions, written as in 4nec2 so a deck moves
+between the two unchanged. Each takes one value in brackets, `sqr(leg^2 - drop^2)`; names
+are not case sensitive.
+
+| Function | Gives |
+|---|---|
+| `sin(x)`, `cos(x)`, `tan(x)` | sine, cosine, tangent of an angle in **degrees**: `sin(30)` = 0.5 |
+| `atn(x)` | arctangent, in degrees: `atn(1)` = 45 |
+| `sqr(x)` | square root |
+| `exp(x)` | e to the power x |
+| `log(x)`, `log10(x)` | natural log, base-10 log |
+| `abs(x)` | absolute value |
+| `sgn(x)` | −1, 0 or 1 by the sign of x |
+| `int(x)`, `fix(x)` | whole number: `int` rounds down (−2.5 → −3), `fix` drops the fraction (−2.5 → −2) |
+
+Workbench also has `sqrt` (the same as `sqr`), `atan` (the same as `atn`), and `asin` and
+`acos` (in degrees); 4nec2 does not read these four. **Angles are in degrees** throughout,
+as in 4nec2.
+
+`pi` is built in. A deck that defines its own, `SY pi=3.14159`, uses its own value, as
+4nec2 lets `SY` lines replace its predefined values; 4nec2 has no built-in `pi`, so a deck
+for 4nec2 should define it.
+
+A mistake is reported like any other bad expression, in Problems and in the table's
+**Invalid Expression** warning, and the field is never sent to the engine: an unknown
+function, a missing or extra value, a square root of a negative number, a log of zero or
+less, `asin` or `acos` outside −1 to 1, `tan` of 90°, or a result too large. 4nec2's `mod`,
+`min` and `max` take two values, which Workbench does not support yet. Typing in a card
+cell offers the functions, with their bracket, and `pi` alongside the variables.
+
 Edits on a setup page stay pending, with the Apply button emphasized, until applied. `Enter`
 applies them and `Esc` reverts them. Selecting something else applies valid pending
 edits as one undoable step; only edits that cannot be applied ask whether to discard
@@ -1095,8 +1128,9 @@ FR 0 1 0 0 frequency 0
 ```
 
 Names are case-insensitive and must be declared before use. Expressions support
-parentheses and `+`, `-`, `*`, `/`, and `^`. Check Model reports expression errors
-on their source lines. See `examples/40m-symbolic-dipole.nec` for a complete model.
+parentheses, `+`, `-`, `*`, `/` and `^`, 4nec2's functions such as `sqr`, `sin` and `log10`
+(angles in degrees), and `pi` (see Expressions, Functions and pi under Variables). Check
+Model reports expression errors on their source lines. See `examples/40m-symbolic-dipole.nec` for a complete model.
 
 ## Practical Guidance
 

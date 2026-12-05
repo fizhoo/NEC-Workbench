@@ -131,6 +131,8 @@ over the existing reproducible methods.
 ### Modeling
 
 - Flat-spiral `GH` semantic geometry
+- 4nec2's two-value `SY` functions `mod`, `min` and `max`, which need commas inside
+  brackets to be kept out of the `SY` and card-field separators
 - Additional card-specific editors where labels and constraints improve safety
 - Broader attachment remapping, including supported `NT` cases
 - Antenna templates and a guided antenna creator
