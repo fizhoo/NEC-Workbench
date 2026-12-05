@@ -28,7 +28,7 @@ runs every engine as a separate program, and can use others the user installs.
 - Results column with one selected frequency, key numbers (including F/R), live
   thumbnails, and full result views in the center of the main window
 - Bundled `nec2c` 1.3.3 in both packages, plus OpenNEC, 4nec2 NEC2dXS, and the user's own
-  `nec2c` with independent saved paths; the shipped examples open from Open Example…
+  `nec2c` with independent saved paths; the shipped examples open from File → Open Example… as untitled copies
 - Normal runs and temporary quick sweeps without rewriting the authored model
 - Durable run history with authored source, generated solver deck, output, logs,
   metadata, editable run notes, read-only historical Run Review, and Open Run Folder

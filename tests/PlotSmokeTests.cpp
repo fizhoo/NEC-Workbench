@@ -3,6 +3,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/FileIo.h"
 #include "ui/MainWindow.h"
+#include "ui/start/ExampleModels.h"
 #include "ui/analysis/SweepPlotsView.h"
 #include "ui/ExampleLocator.h"
 #include "ui/WorkbenchLayout.h"
@@ -90,6 +91,7 @@
 #include <QPalette>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTextCursor>
@@ -1252,7 +1254,7 @@ auto main(int argc, char* argv[]) -> int
         QSettings launchSettings;
         const QStringList launchKeys{QStringLiteral("files/recentModels"),
             QStringLiteral("files/recentOpened"), QStringLiteral("files/reopenLastModel"),
-            QStringLiteral("files/reopening")};
+            QStringLiteral("files/reopening"), QStringLiteral("files/closedOnExample")};
         std::vector<QVariant> savedLaunch;
         for (const auto& key : launchKeys) savedLaunch.push_back(launchSettings.value(key));
         QTemporaryDir launchDirectory;
@@ -1266,6 +1268,7 @@ auto main(int argc, char* argv[]) -> int
             launchSettings.setValue(QStringLiteral("files/recentModels"), recent);
             necwb::ui::recentModels::setReopenAtStartup(reopen);
             necwb::ui::recentModels::setPendingReopen(pending);
+            necwb::ui::exampleModels::setClosedOnExample(false);
             auto window = std::make_unique<necwb::ui::MainWindow>();
             window->resize(1400, 900);
             window->show();
@@ -1333,6 +1336,213 @@ auto main(int argc, char* argv[]) -> int
                        << popupShortcut << fittedAfterResize << zoomStaysAfterResize << stale->statusBar()->currentMessage()
                        << missing->statusBar()->currentMessage() << reopened->windowTitle();
             return NECWB_SMOKE_FAILURE("launch start panel and reopen");
+        }
+    }
+    // File › Open Example… opens a shipped example as an untitled, unchanged copy that never
+    // goes into the recent models; an unedited copy is left without asking, an edited one asks;
+    // Save suggests a folder of the user's own, refuses the examples folder, and the saved path
+    // is then recent. Closing on an example copy reopens nothing at the next launch.
+    NECWB_SMOKE_STEP();
+    {
+        QSettings exampleSettings;
+        const QStringList exampleKeys{QStringLiteral("files/recentModels"),
+            QStringLiteral("files/recentOpened"), QStringLiteral("files/reopenLastModel"),
+            QStringLiteral("files/reopening"), QStringLiteral("files/closedOnExample")};
+        std::vector<QVariant> savedExampleSettings;
+        for (const auto& key : exampleKeys) savedExampleSettings.push_back(exampleSettings.value(key));
+        necwb::ui::recentModels::clear();
+        necwb::ui::recentModels::setReopenAtStartup(true);
+        necwb::ui::exampleModels::setClosedOnExample(false);
+        QTemporaryDir exampleRoot;
+        const QDir root(exampleRoot.path());
+        root.mkpath(QStringLiteral("work/examples"));
+        const auto examplePath = root.filePath(QStringLiteral("work/examples/20m-moxon-rectangle.nec"));
+        const auto otherPath = root.filePath(QStringLiteral("other.nec"));
+        const auto savedPath = root.filePath(QStringLiteral("saved.nec"));
+        const QByteArray exampleDeck("CM example\nCE\nGW 1 11 -5 0 6 5 0 6 0.001\nGE 0\nEN\n");
+        for (const auto& path : {examplePath, otherPath}) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly)) file.write(exampleDeck);
+        }
+        // Read-only, as inside the AppImage.
+        QFile::setPermissions(examplePath, QFileDevice::ReadOwner | QFileDevice::ReadUser);
+        const auto previousDirectory = QDir::currentPath();
+        QDir::setCurrent(root.filePath(QStringLiteral("work")));
+        const auto examplesFound = necwb::ui::exampleFolder()
+            == QDir::cleanPath(QDir(root.filePath(QStringLiteral("work/examples"))).absolutePath());
+        const auto saveFolderExisted = QFileInfo::exists(QDir(QStandardPaths::writableLocation(
+            QStandardPaths::DocumentsLocation)).filePath(QStringLiteral("NEC Workbench")));
+        const auto readExample = [&] {
+            QFile file(examplePath);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+
+        // Answers every dialog that comes up: a file dialog with fileAnswer (cancelled when
+        // empty), a message box with boxAnswer; each is noted in seen.
+        QString fileAnswer;
+        auto boxAnswer = QMessageBox::Cancel;
+        QStringList seen;
+        QTimer answering;
+        QPointer<QWidget> lastModal;
+        auto unanswered = 0;
+        QObject::connect(&answering, &QTimer::timeout, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            // A dialog still up half a second after it was answered fails the step instead of
+            // hanging it.
+            if (modal != nullptr && modal == lastModal) {
+                if (++unanswered < 25) return;
+                seen << QStringLiteral("stuck %1").arg(modal->windowTitle());
+                static_cast<QDialog*>(modal)->reject();
+                return;
+            }
+            lastModal = modal;
+            unanswered = 0;
+            if (auto* dialog = qobject_cast<QFileDialog*>(modal)) {
+                seen << QStringLiteral("file %1 %2").arg(QDir::cleanPath(dialog->directory().absolutePath()),
+                    dialog->selectedFiles().value(0));
+                if (fileAnswer.isEmpty()) {
+                    dialog->reject();
+                } else {
+                    // Typed, as its folder may not be listed yet.
+                    if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+                        name->setText(fileAnswer);
+                    // Later, so its replace prompt is answered here too.
+                    QMetaObject::invokeMethod(dialog, &QDialog::accept, Qt::QueuedConnection);
+                }
+            } else if (auto* box = qobject_cast<QMessageBox*>(modal)) {
+                seen << QStringLiteral("box %1: %2").arg(box->windowTitle(), box->text());
+                // The file dialog's own "already exists" prompt is answered Yes.
+                if (auto* replace = box->button(QMessageBox::Yes); replace != nullptr
+                    && box->text().contains(QStringLiteral("already exists"))) replace->click();
+                else if (auto* button = box->button(boxAnswer)) button->click();
+                else box->accept();
+            }
+        });
+        answering.start(20);
+
+        auto window = std::make_unique<necwb::ui::MainWindow>();
+        window->resize(1400, 900);
+        window->show();
+        application.processEvents();
+        auto* fileMenu = window->findChild<QMenu*>(QStringLiteral("fileMenu"));
+        auto* openExample = window->findChild<QAction*>(QStringLiteral("openExampleAction"));
+        auto* openFile = window->findChild<QAction*>(QStringLiteral("openNecFileAction"));
+        auto* recentMenu = window->findChild<QMenu*>(QStringLiteral("recentModelsMenu"));
+        auto* deck = window->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+        QAction* save = nullptr;
+        for (auto* action : fileMenu != nullptr ? fileMenu->actions() : QList<QAction*>{})
+            if (action->text() == QStringLiteral("&Save")) save = action;
+        const auto inRecent = [&](const QString& path) {
+            const auto absolute = QFileInfo(path).absoluteFilePath();
+            auto listed = necwb::ui::recentModels::list().contains(absolute);
+            for (auto* action : recentMenu != nullptr ? recentMenu->actions() : QList<QAction*>{})
+                listed = listed || action->data().toString() == absolute;
+            return listed;
+        };
+        const auto isExampleCopy = [&] {
+            return window->windowTitle().startsWith(QStringLiteral("20m-moxon-rectangle (example)"))
+                && deck != nullptr && deck->toPlainText().toUtf8() == exampleDeck && !inRecent(examplePath);
+        };
+        const auto inMenu = fileMenu != nullptr && openExample != nullptr
+            && fileMenu->actions().contains(openExample) && openExample->isEnabled();
+
+        // Open the example from the menu; open another model without editing: no prompt.
+        fileAnswer = examplePath;
+        if (openExample != nullptr) openExample->trigger();
+        application.processEvents();
+        const auto exampleDialog = seen.value(0).startsWith(QStringLiteral("file %1 ")
+            .arg(necwb::ui::exampleFolder()));
+        const auto openedClean = isExampleCopy() && !deck->document()->isModified()
+            && !window->isWindowModified() && save != nullptr && save->isEnabled();
+        seen.clear();
+        fileAnswer = otherPath;
+        if (openFile != nullptr) openFile->trigger();
+        application.processEvents();
+        const auto leftWithoutPrompt = seen.size() == 1 && seen.front().startsWith(QStringLiteral("file "))
+            && window->windowTitle().startsWith(QStringLiteral("other.nec"));
+
+        // Open it again and edit it: leaving it asks; Cancel keeps the copy.
+        seen.clear();
+        fileAnswer = examplePath;
+        if (openExample != nullptr) openExample->trigger();
+        application.processEvents();
+        if (deck != nullptr) {
+            auto cursor = deck->textCursor();
+            cursor.movePosition(QTextCursor::Start);
+            cursor.insertText(QStringLiteral("CM edited\n"));
+            deck->setTextCursor(cursor);
+        }
+        application.processEvents();
+        const auto edited = deck != nullptr && deck->document()->isModified() && window->isWindowModified();
+        seen.clear();
+        fileAnswer = otherPath;
+        boxAnswer = QMessageBox::Cancel;
+        if (openFile != nullptr) openFile->trigger();
+        application.processEvents();
+        const auto askedOnLeaving = seen.size() == 2 && seen.at(1).startsWith(QStringLiteral("box Unsaved Changes"))
+            && window->windowTitle().startsWith(QStringLiteral("20m-moxon-rectangle (example)"));
+
+        // Save: the dialog suggests Documents/NEC Workbench and the example's name; saving into
+        // the examples folder is refused and leaves the example as it was.
+        seen.clear();
+        fileAnswer = examplePath;
+        if (save != nullptr) save->trigger();
+        application.processEvents();
+        const auto suggested = QDir(necwb::ui::exampleModels::saveFolder()).filePath(
+            QStringLiteral("20m-moxon-rectangle.nec"));
+        const auto saveSuggested = !seen.isEmpty()
+            && seen.at(0) == QStringLiteral("file %1 %2").arg(necwb::ui::exampleModels::saveFolder(), suggested);
+        const auto refused = seen.size() == 3 && seen.at(2).startsWith(QStringLiteral("box Save Failed"))
+            && seen.at(2).contains(necwb::ui::exampleModels::readOnlyReason())
+            && readExample() == exampleDeck && deck->document()->isModified() && !inRecent(examplePath)
+            && window->windowTitle().startsWith(QStringLiteral("20m-moxon-rectangle (example)"));
+
+        // Saving somewhere real makes it an ordinary model, listed in Open Recent.
+        seen.clear();
+        fileAnswer = savedPath;
+        if (save != nullptr) save->trigger();
+        application.processEvents();
+        QFile savedFile(savedPath);
+        // Read as text: a save writes the platform's line endings.
+        const auto savedReal = seen.size() == 1 && savedFile.open(QIODevice::ReadOnly | QIODevice::Text)
+            && savedFile.readAll().startsWith("CM edited\nCM example") && !deck->document()->isModified()
+            && window->windowTitle().startsWith(QStringLiteral("saved.nec")) && inRecent(savedPath)
+            && !inRecent(examplePath) && readExample() == exampleDeck;
+
+        // Closing on an unedited example copy: the next launch shows the start panel.
+        fileAnswer = examplePath;
+        if (openExample != nullptr) openExample->trigger();
+        application.processEvents();
+        seen.clear();
+        window->close();
+        application.processEvents();
+        const auto closedQuietly = seen.isEmpty() && necwb::ui::exampleModels::closedOnExample();
+        window = std::make_unique<necwb::ui::MainWindow>();
+        window->resize(1400, 900);
+        window->show();
+        application.processEvents();
+        window->reopenLastModel(false);
+        application.processEvents();
+        auto* start = window->findChild<QWidget*>(QStringLiteral("startPanel"));
+        const auto startedEmpty = start != nullptr && start->isVisible()
+            && window->windowTitle().startsWith(QStringLiteral("Untitled"));
+        answering.stop();
+        window.reset();
+
+        QDir::setCurrent(previousDirectory);
+        if (!saveFolderExisted) QDir().rmdir(necwb::ui::exampleModels::saveFolder());
+        QFile::setPermissions(examplePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        for (std::size_t index = 0; index < exampleKeys.size(); ++index) {
+            if (savedExampleSettings[index].isValid())
+                exampleSettings.setValue(exampleKeys[index], savedExampleSettings[index]);
+            else exampleSettings.remove(exampleKeys[index]);
+        }
+        if (!examplesFound || !inMenu || !exampleDialog || !openedClean || !leftWithoutPrompt || !edited
+            || !askedOnLeaving || !saveSuggested || !refused || !savedReal || !closedQuietly || !startedEmpty) {
+            qWarning() << "open example" << examplesFound << inMenu << exampleDialog << openedClean
+                       << leftWithoutPrompt << edited << askedOnLeaving << saveSuggested << refused
+                       << savedReal << closedQuietly << startedEmpty << seen;
+            return NECWB_SMOKE_FAILURE("open example as an untitled copy");
         }
     }
     // The delta loop lies in XZ, so XZ opens in the big view; double-clicking XY's title swaps
@@ -6755,9 +6965,10 @@ auto main(int argc, char* argv[]) -> int
         auto exampleRequested = false;
         QObject::connect(&startNew, &QAction::triggered, [&newTriggered] { newTriggered = true; });
         QObject::connect(&startOpen, &QAction::triggered, [&openTriggered] { openTriggered = true; });
+        QAction startExample;
+        QObject::connect(&startExample, &QAction::triggered, [&exampleRequested] { exampleRequested = true; });
         QString opened;
-        necwb::ui::StartPanel start(&startNew, &startOpen,
-            [&exampleRequested] { exampleRequested = true; },
+        necwb::ui::StartPanel start(&startNew, &startOpen, &startExample,
             [&opened](const QString& path) { opened = path; });
         start.resize(900, 650);
         start.setRecentFiles(files);

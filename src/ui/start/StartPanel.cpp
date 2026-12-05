@@ -18,7 +18,7 @@
 
 namespace necwb::ui {
 
-StartPanel::StartPanel(QAction* newModel, QAction* open, std::function<void()> openExample,
+StartPanel::StartPanel(QAction* newModel, QAction* open, QAction* openExample,
     std::function<void(const QString&)> openRecent, QWidget* parent)
     : QWidget(parent)
 {
@@ -40,7 +40,7 @@ StartPanel::StartPanel(QAction* newModel, QAction* open, std::function<void()> o
     connect(addButton(tr("Open…"), QStringLiteral("startOpenModel")), &QPushButton::clicked,
         open, &QAction::trigger);
     connect(addButton(tr("Open Example…"), QStringLiteral("startOpenExample")),
-        &QPushButton::clicked, this, [openExample = std::move(openExample)] { openExample(); });
+        &QPushButton::clicked, openExample, &QAction::trigger);
     buttons->addStretch();
     layout->addLayout(buttons);
 

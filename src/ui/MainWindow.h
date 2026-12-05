@@ -129,7 +129,10 @@ private:
     void newModel();
     void openFile();
     void openFileAtPath(const QString& path);
-    void openExample();
+    // Puts source in the editor as a new model with no changes: the file it was read from, if
+    // any, or the shipped example it is an untitled copy of (openFileAtPath opens every example
+    // so, and Save never writes one: ui/start/ExampleModels.h).
+    void loadModelSource(const QString& source, const QString& path, const QString& example = {});
     void refreshRecentFileViews(const QStringList& files);
     // A model is now in the editor: leave the start panel for the geometry.
     void showLoadedModel();
@@ -266,12 +269,13 @@ private:
     void startModelSession();
     void updateWireCardEditor();
     [[nodiscard]] auto activeSource() const -> const nec::NecSourceCache&;
-    void setCurrentFile(QString path);
+    void setCurrentFile(QString path, QString example = {});
     void restoreWorkspaceLayout();
     void saveWorkspaceLayout();
 
     QAction* newAction_{};
     QAction* openAction_{};
+    QAction* openExampleAction_{};
     QAction* saveAction_{};
     QAction* saveAsAction_{};
     QAction* exitAction_{};
@@ -332,6 +336,8 @@ private:
     double deckScaleToMeters_{1.0};
     bool updatingDeckUnitControl_{};
     QString currentFile_;
+    // The shipped example the open model is an unsaved copy of; empty otherwise.
+    QString exampleSource_;
     QString solverBackendId_{QStringLiteral("nec2")};
     QString solverExecutablePath_;
     QHash<QString, QString> solverExecutablePaths_;

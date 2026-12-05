@@ -42,7 +42,8 @@ Most individual controls also provide tooltips in the application.
 ## Examples
 
 The [examples](examples) folder contains ready-to-run decks, also shipped in both packages
-(**Open Example…** starts there), including:
+(**File → Open Example…** starts there; each opens as an untitled copy, so save it to a
+folder of your own to keep your changes), including:
 
 - `2m-3-element-yagi.nec` — free-space Yagi with a direct 50 Ω feed; directional
   results, F/B optimization, and element current phase
@@ -121,8 +122,7 @@ and `NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage`.
   Without FUSE, run it with `--appimage-extract-and-run`.
 
   Everything is inside the AppImage, including nec2c, OpenNEC, the examples and the user
-  guide: use **Open Example…** on the start panel (shown when no model is open) and
-  **Help → User Guide**.
+  guide: use **File → Open Example…** (also on the start panel) and **Help → User Guide**.
 
   **First launch:** the AppImage must be made executable before it runs (the `chmod +x`
   above, or in your file manager: right-click → **Properties** → **Permissions** → **Allow

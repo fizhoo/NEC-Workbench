@@ -275,6 +275,8 @@ if(NECWB_BUILD_GUI)
         src/ui/model/ParameterEditor.h
         src/ui/start/RecentModels.cpp
         src/ui/start/RecentModels.h
+        src/ui/start/ExampleModels.cpp
+        src/ui/start/ExampleModels.h
         src/ui/start/StartPanel.cpp
         src/ui/start/StartPanel.h
         src/ui/setup/SetupEditor.cpp
