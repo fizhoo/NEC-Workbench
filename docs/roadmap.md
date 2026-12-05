@@ -80,6 +80,9 @@ user guide in the packages, and follows up on the single-window rework with smal
 `v0.1.0-alpha.5` moves the bundled OpenNEC to the final 2.5.0 release, refreshes the
 examples and makes frequency stepping go up on Up and wheel-up in every frequency picker.
 
+`v0.1.0-alpha.6` puts File → Open Example… in the menu, opening the shipped examples as
+untitled copies, and adds 4nec2's math functions and a built-in `pi` to `SY` expressions.
+
 Next steps:
 
 - Smith chart of the feedpoint impedance, with a measured `.s1p` file as an overlay
