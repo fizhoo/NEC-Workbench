@@ -7281,10 +7281,20 @@ auto main(int argc, char* argv[]) -> int
                 && offered() == QStringList{QStringLiteral("height")};
             emit completer->activated(QStringLiteral("height"));
             const auto wordReplaced = cellEditor->text() == QStringLiteral("len/height");
-            if (!midName || !wordOnly || !wordReplaced)
-                qWarning() << "symbol completer" << midName << wordOnly << wordReplaced << offered()
-                           << cellEditor->text();
-            symbolicCoordinatesLocked = symbolicCoordinatesLocked && midName && popupWide && wordOnly && wordReplaced;
+            // The SY functions are offered with their bracket, and the built-in pi.
+            cellEditor->setText(QStringLiteral("len/"));
+            QTest::keyClicks(cellEditor, QStringLiteral("SQ"));
+            const auto functionsOffered = offered() == QStringList{QStringLiteral("sqr("), QStringLiteral("sqrt(")};
+            emit completer->activated(QStringLiteral("sqrt("));
+            const auto functionTyped = cellEditor->text() == QStringLiteral("len/sqrt(");
+            cellEditor->setText(QStringLiteral("2*"));
+            QTest::keyClicks(cellEditor, QStringLiteral("p"));
+            const auto piOffered = offered().contains(QStringLiteral("pi"));
+            if (!midName || !wordOnly || !wordReplaced || !functionsOffered || !functionTyped || !piOffered)
+                qWarning() << "symbol completer" << midName << wordOnly << wordReplaced << functionsOffered
+                           << functionTyped << piOffered << offered() << cellEditor->text();
+            symbolicCoordinatesLocked = symbolicCoordinatesLocked && midName && popupWide && wordOnly
+                && wordReplaced && functionsOffered && functionTyped && piOffered;
             cellEditor->setText(QStringLiteral("height"));
         }
         symbolicWireTable->closePersistentEditor(heightCell);
