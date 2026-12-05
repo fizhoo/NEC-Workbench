@@ -15,7 +15,7 @@ namespace necwb::ui {
 // their folder and when each was last opened. It sits at the top and does not stretch.
 class StartPanel final : public QWidget {
 public:
-    StartPanel(QAction* newModel, QAction* open, std::function<void()> openExample,
+    StartPanel(QAction* newModel, QAction* open, QAction* openExample,
         std::function<void(const QString&)> openRecent, QWidget* parent = nullptr);
     void setRecentFiles(const QStringList& paths);
 

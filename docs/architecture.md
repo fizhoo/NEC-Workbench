@@ -58,7 +58,12 @@ The main window is resizable and laid out by `WorkbenchLayout`: one splitter wit
 panes. With no model the center shows `StartPanel` (`ui/start`: New, Open, Open Example and
 the recent models, kept with their open dates by `recentModels`); at launch `main` asks
 `MainWindow::reopenLastModel` to reopen the newest one, guarded by a settings flag that is
-set while it opens, so a model that crashed the last launch is skipped. `WorkbenchToolBar` runs
+set while it opens, so a model that crashed the last launch is skipped. Open Example (the
+File menu's action, which the start panel's button triggers) goes through `exampleModels`
+(`ui/start/ExampleModels`): `openFileAtPath` opens any file inside the shipped examples folder
+as an untitled, unchanged copy titled "(example)", which never enters the recent models;
+Save on it is Save As, starting in Documents/NEC Workbench; `writeFile` never writes into the
+examples folder; and closing on such a copy makes the next launch reopen nothing. `WorkbenchToolBar` runs
 across the top. The left column (`ui/modeltree`) is a `ModelColumn`: the `ModelTree`
 (the frequency, ground, requests and Z0 rows with their values, groups with counts, a row
 per wire, source, load, line, and network, right-click Add
@@ -249,7 +254,7 @@ The startup check also prints the bundled engines by their build information, wh
 compares with the pins. `nec-workbench --package-check` (no window) finds each bundled
 engine, reads its version from its build information and solves with it, finds the shipped
 examples (inside the package or install prefix) where
-`ui/ExampleLocator` (Open Example…) looks for them (`examples/` beside the executable, else
+`ui/ExampleLocator` (File › Open Example…) looks for them (`examples/` beside the executable, else
 `../share/nec-workbench/examples`, else `./examples` in a source tree), solves
 `2m-3-element-yagi.nec` from there with nec2c, finds the user guide and the two pages it links to where
 Help › User Guide looks (`doc/` beside the executable, else `../share/nec-workbench/doc`;

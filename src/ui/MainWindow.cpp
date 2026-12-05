@@ -65,6 +65,7 @@
 #include "ui/optimization/OptimizerWindow.h"
 #include "ui/model/ParameterEditor.h"
 #include "ui/results/ResultFullView.h"
+#include "ui/start/ExampleModels.h"
 #include "ui/start/RecentModels.h"
 #include "ui/start/StartPanel.h"
 #include "ui/results/ResultsColumn.h"
@@ -288,7 +289,7 @@ MainWindow::MainWindow()
         clearCheckResults();
     });
     connect(editor_->document(), &QTextDocument::modificationChanged, this, [this](bool modified) {
-        saveAction_->setEnabled(modified);
+        saveAction_->setEnabled(modified || !exampleSource_.isEmpty());
         revertAction_->setEnabled(modified && !currentFile_.isEmpty());
         setWindowModified(modified);
         deckView_->header()->setTitle(modified ? tr("NEC Deck *") : tr("NEC Deck"));
@@ -334,6 +335,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     saveWorkspaceLayout();
+    exampleModels::setClosedOnExample(!exampleSource_.isEmpty());
     optimizerWindow_->close();
     event->accept();
 }
@@ -351,6 +353,11 @@ void MainWindow::createActions()
     openAction_->setIcon(workbenchIcon("open"));
     openAction_->setShortcut(QKeySequence::Open);
     connect(openAction_, &QAction::triggered, this, [this] { openFile(); });
+
+    openExampleAction_ = new QAction(tr("Open E&xample…"), this);
+    openExampleAction_->setObjectName(QStringLiteral("openExampleAction"));
+    connect(openExampleAction_, &QAction::triggered, this,
+        [this] { openFileAtPath(exampleModels::choose(this)); });
 
     saveAction_ = new QAction(tr("&Save"), this);
     saveAction_->setIcon(workbenchIcon("save"));
@@ -560,7 +567,7 @@ void MainWindow::createWorkspace()
             .arg(entry.description), 5000);
     });
 
-    startPanel_ = new StartPanel(newAction_, openAction_, [this] { openExample(); },
+    startPanel_ = new StartPanel(newAction_, openAction_, openExampleAction_,
         [this](const QString& path) { openFileAtPath(path); }, this);
     createModelColumn();
     QTimer::singleShot(0, this, [this] { refreshLatestRun(); });
@@ -1205,6 +1212,7 @@ void MainWindow::createMenusAndToolbar()
     fileMenu->setObjectName(QStringLiteral("fileMenu"));
     fileMenu->addAction(newAction_);
     fileMenu->addAction(openAction_);
+    fileMenu->addAction(openExampleAction_);
     // A submenu cannot hold a shortcut, so the window's action does; the title shows it.
     recentModelsMenu_ = fileMenu->addMenu(tr("Open &Recent\tCtrl+Shift+O"));
     recentModelsMenu_->setObjectName(QStringLiteral("recentModelsMenu"));
@@ -1479,15 +1487,7 @@ void MainWindow::newModel()
     if (!maybeSaveChanges()) {
         return;
     }
-    clearDisplayedResults();
-    activeModelResultsDirectory_.clear();
-    activeModelResultsContext_.clear();
-    editor_->setPlainText(tr("CM New NEC Workbench model\nCE\nGE 0\nEN\n"));
-    history_->clear();
-    showLoadedModel();
-    analysisRequestEditor_->resetFrequencySelectionForModel();
-    setCurrentFile({});
-    editor_->document()->setModified(false);
+    loadModelSource(tr("CM New NEC Workbench model\nCE\nGE 0\nEN\n"), {});
     showEditor(EditorDestination::RawSource);
     startModelSession();
 }
@@ -1554,30 +1554,28 @@ void MainWindow::openFile()
 void MainWindow::openFileAtPath(const QString& path)
 {
     if (path.isEmpty() || !maybeSaveChanges()) return;
-
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QMessageBox::critical(this, tr("Open Failed"), file.errorString());
         refreshRecentFileViews(recentModels::forget(path));
         return;
     }
-    clearDisplayedResults();
-    activeModelResultsDirectory_.clear();
-    activeModelResultsContext_.clear();
-    editor_->setPlainText(QString::fromUtf8(file.readAll()));
-    history_->clear();
-    showLoadedModel();
-    analysisRequestEditor_->resetFrequencySelectionForModel();
-    setCurrentFile(path);
-    editor_->document()->setModified(false);
+    const auto example = exampleModels::isExample(path);
+    loadModelSource(QString::fromUtf8(file.readAll()), example ? QString{} : path, example ? path : QString{});
     startModelSession();
 }
 
-void MainWindow::openExample()
+void MainWindow::loadModelSource(const QString& source, const QString& path, const QString& example)
 {
-    const auto path = QFileDialog::getOpenFileName(this, tr("Open Example NEC Model"),
-        exampleFolder(), tr("NEC files (*.nec);;All files (*)"));
-    if (!path.isEmpty()) openFileAtPath(path);
+    clearDisplayedResults();
+    activeModelResultsDirectory_.clear();
+    activeModelResultsContext_.clear();
+    editor_->setPlainText(source);
+    history_->clear();
+    showLoadedModel();
+    analysisRequestEditor_->resetFrequencySelectionForModel();
+    setCurrentFile(path, example);
+    editor_->document()->setModified(false);
 }
 
 void MainWindow::refreshRecentFileViews(const QStringList& files)
@@ -1624,7 +1622,9 @@ void MainWindow::reopenLastModel(bool skip)
         return;
     }
     const auto path = recentModels::last();
-    if (skip || !recentModels::reopenAtStartup() || path.isEmpty()) return;
+    // Closing on an unsaved example copy leaves nothing to reopen, nor does an example.
+    if (skip || !recentModels::reopenAtStartup() || path.isEmpty() || exampleModels::closedOnExample()
+        || exampleModels::isExample(path)) return;
     if (!QFileInfo::exists(path)) {
         statusBar()->showMessage(tr("Last model not found: %1").arg(QDir::toNativeSeparators(path)));
         return;
@@ -1641,15 +1641,17 @@ auto MainWindow::saveFile() -> bool
 
 auto MainWindow::saveFileAs() -> bool
 {
-    const auto path = QFileDialog::getSaveFileName(this, tr("Save NEC File"), currentFile_,
-        tr("NEC files (*.nec);;All files (*)"));
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save NEC File"), exampleSource_.isEmpty()
+        ? currentFile_ : exampleModels::suggestedSavePath(exampleSource_), tr("NEC files (*.nec);;All files (*)"));
     return path.isEmpty() ? false : writeFile(path);
 }
 
 auto MainWindow::writeFile(const QString& path) -> bool
 {
-    // A failed save leaves the file, its name here and the modified flag as they were.
-    if (QString problem; !writeWholeFile(path, editor_->toPlainText().toUtf8(), QIODevice::Text, problem)) {
+    // A failed save leaves the file, its name here and the modified flag as they were. The
+    // shipped examples are never written, even where their folder is writable.
+    if (auto problem = exampleModels::isExample(path) ? exampleModels::readOnlyReason() : QString{};
+        !problem.isEmpty() || !writeWholeFile(path, editor_->toPlainText().toUtf8(), QIODevice::Text, problem)) {
         QMessageBox::critical(this, tr("Save Failed"),
             tr("%1 was not saved.\n\n%2").arg(QDir::toNativeSeparators(path), problem));
         return false;
@@ -3401,18 +3403,12 @@ auto MainWindow::loadRunModel(const QString& directory, const QString& modelName
     }
     if (!maybeSaveChanges()) return false;
 
-    clearDisplayedResults();
-    editor_->setPlainText(QString::fromUtf8(inputFile.readAll()));
-    history_->clear();
-    showLoadedModel();
-    analysisRequestEditor_->resetFrequencySelectionForModel();
-    setCurrentFile({});
+    loadModelSource(QString::fromUtf8(inputFile.readAll()), {});
     const auto displayName = modelName.isEmpty() ? tr("Archived model.nec") : modelName;
     setWindowTitle(tr("%1 (snapshot)[*] — NEC Workbench").arg(displayName));
     statusBar_->setFileStatus(tr("Open snapshot as new model: %1").arg(displayName),
         tr("%1\nArchived input: %2\nUse Save As to name this editable copy.")
         .arg(runContext, inputFile.fileName()));
-    editor_->document()->setModified(false);
     startModelSession();
     return true;
 }
@@ -4137,18 +4133,22 @@ auto MainWindow::activeSource() const -> const nec::NecSourceCache&
     return activeSourceCache_;
 }
 
-void MainWindow::setCurrentFile(QString path)
+void MainWindow::setCurrentFile(QString path, QString example)
 {
-    const auto modelChanged = currentFile_ != path;
+    const auto modelChanged = currentFile_ != path || exampleSource_ != example;
     currentFile_ = std::move(path);
+    exampleSource_ = std::move(example);
     revertAction_->setEnabled(editor_->document()->isModified() && !currentFile_.isEmpty());
+    saveAction_->setEnabled(editor_->document()->isModified() || !exampleSource_.isEmpty());
     if (modelChanged && resultReferenceController_.hasReference()) clearResultReference();
     if (!currentFile_.isEmpty()) refreshRecentFileViews(recentModels::remember(currentFile_));
-    const auto name = currentFile_.isEmpty() ? tr("Untitled") : QFileInfo(currentFile_).fileName();
+    const auto name = !exampleSource_.isEmpty() ? exampleModels::title(exampleSource_)
+        : currentFile_.isEmpty() ? tr("Untitled") : QFileInfo(currentFile_).fileName();
     setWindowTitle(tr("%1[*] — NEC Workbench").arg(name));
-    const auto modelName = currentFile_.isEmpty() ? tr("Untitled model.nec") : name;
-    statusBar_->setFileStatus(tr("Model: %1").arg(modelName),
-        currentFile_.isEmpty() ? tr("This model has not been saved yet.") : currentFile_);
+    const auto modelName = currentFile_.isEmpty() && exampleSource_.isEmpty() ? tr("Untitled model.nec") : name;
+    statusBar_->setFileStatus(tr("Model: %1").arg(modelName), !exampleSource_.isEmpty()
+        ? exampleModels::description(exampleSource_)
+        : currentFile_.isEmpty() ? tr("This model has not been saved yet.") : currentFile_);
     if (optimizerWindow_ != nullptr) updateOptimizationStatus();
 }
 

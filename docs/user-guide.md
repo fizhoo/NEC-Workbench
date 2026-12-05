@@ -91,8 +91,16 @@ The model tree and properties pane are the left column, the geometry editor or a
 result view fills the center, and the results column is on the right. With no model open,
 the center shows the start panel at its top: **New**, **Open…**, **Open Example…**, and the
 recent models with their folder and when each was last opened (double-click one to open
-it). **Open Example…** starts in the examples that come with Workbench (the `examples`
-folder beside `nec-workbench.exe` on Windows).
+it).
+
+**File → Open Example…** (also on the start panel) lists the examples that come with
+Workbench (the `examples` folder beside `nec-workbench.exe` on Windows, inside the AppImage
+on Linux). An example opens as an untitled copy, titled for example *20m-moxon-rectangle
+(example)*: the shipped file is never changed. You can look at it and run it, then open
+something else without being asked to save; once you edit it, Workbench asks before you
+leave it. **Save** on a copy works like **Save As**, starting in *NEC Workbench* in your
+Documents folder (created when needed) with the example's file name. An example is not
+added to **Open Recent** until you save it, and is not reopened at the next launch.
 
 At launch Workbench reopens the last model you had open. Turn this off with **File →
 Reopen Last Model at Startup**, or hold `Shift` while it starts to skip it once. If that
