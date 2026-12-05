@@ -106,8 +106,8 @@ auto isOperator(char character) -> bool
 // Rewrites whole-word uses of target (lower case) after the card mnemonic, leaving function
 // calls such as int(3.2) alone. Runs that
 // start with a digit or '.' are numbers, so exponents such as 1e5 are never matched.
-auto substituteSymbol(std::string_view fullLine, std::string_view target,
-    std::string_view replacement, std::size_t& count) -> std::string
+auto substituteSymbol(std::string_view fullLine, ExpressionContext context,
+    std::string_view target, std::string_view replacement, std::size_t& count) -> std::string
 {
     // A ' comment is kept as written.
     const auto comment = std::min(necCommentStart(fullLine), fullLine.size());
@@ -130,7 +130,7 @@ auto substituteSymbol(std::string_view fullLine, std::string_view target,
         // A name followed by ( calls a function, as the parser reads it, even when a symbol
         // shares the name.
         if ((!std::isalpha(first) && run.front() != '_') || lower(run) != target
-            || namesFunctionCall(line, position)) {
+            || namesFunctionCall(line, position, context)) {
             result.append(run);
             continue;
         }
@@ -161,7 +161,10 @@ auto substituteSymbolInSource(std::string_view source, std::string_view name,
         // Match NecSymbolResolver, which never resolves symbols on these lines.
         if (card.kind == NecCardKind::Comment || card.kind == NecCardKind::Blank
             || card.kind == NecCardKind::Unknown) continue;
-        lines[card.lineNumber - 1] = substituteSymbol(card.sourceText, target, replacement, count);
+        const auto context = card.kind == NecCardKind::Symbol ? ExpressionContext::SymbolLine
+                                                              : ExpressionContext::CardField;
+        lines[card.lineNumber - 1] = substituteSymbol(card.sourceText, context, target,
+            replacement, count);
     }
     return joinSource(lines, document);
 }

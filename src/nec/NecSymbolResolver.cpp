@@ -224,7 +224,10 @@ private:
             }
             const auto written = expression_.substr(start, position_ - start);
             const auto name = lower(written);
-            if (namesFunctionCall(expression_, position_)) return parseCall(written, name);
+            // A card field reaches the parser alone, with no spaces in it, so the SY rule reads
+            // both the same.
+            if (namesFunctionCall(expression_, position_, ExpressionContext::SymbolLine))
+                return parseCall(written, name);
             if (const auto found = symbols_.find(name); found != symbols_.end()) return found->second;
             // Built in, unless the deck defines its own pi, as 4nec2 lets SY lines do.
             if (name == "pi") return Pi;
@@ -557,9 +560,11 @@ auto wholeNumberFieldReached(std::string_view source, const SymbolDefinition& de
     return std::nullopt;
 }
 
-auto namesFunctionCall(std::string_view expression, std::size_t end) -> bool
+auto namesFunctionCall(std::string_view expression, std::size_t end,
+    ExpressionContext context) -> bool
 {
-    while (end < expression.size() && std::isspace(static_cast<unsigned char>(expression[end]))) ++end;
+    while (context == ExpressionContext::SymbolLine && end < expression.size()
+        && std::isspace(static_cast<unsigned char>(expression[end]))) ++end;
     return end < expression.size() && expression[end] == '(';
 }
 
@@ -579,8 +584,9 @@ auto undefinedSymbols(std::string_view expression,
             while (end < expression.size() && (std::isalnum(static_cast<unsigned char>(expression[end]))
                        || expression[end] == '_')) ++end;
             auto name = std::string(expression.substr(position, end - position));
-            // A function call, or the built-in pi, needs no definition.
-            if (!namesFunctionCall(expression, end) && lower(name) != "pi" && !known(name))
+            // A function call, or the built-in pi, needs no definition. A cell's expression is
+            // written without its spaces, so "len (2)" there is the call len(2), as on an SY line.
+            if (!namesFunctionCall(expression, end, ExpressionContext::SymbolLine) && lower(name) != "pi" && !known(name))
                 names.push_back(std::move(name));
             position = end;
         } else if (std::isdigit(character) || character == '.') {

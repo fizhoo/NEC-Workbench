@@ -4679,9 +4679,33 @@ void testSymbolFunctions()
     const auto renamedInt = necwb::nec::replaceSymbolDefinition(functionNamed, 1, "int", "n", "5");
     expect(renamedInt && renamedInt->find("SY n=5\nSY v=int*2+int(3.2)+INT (1.5)") == 0,
         "renaming a symbol named like a function leaves the calls alone");
-    expect(necwb::nec::namesFunctionCall("int (3)", 3) && necwb::nec::namesFunctionCall("int(3)", 3)
-            && !necwb::nec::namesFunctionCall("int*2", 3) && !necwb::nec::namesFunctionCall("int", 3),
-        "a name followed by ( calls a function");
+    using necwb::nec::ExpressionContext;
+    expect(necwb::nec::namesFunctionCall("int (3)", 3, ExpressionContext::SymbolLine)
+            && necwb::nec::namesFunctionCall("int(3)", 3, ExpressionContext::SymbolLine)
+            && necwb::nec::namesFunctionCall("int(3)", 3, ExpressionContext::CardField)
+            && !necwb::nec::namesFunctionCall("int (3)", 3, ExpressionContext::CardField)
+            && !necwb::nec::namesFunctionCall("int*2", 3, ExpressionContext::SymbolLine)
+            && !necwb::nec::namesFunctionCall("int", 3, ExpressionContext::SymbolLine),
+        "a name followed by ( calls a function, at once in a card field");
+    // Card fields end at a space, so len and (2) are two fields, and len is a use.
+    const std::string spacedField = "SY len=5\nGW 1 11 0 0 0 len (2) 0 .001\nGE 0\nEN\n";
+    const auto withoutLen = necwb::nec::removeSymbolDefinition(spacedField, 1, "len");
+    const auto inlinedLen = withoutLen ? necwb::nec::inlineSymbolReferences(*withoutLen, "len", 5.0)
+                                       : std::string{};
+    expect(necwb::nec::NecSymbolResolver{}.resolve(spacedField).ok() && withoutLen
+            && necwb::nec::symbolReferenceCount(*withoutLen, "len") == 1
+            && inlinedLen == "GW 1 11 0 0 0 5 (2) 0 .001\nGE 0\nEN\n"
+            && necwb::nec::NecSymbolResolver{}.resolve(inlinedLen).ok(),
+        "a symbol before a bracketed card field is a use, and deleting it writes its value");
+    // An SY assignment ends only at a comma, so there len (2) calls len, for the parser and the
+    // editor alike: not a use of the symbol, and an unknown function.
+    const std::string spacedSy = "SY len=5\nSY v=len (2)\nGE 0\nEN\n";
+    const auto spacedSyResolved = necwb::nec::NecSymbolResolver{}.resolve(spacedSy);
+    const auto spacedSyWithout = necwb::nec::removeSymbolDefinition(spacedSy, 1, "len");
+    expect(!spacedSyResolved.ok()
+            && spacedSyResolved.diagnostics.front().message.find("unknown function len") != std::string::npos
+            && spacedSyWithout && necwb::nec::symbolReferenceCount(*spacedSyWithout, "len") == 0,
+        "on an SY line a symbol before a bracket is read as a call by the parser and the editor");
 
     // Make Variable asks only for real names.
     expect(necwb::nec::undefinedSymbols("sqr(len^2 + w^2) * PI + sin (ang) + mod(x)", {})
