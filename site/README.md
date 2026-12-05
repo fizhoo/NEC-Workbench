@@ -21,7 +21,7 @@ cd ~
 git clone https://github.com/fizhoo/NEC-Workbench.git
 cd ~/NEC-Workbench
 
-python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.5 \
+python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.6 \
     --out ~/necworkbench-public --site-url https://necworkbench.fizhoo.com
 
 sudo mkdir -p /var/www/necworkbench
@@ -42,14 +42,14 @@ on its own.
 
 ```sh
 cd ~/NEC-Workbench && git pull
-python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.5 \
+python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.6 \
     --out ~/necworkbench-public --site-url https://necworkbench.fizhoo.com
 sudo rsync -a --delete ~/necworkbench-public/ /var/www/necworkbench/
 ```
 
 `--version` is shown on the pages, and the download buttons go to that release on
 GitHub, so build with a version that has been released. To make the online docs match a
-release exactly, check out its tag (`git checkout v0.1.0-alpha.5`) before building, and
+release exactly, check out its tag (`git checkout v0.1.0-alpha.6`) before building, and
 `git checkout main` afterwards.
 
 New screenshots are optional: replace the files in `site/assets/img/` with the same
