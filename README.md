@@ -120,6 +120,10 @@ and `NEC-Workbench-0.1.0-alpha.5-x86_64.AppImage`.
 
   Without FUSE, run it with `--appimage-extract-and-run`.
 
+  Everything is inside the AppImage, including nec2c, OpenNEC, the examples and the user
+  guide: use **Open Example…** on the start panel (shown when no model is open) and
+  **Help → User Guide**.
+
   **First launch:** the AppImage must be made executable before it runs (the `chmod +x`
   above, or in your file manager: right-click → **Properties** → **Permissions** → **Allow
   executing file as program**). Double-clicking it without that makes the file manager
