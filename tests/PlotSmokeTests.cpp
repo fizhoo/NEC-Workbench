@@ -1503,7 +1503,8 @@ auto main(int argc, char* argv[]) -> int
         if (save != nullptr) save->trigger();
         application.processEvents();
         QFile savedFile(savedPath);
-        const auto savedReal = seen.size() == 1 && savedFile.open(QIODevice::ReadOnly)
+        // Read as text: a save writes the platform's line endings.
+        const auto savedReal = seen.size() == 1 && savedFile.open(QIODevice::ReadOnly | QIODevice::Text)
             && savedFile.readAll().startsWith("CM edited\nCM example") && !deck->document()->isModified()
             && window->windowTitle().startsWith(QStringLiteral("saved.nec")) && inRecent(savedPath)
             && !inRecent(examplePath) && readExample() == exampleDeck;
