@@ -240,7 +240,7 @@ private:
     {
         if (std::ranges::find(UnsupportedFunctions, name) != UnsupportedFunctions.end())
             fail(std::string(written) + " takes two arguments, which Workbench does not support yet");
-        const auto* function = std::ranges::find(ExpressionFunctions, std::string_view(name),
+        const auto function = std::ranges::find(ExpressionFunctions, std::string_view(name),
             &ExpressionFunction::name);
         if (function == ExpressionFunctions.end()) fail("unknown function " + std::string(written));
         skipSpace();
