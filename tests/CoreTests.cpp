@@ -2306,6 +2306,22 @@ void testRepeatedSolveParsing()
                     == std::vector{14.0}
                 && byFrequency(necwb::analysis::lastSolve(sweepThenLoad)) == std::vector{21.0},
             "a frequency first solved after a model change starts a solve of its own");
+
+        // A source on wire tag 0 at absolute segment 4: its (tag, seg) is the current's
+        // (0, absolute segment), and the two must not be taken for one row.
+        const auto tagZero = parsedFixture("tag0-feed." + engine + ".out");
+        expect(solveCount(tagZero) == 1 && tagZero.feedpoints.size() == 1
+                && tagZero.feedpoints[0].wireTag == 0 && tagZero.feedpoints[0].segment == 4
+                && near(tagZero.feedpoints[0].impedance, 72.29, -0.05)
+                && tagZero.currents.size() == 7
+                && std::ranges::find(tagZero.currents, 4,
+                       &necwb::analysis::SegmentCurrentResult::necSegment)
+                    != tagZero.currents.end(),
+            "a feed on wire tag 0 keeps its feedpoint and every current");
+        const auto tagZeroAgain = parsedFixture("tag0-reprint." + engine + ".out");
+        expect(solveCount(tagZeroAgain) == 1 && tagZeroAgain.feedpoints.size() == 1
+                && tagZeroAgain.currents.size() == 7,
+            "a tag 0 solution printed again is one solve");
     }
 
     // OpenNEC runs a negative angle into the number before it; the row still counts. A

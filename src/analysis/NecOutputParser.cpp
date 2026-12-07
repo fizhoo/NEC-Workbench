@@ -179,7 +179,8 @@ auto sameSolution(const SegmentCurrentResult& first, const SegmentCurrentResult&
 }
 
 // One row's place: a solve, a frequency, and a source (tag, segment) or a current's
-// absolute segment (0, segment).
+// absolute segment (0, segment). Feedpoints and currents keep separate maps, since a source on
+// wire tag 0 has the same key as the current at its absolute segment.
 using RowKey = std::tuple<int, int, int, int>;
 
 struct RowKeyHash {
@@ -242,12 +243,12 @@ public:
         lastSolveAt_[frequency] = solve;
         for (auto& feedpoint : block.feedpoints) {
             feedpoint.solve = solve;
-            if (rows_.emplace(feedpointKey(feedpoint, solve, frequency), result_.feedpoints.size()).second)
+            if (feedpointRows_.emplace(feedpointKey(feedpoint, solve, frequency), result_.feedpoints.size()).second)
                 result_.feedpoints.push_back(feedpoint);
         }
         for (auto& current : block.currents) {
             current.solve = solve;
-            if (rows_.emplace(currentKey(current, solve, frequency), result_.currents.size()).second)
+            if (currentRows_.emplace(currentKey(current, solve, frequency), result_.currents.size()).second)
                 result_.currents.push_back(current);
         }
         block = {};
@@ -278,16 +279,16 @@ private:
 
     [[nodiscard]] auto matches(const SolveBlock& block, int solve) const -> bool
     {
-        const auto agrees = [this](const auto& rows, const auto& values, auto key) {
+        const auto agrees = [](const auto& rows, const auto& index, const auto& values, auto key) {
             return std::ranges::all_of(values, [&](const auto& value) {
-                const auto found = rows_.find(key(value));
-                return found == rows_.end() || sameSolution(rows[found->second], value);
+                const auto found = index.find(key(value));
+                return found == index.end() || sameSolution(rows[found->second], value);
             });
         };
         const auto frequency = block.frequencyIndex;
-        return agrees(result_.feedpoints, block.feedpoints, [&](const auto& value) {
+        return agrees(result_.feedpoints, feedpointRows_, block.feedpoints, [&](const auto& value) {
             return feedpointKey(value, solve, frequency);
-        }) && agrees(result_.currents, block.currents, [&](const auto& value) {
+        }) && agrees(result_.currents, currentRows_, block.currents, [&](const auto& value) {
             return currentKey(value, solve, frequency);
         });
     }
@@ -296,7 +297,9 @@ private:
     std::vector<std::string> changes_;
     std::vector<std::unordered_set<int>> frequencies_;
     std::unordered_map<int, int> lastSolveAt_;
-    std::unordered_map<RowKey, std::size_t, RowKeyHash> rows_;
+    // Each row's index in result_.feedpoints or result_.currents.
+    std::unordered_map<RowKey, std::size_t, RowKeyHash> feedpointRows_;
+    std::unordered_map<RowKey, std::size_t, RowKeyHash> currentRows_;
 };
 
 }
