@@ -282,8 +282,7 @@ auto RunReviewWindow::showAnalysisRun(const AnalysisRunRecord& record,
         frequencyControl_->addItem(tr("%1 MHz").arg(frequency, 0, 'f', 3), frequency);
     frequencyBar_->setVisible(!frequencies.empty());
     if (!frequencies.empty()) refreshFrequency();
-    const auto loaded = !result.feedpoints.empty() || !result.currents.empty()
-        || !result.radiation.empty();
+    const auto loaded = analysis::hasUsableResults(result);
     statusLabel_->setText(loaded
         ? tr("Archived analysis results · read-only")
         : tr("No supported structured result data was found; raw output remains available."));

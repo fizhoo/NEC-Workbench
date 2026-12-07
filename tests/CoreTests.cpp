@@ -2297,6 +2297,18 @@ void testNecOutputParsing()
             && multipleSourceResult.feedpoints[1].impedance
                 == std::complex<double>{60.0, -7.5},
         "NEC output parser retains multiple source results at one frequency");
+    // A clean exit with none of the tables Workbench reads is not a result.
+    const auto noTables = necwb::analysis::NecOutputParser{}.parse(
+        " FREQUENCY : 1.4000E+01 MHz\n - - - STRUCTURE SPECIFICATION - - -\n");
+    auto radiationOnly = necwb::analysis::AnalysisResult{};
+    radiationOnly.radiation.push_back({});
+    auto currentsOnly = necwb::analysis::AnalysisResult{};
+    currentsOnly.currents.push_back({});
+    expect(!necwb::analysis::hasUsableResults(noTables)
+            && necwb::analysis::hasUsableResults(multipleSourceResult)
+            && necwb::analysis::hasUsableResults(radiationOnly)
+            && necwb::analysis::hasUsableResults(currentsOnly),
+        "results are usable only with feedpoints, currents or radiation");
     expect(std::abs(necwb::analysis::standingWaveRatio({50.0, 0.0}) - 1.0) < 1.0e-12,
         "matched 50-ohm impedance has one-to-one SWR");
     expect(necwb::analysis::standingWaveRatio({0.0, 0.0})

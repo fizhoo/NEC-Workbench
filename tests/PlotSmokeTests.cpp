@@ -1,3 +1,4 @@
+#include "SolverResultChecks.h"
 #include "analysis/AnalysisResult.h"
 #include "analysis/FrequencyComparison.h"
 #include "ui/DisplayFormat.h"
@@ -314,6 +315,8 @@ auto main(int argc, char* argv[]) -> int
 {
     if (argc == 3 && QByteArray(argv[1]).startsWith("-i")
         && QByteArray(argv[2]).startsWith("-o")) {
+        if (const auto answer = fakeSolverAnswer(QString::fromLocal8Bit(argv[2] + 2)))
+            return *answer;
         QFile output(QString::fromLocal8Bit(argv[2] + 2));
         if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) return EXIT_FAILURE;
         // With an inputs folder set, keep each deck there and answer at its FR frequency.
@@ -396,6 +399,8 @@ auto main(int argc, char* argv[]) -> int
         return NECWB_SMOKE_FAILURE("solver backend selection");
     NECWB_SMOKE_STEP();
     if (const auto failed = checkFrequencyStepping()) return failed;
+    NECWB_SMOKE_STEP();
+    if (const auto failed = checkLiveShutdownAndEmptyResults(application)) return failed;
     // Finding an engine: the path the user chose, even one that has gone; else the copy in
     // solvers/ beside Workbench, or beside it; else the PATH. Only a chosen path outside
     // Workbench's folder is saved, and a bundled build's version comes from its metadata.

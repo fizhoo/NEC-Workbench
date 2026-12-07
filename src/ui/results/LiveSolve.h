@@ -28,16 +28,21 @@ public:
     };
 
     explicit LiveSolve(QObject* parent = nullptr);
+    // Shuts down: never calls back, since the owner may be partly destroyed.
     ~LiveSolve() override;
 
     // generatedDeck is the resolved solver deck, as a full run would send it.
     void start(const std::string& generatedDeck, double frequencyMHz, const Solver& solver);
     void cancel();
+    // Stops every solve still running, waiting for each, and forgets the callbacks, so nothing
+    // is called back from here on. The owner calls it while it can still take callbacks.
+    void shutdown();
     [[nodiscard]] auto isRunning() const -> bool;
 
-    // Called with the result of the latest solve.
+    // Called with the result of the latest solve, when it holds anything to show.
     void setFinishedCallback(std::function<void(const analysis::AnalysisResult&, double)> callback);
-    // Called with a message for the status bar: a failure, or a solve still running after 2 s.
+    // Called with a message for the status bar: a failure, a report with nothing readable, or a
+    // solve still running after 2 s.
     void setStatusCallback(std::function<void(const QString&)> callback);
 
     // The sweep's point nearest the middle of its band.

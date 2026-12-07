@@ -151,6 +151,9 @@ struct AnalysisResult {
     double referenceImpedanceOhms{50.0};
 };
 
+// Whether the result holds anything Workbench can show: feedpoints, currents or radiation.
+// A solver can exit cleanly with a report that holds none of them.
+[[nodiscard]] auto hasUsableResults(const AnalysisResult& result) -> bool;
 [[nodiscard]] auto standingWaveRatio(std::complex<double> impedance,
     double referenceImpedance = 50.0) -> double;
 [[nodiscard]] auto radiationGainDb(const RadiationSample& sample,

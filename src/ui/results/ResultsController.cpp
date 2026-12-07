@@ -77,6 +77,11 @@ ResultsController::ResultsController(QWidget* parent)
     });
 }
 
+ResultsController::~ResultsController()
+{
+    if (liveSolve_) liveSolve_->shutdown();
+}
+
 void ResultsController::setResults(ResultData::Pointer data, QString context,
     model::AntennaModel model)
 {
@@ -118,8 +123,7 @@ void ResultsController::setLivePoint(const analysis::AnalysisResult& point, doub
 {
     if (state_.liveFrequenciesMHz.empty()) {
         merged_ = state_.data->result();
-        state_.liveOnly = merged_.feedpoints.empty() && merged_.currents.empty()
-            && merged_.radiation.empty();
+        state_.liveOnly = !analysis::hasUsableResults(merged_);
     }
     replaceAt(merged_.feedpoints, point.feedpoints, frequencyMHz);
     replaceAt(merged_.currents, point.currents, frequencyMHz);
