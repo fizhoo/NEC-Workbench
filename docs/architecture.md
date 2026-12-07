@@ -111,7 +111,9 @@ state while another is shown. The collapsible results column is on the right. Th
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a
   variable changes. Its result reaches the column only (`ResultsController::setLivePoint`):
   the column's state merges it into the run, while `data()`, the full view, exports,
-  overlays and the run store keep the last full run.
+  overlays and the run store keep the last full run. `~ResultsController` shuts it down
+  (stopping every solver it started and dropping its callbacks) before the column that owns
+  it goes, and `~LiveSolve` never calls back.
 
 Thumbnails are compact instances of the existing views (`setCompact`). Every view
 receives the same `ResultData`, which groups the radiation samples by frequency once,
@@ -343,6 +345,9 @@ model establishes a new request-frequency state.
 
 The output parser produces backend-neutral frequency, feedpoint, current, and
 radiation records. Views consume these records rather than reparsing output.
+A solve that exits cleanly with none of them (`analysis::hasUsableResults`) reports that
+the solver produced no readable results: a live solve adds no live point, and a full run is
+recorded as failed and leaves the shown run in place.
 
 - Impedance and SWR share the model reference impedance (`Z0`/`ZO`, default 50 Ω).
 - Current results retain wire, segment, complex current, magnitude, and phase.

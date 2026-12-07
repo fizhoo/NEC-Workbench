@@ -3,6 +3,8 @@
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultState.h"
 
+#include <QPointer>
+
 #include <functional>
 #include <vector>
 
@@ -18,6 +20,11 @@ class ResultsColumn;
 class ResultsController final {
 public:
     explicit ResultsController(QWidget* parent);
+    // Stops a live solve first: its callbacks reach this controller, and its LiveSolve, a
+    // child of the column, outlives it in a window that owns the controller as a member.
+    ~ResultsController();
+    ResultsController(const ResultsController&) = delete;
+    auto operator=(const ResultsController&) -> ResultsController& = delete;
 
     [[nodiscard]] auto column() const -> ResultsColumn* { return column_; }
     [[nodiscard]] auto fullView() const -> ResultFullView* { return fullView_; }
@@ -86,7 +93,7 @@ private:
     std::function<void(double)> frequencySelected_;
     std::function<void(const QString&)> status_;
     std::function<void(const ResultState&, bool)> columnChanged_;
-    LiveSolve* liveSolve_{};
+    QPointer<LiveSolve> liveSolve_;
 };
 
 }

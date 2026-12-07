@@ -129,8 +129,7 @@ auto ResultsColumn::sizeHint() const -> QSize
 void ResultsColumn::refresh()
 {
     const auto& result = state_.data->result();
-    const auto hasResults = !result.feedpoints.empty() || !result.currents.empty()
-        || !result.radiation.empty();
+    const auto hasResults = analysis::hasUsableResults(result);
     empty_->setVisible(!hasResults);
     overlay_->setVisible(hasResults);
     layout_->setStretch(layout_->count() - 1, hasResults ? 0 : 1);

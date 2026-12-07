@@ -406,7 +406,7 @@ if(NECWB_BUILD_TESTS)
 
     if(NECWB_BUILD_GUI)
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-        add_executable(necwb_plot_tests tests/PlotSmokeTests.cpp)
+        add_executable(necwb_plot_tests tests/PlotSmokeTests.cpp tests/SolverResultChecks.cpp)
         target_link_libraries(necwb_plot_tests PRIVATE necwb_ui Qt6::Test)
         add_test(NAME necwb_plot_tests COMMAND necwb_plot_tests)
         set(NECWB_PLOT_TEST_ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")

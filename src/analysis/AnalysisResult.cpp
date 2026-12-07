@@ -131,6 +131,11 @@ auto interpolatedCrossing(double outsideAngle, double outsideGain,
 
 }
 
+auto hasUsableResults(const AnalysisResult& result) -> bool
+{
+    return !result.feedpoints.empty() || !result.currents.empty() || !result.radiation.empty();
+}
+
 auto standingWaveRatio(std::complex<double> impedance, double referenceImpedance) -> double
 {
     if (referenceImpedance <= 0.0) {

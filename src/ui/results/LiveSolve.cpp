@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSignalBlocker>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -40,7 +41,7 @@ LiveSolve::LiveSolve(QObject* parent) : QObject(parent)
 
 LiveSolve::~LiveSolve()
 {
-    if (job_ && job_->runner->isRunning()) job_->runner->cancelAndWait();
+    shutdown();
 }
 
 void LiveSolve::start(const std::string& generatedDeck, double frequencyMHz, const Solver& solver)
@@ -94,6 +95,23 @@ void LiveSolve::cancel()
     job->runner->cancel();
 }
 
+void LiveSolve::shutdown()
+{
+    finished_ = nullptr;
+    status_ = nullptr;
+    slow_->stop();
+    // The latest solve and any canceled ones still finishing: each solver is stopped without
+    // reporting, then disconnected, which lets its folder go.
+    for (auto* runner : findChildren<SolverProcessRunner*>(Qt::FindDirectChildrenOnly)) {
+        {
+            const QSignalBlocker quiet(runner);
+            runner->cancelAndWait();
+        }
+        disconnect(runner, nullptr, this, nullptr);
+    }
+    job_.reset();
+}
+
 auto LiveSolve::isRunning() const -> bool
 {
     return job_ && job_->runner->isRunning();
@@ -128,6 +146,11 @@ void LiveSolve::finish(Job& job, int status, const QString& detail)
     const auto bytes = output.readAll();
     const auto result = analysis::NecOutputParser{}.parse(
         std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+    if (!analysis::hasUsableResults(result)) {
+        if (status_) status_(tr("Live run at %1 MHz: solver finished but produced no readable "
+            "results").arg(formatDecimal(job.frequencyMHz)));
+        return;
+    }
     if (status_) status_(tr("Live: %1 MHz solved in %2 s").arg(formatDecimal(job.frequencyMHz))
         .arg(lastSeconds_, 0, 'f', 2));
     if (finished_) finished_(result, job.frequencyMHz);

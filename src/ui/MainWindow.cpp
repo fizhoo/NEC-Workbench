@@ -3180,7 +3180,9 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             setRunResultMetadata(*currentRunRecord_, result, outputBytes.size());
             bottomPanel_->runs()->updateRun(*currentRunRecord_);
         }
-        if (currentRunPurpose_ == SolverRunPurpose::Analysis) {
+        // A report with nothing readable fails the run and leaves the shown results alone.
+        analysisResultsAvailable = analysis::hasUsableResults(result);
+        if (currentRunPurpose_ == SolverRunPurpose::Analysis && analysisResultsAvailable) {
             const auto context = runContext(*currentRunRecord_);
             resultsController_->setResults(ResultData::make(result), context, currentModel_);
             if (const auto peak = analysis::radiationMetrics(
@@ -3197,9 +3199,7 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             resultsAvailable_ = true;
             liveResultsStale_ = false;
             liveResultsDeck_ = pendingRunDeck_;
-            analysisResultsAvailable = !result.feedpoints.empty() || !result.currents.empty()
-                || !result.radiation.empty();
-            if (analysisResultsAvailable && currentRunRecord_)
+            if (currentRunRecord_)
                 optimizationWorkspace_->setOptimizationBaseline(*currentRunRecord_, result);
         } else if (currentRunPurpose_ == SolverRunPurpose::OptimizationBaseline) {
             optimizationBaselineParsed = !result.feedpoints.empty() || !result.radiation.empty();
@@ -3252,7 +3252,8 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
         && (currentRunPurpose_ != SolverRunPurpose::AverageGainTest || averageGainParsed)
         && (currentRunPurpose_ != SolverRunPurpose::OptimizationPeakSearch || peakGainParsed)
         && (currentRunPurpose_ != SolverRunPurpose::OptimizationBaseline
-            || optimizationBaselineParsed);
+            || optimizationBaselineParsed)
+        && (currentRunPurpose_ != SolverRunPurpose::Analysis || analysisResultsAvailable);
     QString status;
     if (processResult.status == SolverProcessStatus::TimedOut) {
         status = tr("Timed out");
@@ -3269,6 +3270,8 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
     } else if (currentRunPurpose_ == SolverRunPurpose::OptimizationBaseline
         && processSucceeded) {
         status = tr("Failed (baseline results missing)");
+    } else if (currentRunPurpose_ == SolverRunPurpose::Analysis && processSucceeded) {
+        status = tr("Failed (solver finished but produced no readable results)");
     } else if (processResult.status == SolverProcessStatus::FailedToStart) {
         status = tr("Failed to start");
     } else {
