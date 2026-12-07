@@ -56,6 +56,8 @@ add_library(necwb_core
     src/analysis/SegmentCurrentDisplay.h
     src/analysis/ResultSummary.h
     src/analysis/SegmentationConvergence.cpp
+    src/analysis/SolveGroups.cpp
+    src/analysis/SolveGroups.h
     src/analysis/SolverCommand.cpp
     src/analysis/SolverInput.cpp
     src/geometry/OrthographicProjection.cpp
@@ -155,6 +157,8 @@ if(NECWB_BUILD_GUI)
         src/ui/results/ResultsColumn.h
         src/ui/results/ResultsController.cpp
         src/ui/results/ResultsController.h
+        src/ui/results/SolveSelector.cpp
+        src/ui/results/SolveSelector.h
         src/ui/ElidedLabel.h
         src/ui/FlowLayout.cpp
         src/ui/FlowLayout.h

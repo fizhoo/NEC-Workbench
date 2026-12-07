@@ -16,6 +16,7 @@ WorkbenchStatusBar::WorkbenchStatusBar(QWidget* parent)
     setObjectName(QStringLiteral("workbenchStatusBar"));
     setSizeGripEnabled(false);
     file_ = new QLabel(this);
+    file_->setObjectName(QStringLiteral("statusFile"));
     file_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     file_->setMinimumWidth(0);
     file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -31,7 +32,9 @@ WorkbenchStatusBar::WorkbenchStatusBar(QWidget* parent)
     counts_->setObjectName(QStringLiteral("statusCheckCounts"));
     counts_->setAutoRaise(true);
     counts_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    addPermanentWidget(file_, 1);
+    // A normal widget, not a permanent one: QStatusBar paints a temporary message only left of
+    // its first permanent widget, and hides normal widgets while one shows.
+    addWidget(file_, 1);
     for (auto* field : std::initializer_list<QWidget*>{backend_, frequency_, runState_, counts_}) {
         auto* separator = new QFrame(this);
         separator->setFrameShape(QFrame::VLine);

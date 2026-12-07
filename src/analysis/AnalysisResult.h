@@ -4,6 +4,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace necwb::analysis {
@@ -16,6 +17,9 @@ struct FeedpointResult {
     std::complex<double> current;
     std::complex<double> impedance;
     double inputPowerWatts{};
+    // Which of the deck's solves this comes from (analysis/SolveGroups.h); 0 unless the deck
+    // solves again after changing the model.
+    int solve{};
 };
 
 struct SegmentCurrentResult {
@@ -32,6 +36,7 @@ struct SegmentCurrentResult {
     // NEC's absolute segment number. `segment` counts within the tag, which cannot tell
     // apart wires that share a tag; this identifies the physical wire. 0 when unknown.
     int necSegment{};
+    int solve{};
 };
 
 enum class PolarizationSense {
@@ -80,7 +85,9 @@ struct RadiationSample {
     double axialRatio{};
     double tiltDegrees{};
     PolarizationSense polarizationSense{PolarizationSense::Unknown};
+    // The RP table's place among the tables at this frequency, counted over every solve.
     int patternIndex{};
+    int solve{};
 };
 
 struct RadiationMetrics {
@@ -146,6 +153,9 @@ struct AnalysisResult {
     std::vector<FeedpointResult> feedpoints;
     std::vector<SegmentCurrentResult> currents;
     std::vector<RadiationSample> radiation;
+    // For each solve, the model-changing cards (LD, EX, ...) the deck read since the solve
+    // before it, in the order read. Empty for the first solve.
+    std::vector<std::vector<std::string>> solveChanges;
     std::optional<double> averagePowerGain;
     std::optional<double> averagingSolidAnglePi;
     double referenceImpedanceOhms{50.0};

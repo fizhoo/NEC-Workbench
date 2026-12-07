@@ -1,0 +1,8 @@
+CM an ordinary three-point sweep
+CE
+GW 1 7 0 -5.2 10 0 5.2 10 0.001
+GE 0
+EX 0 1 4 0 1 0
+FR 0 3 0 0 13.5 0.5
+XQ
+EN

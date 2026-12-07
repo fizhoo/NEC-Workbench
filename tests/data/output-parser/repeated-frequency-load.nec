@@ -1,0 +1,14 @@
+CM 14 MHz solved, then again after a 100 ohm load, then after a second load and 2 V
+CE
+GW 1 7 0 -5.2 10 0 5.2 10 0.001
+GE 0
+EX 0 1 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+LD 0 1 4 4 100 0 0
+FR 0 1 0 0 14 0
+XQ
+LD 0 1 3 3 10 0 0
+EX 0 1 4 0 2 0
+XQ
+EN

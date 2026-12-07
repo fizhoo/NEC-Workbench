@@ -2,6 +2,7 @@
 
 #include "analysis/GainDirection.h"
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
 #include "nec/NecModelChecker.h"
@@ -247,7 +248,7 @@ void CandidateEvaluator::finish(CandidateEvaluationStatus status, QString detail
     result.outputBytes = output.size();
 
     if (status == CandidateEvaluationStatus::Completed) {
-        result.analysis = analysis::NecOutputParser{}.parse(output.toStdString());
+        result.analysis = analysis::lastSolve(analysis::NecOutputParser{}.parse(output.toStdString()));
         std::set<double> frequencies;
         for (const auto& feedpoint : result.analysis.feedpoints)
             frequencies.insert(feedpoint.frequencyMHz);

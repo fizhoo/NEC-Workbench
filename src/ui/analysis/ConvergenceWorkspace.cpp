@@ -5,6 +5,7 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
@@ -495,7 +496,8 @@ void ConvergenceWorkspace::finishCurrentStep(SolverProcessResult result)
 
 void ConvergenceWorkspace::populateStepResult(Step& step, const QByteArray& output)
 {
-    const auto result = analysis::NecOutputParser{}.parse(output.toStdString());
+    // The step's deck keeps the model's own XQ and LD order; its last solve is the model.
+    const auto result = analysis::lastSolve(analysis::NecOutputParser{}.parse(output.toStdString()));
     const auto* feedpoint = nearestFeedpoint(result, frequencyControl_->value());
     if (feedpoint == nullptr) {
         step.record.status = QStringLiteral("Failed");

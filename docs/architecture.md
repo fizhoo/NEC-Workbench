@@ -104,7 +104,10 @@ Segmentation Convergence. `WorkbenchLayout` keeps them all in one stack, so each
 state while another is shown. The collapsible results column is on the right. The results (`ui/results`) are:
 
 - `ResultsController`, which owns the displayed run, the overlay, the stale flag, and
-  the one selected frequency (`ResultState`), and brings everything else up to date.
+  the one selected solve and frequency (`ResultState`), and brings everything else up to
+  date. It keeps the whole run and gives every view the selected solve
+  (`analysis::resultForSolve`), the last by default; `SolveSelector` beside the frequency
+  picks another and shows only when the run has more than one.
 - `ResultsColumn`: `KeyNumberStrip` (the frequency selector and key numbers), the
   overlay control, four `ResultThumbnail`s, and the More Views list.
 - `ResultFullView`: one existing result view with all its controls in the center.
@@ -134,7 +137,9 @@ The same file's `RuleStepSpinBox` gives the frequency form's Start, End and Step
 rules. The **bottom panel** (`BottomPanel`)
 along the bottom of the main window holds Problems, the Run log, Runs, and Raw output;
 `WorkbenchStatusBar` shows backend, the selected and loaded result frequencies, run state,
-and check counts. Menus expose the complete command set.
+and check counts as permanent fields; the model file is a normal field, which a temporary
+message (`showMessage`) replaces while it shows, as QStatusBar paints one only left of its
+first permanent field. Menus expose the complete command set.
 
 Besides dialogs, the only windows of their own are the optimizer, its candidate review,
 and historical Run Review, which is read-only so opening archived output cannot silently
@@ -345,12 +350,27 @@ model establishes a new request-frequency state.
 
 The output parser produces backend-neutral frequency, feedpoint, current, and
 radiation records. Views consume these records rather than reparsing output.
+
+A deck can solve the same frequency more than once. The parser numbers each distinct
+solution as a solve (`solve` on every record, `analysis/SolveGroups`): a block of input
+parameters and currents at a frequency the current solve already has is the same solution
+printed again when every row both printed agrees (feedpoints by tag and segment, currents
+by NEC's absolute segment), and is merged into it; otherwise it starts a new solve. A
+block at a new frequency starts a new solve only after the solver echoed a card that
+changes the model (`LD`, `EX`, `GN`, `GD`, `TL`, `NT`, `EK`, `KH`, `NX`); those cards name
+the solve ("after LD, EX"). A pattern belongs to the solve before it, and `patternIndex`
+counts the tables at a frequency over every solve. `resultForSolve` gives one solve as an
+ordinary run, and `lastSolve` the model as the deck ends, which overlays, the optimizer,
+convergence studies and live points use. Archived runs are parsed again from their
+output, so older runs gain solves without a format change.
 A solve that exits cleanly with none of them (`analysis::hasUsableResults`) reports that
 the solver produced no readable results: a live solve adds no live point, and a full run is
 recorded as failed and leaves the shown run in place.
 
 - Impedance and SWR share the model reference impedance (`Z0`/`ZO`, default 50 Ω).
-- Current results retain wire, segment, complex current, magnitude, and phase.
+- Current results retain wire, segment, complex current, magnitude, and phase. The
+  tag-relative segment comes from the output's SEGMENTATION DATA table, so rows that a
+  `PT` card filters keep their numbers; without the table, rows are counted per tag.
   `analysis/SegmentCurrentDisplay` prepares them for drawing: it orients straight
   wires toward +X, +Y, or +Z (adding 180° where NEC's end-1-to-end-2 direction runs
   the other way), references phase to the first feed current, and computes the

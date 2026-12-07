@@ -2,10 +2,12 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "analysis/ResultSummary.h"
+#include "analysis/SolveGroups.h"
 #include "ui/analysis/HistoricalOverlayControl.h"
 #include "ui/results/KeyNumberStrip.h"
 #include "ui/results/ResultFullView.h"
 #include "ui/results/ResultsColumn.h"
+#include "ui/results/SolveSelector.h"
 
 #include <algorithm>
 
@@ -56,6 +58,9 @@ ResultsController::ResultsController(QWidget* parent)
         setFrequency(frequency);
         if (frequencySelected_) frequencySelected_(frequency);
     });
+    column_->strip()->solveSelector()->setSolveChangedCallback([this](int solve) {
+        setSolve(solve);
+    });
     column_->overlay()->setVisibilityChangedCallback([this](bool visible) {
         state_.referenceVisible = visible;
         ++state_.referenceVersion;
@@ -85,25 +90,50 @@ ResultsController::~ResultsController()
 void ResultsController::setResults(ResultData::Pointer data, QString context,
     model::AntennaModel model)
 {
-    state_.data = data ? std::move(data) : ResultData::empty();
+    run_ = data ? std::move(data) : ResultData::empty();
+    const auto previousSolveCount = solveCount_;
+    solveCount_ = analysis::solveCount(run_->result());
+    if (solveCount_ != previousSolveCount || solve_ >= solveCount_)
+        solve_ = std::max(0, solveCount_ - 1);
+    lastSolveData_ = solveCount_ > 1
+        ? ResultData::make(analysis::resultForSolve(run_->result(), solveCount_ - 1)) : run_;
     state_.context = std::move(context);
     state_.model = std::move(model);
-    state_.referenceImpedanceOhms = state_.data->result().referenceImpedanceOhms;
+    state_.referenceImpedanceOhms = run_->result().referenceImpedanceOhms;
     state_.stale = false;
-    ++state_.dataVersion;
     state_.liveFrequenciesMHz.clear();
     state_.liveOnly = false;
+    showSelectedSolve();
+}
+
+void ResultsController::setSolve(int solve)
+{
+    if (solve == solve_ || solve < 0 || solve >= solveCount_) return;
+    solve_ = solve;
+    showSelectedSolve();
+}
+
+void ResultsController::showSelectedSolve()
+{
+    state_.data = showingLastSolve() ? lastSolveData_
+        : ResultData::make(analysis::resultForSolve(run_->result(), solve_));
+    ++state_.dataVersion;
     ++columnVersion_;
+    column_->strip()->solveSelector()->setSolves(run_->result(), solve_);
+    keepOrPickFrequency();
+    refresh();
+}
+
+void ResultsController::keepOrPickFrequency()
+{
     frequencies_ = resultFrequencies(state_.data->result());
     const auto kept = state_.frequencyMHz && std::ranges::any_of(frequencies_,
         [selected = *state_.frequencyMHz](double value) { return nearlyEqual(value, selected); });
-    if (!kept) {
-        const auto summary = frequencies_.empty() ? analysis::ResultSummary{}
-            : analysis::summarizeResults(state_.data->result(), frequencies_.front());
-        state_.frequencyMHz = summary.minimumSwr ? std::optional{summary.minimumSwr->frequencyMHz}
-            : frequencies_.empty() ? std::nullopt : std::optional{frequencies_.front()};
-    }
-    refresh();
+    if (kept) return;
+    const auto summary = frequencies_.empty() ? analysis::ResultSummary{}
+        : analysis::summarizeResults(state_.data->result(), frequencies_.front());
+    state_.frequencyMHz = summary.minimumSwr ? std::optional{summary.minimumSwr->frequencyMHz}
+        : frequencies_.empty() ? std::nullopt : std::optional{frequencies_.front()};
 }
 
 void ResultsController::clear()
@@ -122,12 +152,13 @@ void ResultsController::setStale(bool stale)
 void ResultsController::setLivePoint(const analysis::AnalysisResult& point, double frequencyMHz)
 {
     if (state_.liveFrequenciesMHz.empty()) {
-        merged_ = state_.data->result();
+        merged_ = lastSolveData_->result();
         state_.liveOnly = !analysis::hasUsableResults(merged_);
     }
-    replaceAt(merged_.feedpoints, point.feedpoints, frequencyMHz);
-    replaceAt(merged_.currents, point.currents, frequencyMHz);
-    replaceAt(merged_.radiation, point.radiation, frequencyMHz);
+    const auto latest = analysis::lastSolve(point);
+    replaceAt(merged_.feedpoints, latest.feedpoints, frequencyMHz);
+    replaceAt(merged_.currents, latest.currents, frequencyMHz);
+    replaceAt(merged_.radiation, latest.radiation, frequencyMHz);
     mergedData_ = ResultData::make(merged_);
     if (std::ranges::none_of(state_.liveFrequenciesMHz,
             [frequencyMHz](double live) { return nearlyEqual(live, frequencyMHz); })) {
@@ -157,7 +188,7 @@ void ResultsController::clearLivePoints()
 
 auto ResultsController::isStaleAt(double frequencyMHz) const -> bool
 {
-    const auto live = std::ranges::any_of(state_.liveFrequenciesMHz,
+    const auto live = showingLastSolve() && std::ranges::any_of(state_.liveFrequenciesMHz,
         [frequencyMHz](double value) { return nearlyEqual(value, frequencyMHz); });
     return !live && state_.stale;
 }
@@ -236,7 +267,12 @@ void ResultsController::setChooseReferenceCallback(std::function<void(QWidget*)>
 void ResultsController::refresh()
 {
     columnState_ = state_;
-    if (mergedData_ && !state_.liveFrequenciesMHz.empty()) columnState_.data = mergedData_;
+    if (!showingLastSolve()) {
+        columnState_.liveFrequenciesMHz.clear();
+        columnState_.liveOnly = false;
+    } else if (mergedData_ && !state_.liveFrequenciesMHz.empty()) {
+        columnState_.data = mergedData_;
+    }
     columnState_.dataVersion = columnVersion_;
     columnState_.fullRunData = state_.data;
     // Its own numbering, apart from the column's, so a view never mistakes one for the other.

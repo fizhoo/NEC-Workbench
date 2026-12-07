@@ -16,6 +16,7 @@
 #include "analysis/ResultSummary.h"
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SolverInput.h"
+#include "analysis/SolveGroups.h"
 #include "geometry/OrthographicProjection.h"
 #include "model/AutoSegmentation.h"
 #include "model/LengthUnit.h"
@@ -2218,6 +2219,127 @@ void testRadiationSweepSolverInput()
     expect(singleFrequencyPrepared.find("CM inline note") == std::string::npos
             && singleFrequencyPrepared.find("GW 1 11") != std::string::npos,
         "single-frequency solver input also omits inline comments after CE");
+}
+
+// Outputs in tests/data/output-parser, from both bundled engines.
+auto parsedFixture(const std::string& name) -> necwb::analysis::AnalysisResult
+{
+    std::ifstream file(NECWB_SOURCE_DIR "/tests/data/output-parser/" + name, std::ios::binary);
+    const std::string output{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    expect(!output.empty(), "output-parser fixture is readable");
+    return necwb::analysis::NecOutputParser{}.parse(output);
+}
+
+void testRepeatedSolveParsing()
+{
+    using necwb::analysis::solveChangeText;
+    using necwb::analysis::solveCount;
+    const auto near = [](std::complex<double> value, double real, double imaginary) {
+        return std::abs(value - std::complex<double>{real, imaginary}) < 0.01;
+    };
+    for (const std::string engine : {"nec2c", "onec"}) {
+        // 1. One frequency solved again after a load, then after a second load and 2 V.
+        const auto loaded = parsedFixture("repeated-frequency-load." + engine + ".out");
+        expect(solveCount(loaded) == 3 && loaded.feedpoints.size() == 3
+                && loaded.currents.size() == 21,
+            "a frequency solved again after a model change keeps every solve");
+        expect(near(loaded.feedpoints[0].impedance, 72.29, -0.05)
+                && near(loaded.feedpoints[1].impedance, 172.29, -0.05)
+                && near(loaded.feedpoints[2].impedance, 80.50, -0.46)
+                && loaded.feedpoints[1].solve == 1 && loaded.feedpoints[2].solve == 2
+                && loaded.feedpoints[2].voltage == std::complex<double>{2.0, 0.0},
+            "each solve keeps its own feedpoint values, also without a new FREQUENCY heading");
+        expect(std::ranges::count(loaded.currents, 1, &necwb::analysis::SegmentCurrentResult::solve)
+                == 7,
+            "each solve keeps its own currents");
+        expect(solveChangeText(loaded, 0).empty() && solveChangeText(loaded, 1) == "after LD"
+                && solveChangeText(loaded, 2) == "after LD, EX",
+            "a solve names every model-changing card read before it");
+        const auto second = necwb::analysis::resultForSolve(loaded, 1);
+        expect(second.feedpoints.size() == 1 && second.currents.size() == 7
+                && second.feedpoints[0].solve == 0 && solveCount(second) == 1
+                && near(second.feedpoints[0].impedance, 172.29, -0.05),
+            "one solve reads as an ordinary run");
+        const auto last = necwb::analysis::lastSolve(loaded);
+        expect(last.feedpoints.size() == 1 && near(last.feedpoints[0].impedance, 80.50, -0.46),
+            "the last solve is the model as the deck's last cards leave it");
+
+        // 2. A sweep, then 14 MHz again with patterns and nothing changed.
+        const auto reprint = parsedFixture("same-frequency-reprint." + engine + ".out");
+        expect(solveCount(reprint) == 1 && reprint.feedpoints.size() == 3
+                && reprint.currents.size() == 21 && reprint.radiation.size() == 2
+                && reprint.radiation[0].solve == 0 && reprint.radiation[1].patternIndex == 1,
+            "the same solution printed again is one solve, and its patterns belong to it");
+        expect(necwb::analysis::lastSolve(reprint).feedpoints.size() == 3,
+            "an ordinary run is its own last solve");
+
+        // 3. PT probes absolute segments 3 and 8 of two wires that share tag 1.
+        const auto probed = parsedFixture("pt-probe-shared-tag." + engine + ".out");
+        const auto at = [&probed](int necSegment) {
+            return std::ranges::find(probed.currents, necSegment,
+                &necwb::analysis::SegmentCurrentResult::necSegment);
+        };
+        expect(solveCount(probed) == 1 && at(3) != probed.currents.end()
+                && at(8) != probed.currents.end() && at(8)->segment == 8 && at(8)->wireTag == 1
+                && at(3)->segment == 3,
+            "probed currents keep every absolute segment with its tag-relative number");
+
+        // 4. An ordinary sweep.
+        const auto sweep = parsedFixture("sweep." + engine + ".out");
+        expect(solveCount(sweep) == 1 && sweep.feedpoints.size() == 3 && sweep.currents.size() == 21
+                && sweep.feedpoints[1].frequencyMHz == 14.0
+                && near(sweep.feedpoints[1].impedance, 72.29, -0.05)
+                && sweep.currents[6].segment == 7 && sweep.currents[6].necSegment == 7,
+            "an ordinary sweep parses as one solve");
+
+        // A sweep, then 14 MHz after a load, then 21 MHz (not solved before) after another.
+        const auto sweepThenLoad = parsedFixture("sweep-then-load." + engine + ".out");
+        const auto byFrequency = [](const auto& result) {
+            std::vector<double> frequencies;
+            for (const auto& value : result.feedpoints) frequencies.push_back(value.frequencyMHz);
+            return frequencies;
+        };
+        expect(solveCount(sweepThenLoad) == 3
+                && byFrequency(necwb::analysis::resultForSolve(sweepThenLoad, 0))
+                    == std::vector{13.5, 14.0, 14.5}
+                && byFrequency(necwb::analysis::resultForSolve(sweepThenLoad, 1))
+                    == std::vector{14.0}
+                && byFrequency(necwb::analysis::lastSolve(sweepThenLoad)) == std::vector{21.0},
+            "a frequency first solved after a model change starts a solve of its own");
+    }
+
+    // OpenNEC runs a negative angle into the number before it; the row still counts. A
+    // table with a row missing is not used, and rows are counted per tag instead.
+    const std::string table =
+        " - - - - SEGMENTATION DATA - - - -\n"
+        "  SEG.   COORDINATES OF SEG. CENTER     SEG.     ORIENTATION ANGLES    WIRE    CONNECTION DATA   TAG\n"
+        "     1   0.01707   0.00707   0.00187   0.01576   13.76525 112.50000   0.00100     0    1    2      1\n"
+        "     2   0.00707   0.01707   0.00562   0.01576   13.76525-157.50000   0.00100     1    2    3      2\n"
+        "     3  -0.00707   0.01707   0.00937   0.01576   13.76525-157.50000   0.00100     2    3    4      2\n"
+        "\n";
+    const std::string probe =
+        " FREQUENCY : 1.4000E+01 MHz\n"
+        " CURRENTS AND LOCATION\n"
+        "     3    2   0.0000   0.0000   0.4670  0.09713   1.0E-02  0.0E+00  1.0E-02   0.000\n"
+        "\n";
+    const auto fused = necwb::analysis::NecOutputParser{}.parse(table + probe);
+    auto gapped = table;
+    gapped.erase(gapped.find("     2   0.00707"), gapped.find("     3  -0.00707") - gapped.find("     2   0.00707"));
+    const auto counted = necwb::analysis::NecOutputParser{}.parse(gapped + probe);
+    expect(fused.currents.size() == 1 && fused.currents[0].segment == 2
+            && counted.currents.size() == 1 && counted.currents[0].segment == 1,
+        "the segmentation table numbers probed rows unless one of its rows was not read");
+
+    // Patterns of a later solve are counted from 0 in that solve.
+    necwb::analysis::AnalysisResult patterns;
+    patterns.solveChanges = {{}, {"LD"}};
+    patterns.radiation = {{.frequencyMHz = 14.0, .patternIndex = 0},
+        {.frequencyMHz = 14.0, .patternIndex = 1, .solve = 1},
+        {.frequencyMHz = 14.0, .patternIndex = 2, .solve = 1}};
+    const auto later = necwb::analysis::resultForSolve(patterns, 1);
+    expect(later.radiation.size() == 2 && later.radiation[0].patternIndex == 0
+            && later.radiation[1].patternIndex == 1,
+        "a solve's patterns are numbered as an ordinary run's");
 }
 
 void testNecOutputParsing()
@@ -4790,6 +4912,7 @@ auto main() -> int
     testSolverCommand();
     testRadiationSweepSolverInput();
     testNecOutputParsing();
+    testRepeatedSolveParsing();
     testOptimizationObjectives();
     testAdaptiveSearch();
     testNelderMeadSearch();

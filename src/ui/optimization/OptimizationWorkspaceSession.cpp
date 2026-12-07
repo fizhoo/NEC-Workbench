@@ -6,6 +6,7 @@
 
 #include "analysis/AnalysisResult.h"
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/OptimizationObjective.h"
 
 #include <QComboBox>
@@ -349,8 +350,8 @@ auto OptimizationWorkspace::loadSession(const QString& sessionId) -> bool
             QFile outputFile(QDir(candidateRecords[index].directory).filePath(
                 QStringLiteral("model.out")));
             if (outputFile.open(QIODevice::ReadOnly)) {
-                result = analysis::NecOutputParser{}.parse(
-                    outputFile.readAll().toStdString());
+                result = analysis::lastSolve(analysis::NecOutputParser{}.parse(
+                    outputFile.readAll().toStdString()));
                 analysisLoaded = true;
                 evaluation = analysis::evaluateOptimizationObjective(
                     result, restoredObjective);
@@ -419,8 +420,8 @@ auto OptimizationWorkspace::loadSession(const QString& sessionId) -> bool
             QFile outputFile(QDir(baseline->directory).filePath(
                 QStringLiteral("model.out")));
             if (outputFile.open(QIODevice::ReadOnly)) {
-                auto result = analysis::NecOutputParser{}.parse(
-                    outputFile.readAll().toStdString());
+                auto result = analysis::lastSolve(analysis::NecOutputParser{}.parse(
+                    outputFile.readAll().toStdString()));
                 result.referenceImpedanceOhms = baseline->referenceImpedanceOhms;
                 baselineRecord_ = *baseline;
                 baselineResult_ = result;
@@ -517,7 +518,8 @@ auto OptimizationWorkspace::ensureCandidateAnalysisLoaded(Candidate& candidate) 
     candidate.analysisLoaded = true;
     QFile outputFile(QDir(candidate.record.directory).filePath(QStringLiteral("model.out")));
     if (!outputFile.open(QIODevice::ReadOnly)) return false;
-    auto result = analysis::NecOutputParser{}.parse(outputFile.readAll().toStdString());
+    auto result = analysis::lastSolve(
+        analysis::NecOutputParser{}.parse(outputFile.readAll().toStdString()));
     candidate.feedpoints = std::move(result.feedpoints);
     candidate.radiation = std::move(result.radiation);
     return !candidate.feedpoints.empty() || !candidate.radiation.empty();
