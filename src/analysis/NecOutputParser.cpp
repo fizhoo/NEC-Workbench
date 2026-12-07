@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace necwb::analysis {
@@ -243,8 +245,10 @@ public:
         lastSolveAt_[frequency] = solve;
         for (auto& feedpoint : block.feedpoints) {
             feedpoint.solve = solve;
-            if (feedpointRows_.emplace(feedpointKey(feedpoint, solve, frequency), result_.feedpoints.size()).second)
+            if (feedpointRows_.emplace(feedpointKey(feedpoint, solve, frequency), result_.feedpoints.size()).second) {
+                ++feedpointCount_[{solve, frequency}];
                 result_.feedpoints.push_back(feedpoint);
+            }
         }
         for (auto& current : block.currents) {
             current.solve = solve;
@@ -286,6 +290,18 @@ private:
             });
         };
         const auto frequency = block.frequencyIndex;
+        // A PT may print a subset of the currents, but every solve prints all its sources: a
+        // different set of sources is a new excitation, as when an EX moves to another segment.
+        if (!block.feedpoints.empty()) {
+            std::unordered_set<RowKey, RowKeyHash> sources;
+            for (const auto& value : block.feedpoints)
+                sources.insert(feedpointKey(value, solve, frequency));
+            const auto found = feedpointCount_.find({solve, frequency});
+            const auto stored = found == feedpointCount_.end() ? std::size_t{} : found->second;
+            const auto sameSources = std::ranges::all_of(sources,
+                [this](const RowKey& key) { return feedpointRows_.contains(key); });
+            if (stored != 0 && (stored != sources.size() || !sameSources)) return false;
+        }
         return agrees(result_.feedpoints, feedpointRows_, block.feedpoints, [&](const auto& value) {
             return feedpointKey(value, solve, frequency);
         }) && agrees(result_.currents, currentRows_, block.currents, [&](const auto& value) {
@@ -300,6 +316,8 @@ private:
     // Each row's index in result_.feedpoints or result_.currents.
     std::unordered_map<RowKey, std::size_t, RowKeyHash> feedpointRows_;
     std::unordered_map<RowKey, std::size_t, RowKeyHash> currentRows_;
+    // How many sources each solve printed at each frequency.
+    std::map<std::pair<int, int>, std::size_t> feedpointCount_;
 };
 
 }

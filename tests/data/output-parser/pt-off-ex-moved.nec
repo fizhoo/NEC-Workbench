@@ -1,0 +1,12 @@
+CM no currents printed (PT -1); 14 MHz fed at segment 4, then again with the EX moved to segment 3
+CE
+GW 1 7 0 -5.2 10 0 5.2 10 0.001
+GE 0
+PT -1 0 0 0
+EX 0 1 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EX 0 1 3 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

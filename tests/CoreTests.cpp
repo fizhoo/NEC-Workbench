@@ -2322,6 +2322,21 @@ void testRepeatedSolveParsing()
         expect(solveCount(tagZeroAgain) == 1 && tagZeroAgain.feedpoints.size() == 1
                 && tagZeroAgain.currents.size() == 7,
             "a tag 0 solution printed again is one solve");
+
+        // PT -1 (nec2c prints no currents; OpenNEC ignores PT): the source moves from
+        // segment 4 to 3 at one frequency, so the feedpoints share no row to disagree on.
+        const auto moved = parsedFixture("pt-off-ex-moved." + engine + ".out");
+        const auto movedFirst = necwb::analysis::resultForSolve(moved, 0);
+        const auto movedLast = necwb::analysis::lastSolve(moved);
+        expect(solveCount(moved) == 2 && solveChangeText(moved, 1) == "after EX"
+                && movedFirst.feedpoints.size() == 1 && movedFirst.feedpoints[0].segment == 4
+                && near(movedFirst.feedpoints[0].impedance, 72.29, -0.05)
+                && movedLast.feedpoints.size() == 1 && movedLast.feedpoints[0].segment == 3
+                && near(movedLast.feedpoints[0].impedance, 87.92, -1.38),
+            "a source moved at one frequency starts a solve with only its own feedpoint");
+        const auto unchanged = parsedFixture("pt-off-reprint." + engine + ".out");
+        expect(solveCount(unchanged) == 1 && unchanged.feedpoints.size() == 1,
+            "the same sources printed again without currents are one solve");
     }
 
     // OpenNEC runs a negative angle into the number before it; the row still counts. A
