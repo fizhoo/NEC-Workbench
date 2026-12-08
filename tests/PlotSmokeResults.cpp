@@ -1,0 +1,1625 @@
+// Plot smoke tests, group results (necwb_plot_tests --group results): frequency pickers, Quick
+// Sweep, Live, sweep plots, currents, radiation, the results column, the solve selector, status
+// messages.
+#include "PlotSmokeSupport.h"
+
+namespace {
+
+auto checkFrequencyStepping() -> int
+{
+    necwb::ui::KeyNumberStrip strip;
+    strip.setFrequencies({7.15, 7.16, 7.17, 7.18, 7.19}, 7.17);
+    strip.show();
+    auto* picker = strip.findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+    if (picker == nullptr) return NECWB_SMOKE_FAILURE("results frequency picker");
+    const auto at = [picker] { return picker->currentData().toDouble(); };
+    const auto wheel = [picker](int delta) {
+        const QPointF centre(picker->width() / 2.0, picker->height() / 2.0);
+        QWheelEvent event(centre, picker->mapToGlobal(centre), {}, QPoint(0, delta),
+            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(picker, &event);
+    };
+    QTest::keyClick(picker, Qt::Key_Up);
+    const auto upHigher = std::abs(at() - 7.18) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Down);
+    QTest::keyClick(picker, Qt::Key_Down);
+    const auto downLower = std::abs(at() - 7.16) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Right);
+    const auto rightHigher = std::abs(at() - 7.17) < 1.0e-9;
+    wheel(120);
+    const auto wheelUpHigher = std::abs(at() - 7.18) < 1.0e-9;
+    wheel(-120);
+    wheel(-60);
+    wheel(-60);
+    const auto wheelDownLower = std::abs(at() - 7.16) < 1.0e-9;
+    QTest::keyClick(picker, Qt::Key_Left);
+    QTest::keyClick(picker, Qt::Key_Left);
+    QTest::keyClick(picker, Qt::Key_Left);
+    const auto firstStays = std::abs(at() - 7.15) < 1.0e-9;
+    picker->setCurrentIndex(picker->count() - 1);
+    QTest::keyClick(picker, Qt::Key_Up);
+    wheel(120);
+    const auto lastStays = std::abs(at() - 7.19) < 1.0e-9
+        && picker->itemData(0).toDouble() < picker->itemData(1).toDouble();
+    if (!upHigher || !downLower || !rightHigher || !wheelUpHigher || !wheelDownLower
+        || !firstStays || !lastStays) {
+        qWarning() << "picker" << upHigher << downLower << rightHigher << wheelUpHigher
+                   << wheelDownLower << firstStays << lastStays;
+        return NECWB_SMOKE_FAILURE("frequency picker stepping");
+    }
+
+    necwb::ui::SetupEditor form;
+    auto* page = form.frequencyPage();
+    auto* sweep = page->findChild<QCheckBox*>(QStringLiteral("frequencySweep"));
+    auto* spacing = page->findChild<QComboBox*>(QStringLiteral("frequencySpacing"));
+    auto* start = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyStart"));
+    auto* end = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyEnd"));
+    auto* step = page->findChild<QDoubleSpinBox*>(QStringLiteral("frequencyStep"));
+    if (sweep == nullptr || spacing == nullptr || start == nullptr || end == nullptr
+        || step == nullptr)
+        return NECWB_SMOKE_FAILURE("frequency form controls");
+    const auto near = [](const QDoubleSpinBox* box, double value) {
+        return std::abs(box->value() - value) < 1.0e-9;
+    };
+    sweep->setChecked(true);
+    spacing->setCurrentIndex(spacing->findData(0));
+    start->setValue(7.0);
+    end->setValue(7.3);
+    step->setValue(0.01);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto startBySweepStep = near(start, 7.01);
+    QTest::keyClick(end, Qt::Key_Down);
+    const auto endBySweepStep = near(end, 7.29);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto stepUpOneTwoFive = near(step, 0.02);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto stepUpToFive = near(step, 0.05);
+    const auto stepsFrom = [&](double from, Qt::Key key, double expected) {
+        step->setValue(from);
+        QTest::keyClick(step, key);
+        return near(step, expected);
+    };
+    const auto stepDownBetween = stepsFrom(0.03, Qt::Key_Down, 0.02)
+        && stepsFrom(0.03, Qt::Key_Up, 0.05) && stepsFrom(0.07, Qt::Key_Down, 0.05)
+        && stepsFrom(0.07, Qt::Key_Up, 0.1);
+    const auto stepFromExactValues = stepsFrom(0.01, Qt::Key_Down, 0.005)
+        && stepsFrom(0.01, Qt::Key_Up, 0.02) && stepsFrom(0.02, Qt::Key_Down, 0.01)
+        && stepsFrom(0.02, Qt::Key_Up, 0.05) && stepsFrom(0.05, Qt::Key_Down, 0.02)
+        && stepsFrom(0.05, Qt::Key_Up, 0.1) && stepsFrom(0.1, Qt::Key_Down, 0.05)
+        && stepsFrom(0.1, Qt::Key_Up, 0.2) && stepsFrom(0.005, Qt::Key_Down, 0.002)
+        && stepsFrom(0.002, Qt::Key_Down, 0.001) && stepsFrom(0.5, Qt::Key_Down, 0.2)
+        && stepsFrom(5.0, Qt::Key_Down, 2.0) && stepsFrom(2.0, Qt::Key_Up, 5.0);
+    step->setValue(0.001);
+    QTest::keyClick(step, Qt::Key_Down);
+    const auto stepStopsAtSmallest = near(step, 0.001);
+    sweep->setChecked(false);
+    start->setValue(14.175);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto singleByOnePercent = near(start, 14.275);
+    start->setValue(7.1);
+    QTest::keyClick(start, Qt::Key_Down);
+    const auto singleDownByOnePercent = near(start, 7.05);
+    // Typed but not committed: the arrow steps from the typed value.
+    auto* startText = start->findChild<QLineEdit*>();
+    start->setFocus();
+    startText->selectAll();
+    QTest::keyClicks(start, QStringLiteral("14.175"));
+    const auto typedNotCommitted = near(start, 7.05);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto stepsFromTyped = typedNotCommitted && near(start, 14.275);
+    sweep->setChecked(true);
+    spacing->setCurrentIndex(spacing->findData(1));
+    step->setValue(1.1);
+    QTest::keyClick(step, Qt::Key_Up);
+    const auto multiplierUp = near(step, 1.11);
+    step->setValue(1.01);
+    QTest::keyClick(step, Qt::Key_Down);
+    const auto multiplierStaysAboveOne = near(step, 1.01);
+    start->setValue(144.0);
+    QTest::keyClick(start, Qt::Key_Up);
+    const auto multiplicativeStartByOnePercent = near(start, 145.0);
+    if (!startBySweepStep || !endBySweepStep || !stepUpOneTwoFive || !stepUpToFive
+        || !stepDownBetween || !stepFromExactValues || !stepsFromTyped
+        || !stepStopsAtSmallest || !singleByOnePercent
+        || !singleDownByOnePercent || !multiplierUp || !multiplierStaysAboveOne
+        || !multiplicativeStartByOnePercent) {
+        qWarning() << "form" << startBySweepStep << endBySweepStep << stepUpOneTwoFive
+                   << stepUpToFive << stepDownBetween << stepFromExactValues
+                   << typedNotCommitted << stepsFromTyped << stepStopsAtSmallest
+                   << singleByOnePercent << singleDownByOnePercent << multiplierUp
+                   << multiplierStaysAboveOne << multiplicativeStartByOnePercent;
+        return NECWB_SMOKE_FAILURE("frequency form stepping");
+    }
+    return 0;
+}
+
+// Quick Sweep strips the deck's FR/XQ requests, so it refuses a deck that changes the model
+// between solves and says why; a shipped example, which solves one configuration, may sweep.
+auto checkQuickSweepNeedsOneConfiguration() -> int
+{
+    QTemporaryDir folder;
+    const auto solver = folder.filePath(QStringLiteral("nec2c") + ExecutableSuffix);
+    QFile script(solver);
+    if (!folder.isValid() || !script.open(QIODevice::WriteOnly))
+        return NECWB_SMOKE_FAILURE("quick sweep solver stand-in");
+    script.write("#!/bin/sh\n");
+    script.close();
+    script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QSettings settings;
+    const auto engineKey = QStringLiteral("analysis/backendId");
+    const auto pathKey = QStringLiteral("analysis/executables/nec2");
+    const auto savedEngine = settings.value(engineKey);
+    const auto savedPath = settings.value(pathKey);
+    settings.setValue(engineKey, QStringLiteral("nec2"));
+    settings.setValue(pathKey, solver);
+    settings.sync();
+    const auto restore = qScopeGuard([&] {
+        for (const auto& [key, value] : {std::pair{engineKey, savedEngine}, {pathKey, savedPath}}) {
+            if (value.isValid()) settings.setValue(key, value);
+            else settings.remove(key);
+        }
+    });
+
+    necwb::ui::MainWindow window;
+    QPlainTextEdit* deck = nullptr;
+    for (auto* widget : QApplication::topLevelWidgets())
+        if (deck == nullptr) deck = widget->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* sweep = window.findChild<QAction*>(QStringLiteral("quickFrequencySweepAction"));
+    QAction* check = nullptr;
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->text() == QStringLiteral("&Check Model")) check = action;
+    if (deck == nullptr || sweep == nullptr || check == nullptr)
+        return NECWB_SMOKE_FAILURE("quick sweep controls");
+    const auto load = [&](const QString& text) {
+        deck->setPlainText(text);
+        check->trigger();
+        QApplication::processEvents();
+    };
+    const auto reason = QStringLiteral("Quick Sweep needs a deck that solves one configuration; "
+                                       "this deck changes the model after its first solve.");
+    load(QStringLiteral("GW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nXQ\n"
+                        "LD 4 1 6 6 50 0\nFR 0 1 0 0 14 0\nXQ\nEN\n"));
+    const auto refused = !sweep->isEnabled() && sweep->toolTip() == reason
+        && sweep->statusTip() == reason;
+    QFile example(QStringLiteral(NECWB_SOURCE_DIR "/examples/20m-whip-with-l-network.nec"));
+    if (!example.open(QIODevice::ReadOnly | QIODevice::Text))
+        return NECWB_SMOKE_FAILURE("quick sweep example");
+    load(QString::fromUtf8(example.readAll()));
+    const auto allowed = sweep->isEnabled() && !sweep->toolTip().contains(reason)
+        && !sweep->statusTip().contains(reason);
+    if (!refused || !allowed) {
+        qWarning() << "quick sweep" << refused << allowed << sweep->isEnabled() << sweep->toolTip();
+        return NECWB_SMOKE_FAILURE("quick sweep needs a deck that solves one configuration");
+    }
+    return 0;
+}
+
+// A one-frequency solve leaves each plot a single point, which gets a visible marker in the
+// thumbnail and the full plot alike, over the frequency cursor through it.
+auto checkLonePointMarker() -> int
+{
+    necwb::analysis::AnalysisResult result;
+    result.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {50.0, 5.0}, 0.005}};
+    for (const auto compact : {true, false}) {
+        necwb::ui::SweepPlotsView view;
+        view.resize(600, 400);
+        view.setCompact(compact);
+        view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("one-point"));
+        view.setSelectedFrequency(14.1);
+        view.show();
+        QApplication::processEvents();
+        QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        view.render(&painter);
+        painter.end();
+        auto* swr = view.findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+        auto* impedance = view.findChild<QWidget*>(QStringLiteral("impedanceSweepPlot"));
+        // The SWR plot has one series; the impedance plot draws R and X.
+        if (swr == nullptr || swr->property("loneMarkerCount").toInt() != 1
+            || (impedance != nullptr && impedance->isVisible()
+                && impedance->property("loneMarkerCount").toInt() != 2)) {
+            qWarning() << "lone point" << compact << (swr ? swr->property("loneMarkerCount") : QVariant{})
+                       << (impedance ? impedance->property("loneMarkerCount") : QVariant{});
+            return NECWB_SMOKE_FAILURE("a single-point plot draws a marker");
+        }
+    }
+    // Multi-point series keep their lines and draw no lone markers.
+    result.feedpoints.push_back({14.2, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {55.0, 9.0}, 0.005});
+    necwb::ui::SweepPlotsView view;
+    view.resize(600, 400);
+    view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("two-point"));
+    view.show();
+    QApplication::processEvents();
+    QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    view.render(&painter);
+    painter.end();
+    auto* swr = view.findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    if (swr == nullptr || swr->property("loneMarkerCount").toInt() != 0)
+        return NECWB_SMOKE_FAILURE("a multi-point plot draws no lone markers");
+    return 0;
+}
+
+auto displayFormatting(QApplication& /*application*/) -> int
+{
+    if (necwb::ui::formatDecimal(1.2) != QStringLiteral("1.200")
+        || necwb::ui::formatDecimal(0.0004) != QStringLiteral("4.000e-04")
+        || necwb::ui::formatAxisTick(13.8, 0.1) != QStringLiteral("13.8")
+        || necwb::ui::formatAxisTick(14.3, 0.1) != QStringLiteral("14.3")
+        || necwb::ui::formatAxisTick(4.6, 0.14) != QStringLiteral("4.6")
+        || necwb::ui::formatAxisTick(5.3, 0.14) != QStringLiteral("5.3")) {
+        return NECWB_SMOKE_FAILURE("display formatting");
+    }
+    return 0;
+}
+
+auto sweepPlots(QApplication& application) -> int
+{
+    auto result = sampleResult();
+    QSettings plotSettings;
+    const auto previousSwrScale = plotSettings.value(QStringLiteral("results/swrScaleModeV2"));
+    plotSettings.setValue(QStringLiteral("results/swrScaleModeV2"), 0);
+    plotSettings.sync();
+    necwb::ui::SweepPlotsView view;
+    view.resize(900, 700);
+    view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("test-run"));
+    auto referenceResult = result;
+    for (auto& feedpoint : referenceResult.feedpoints)
+        feedpoint.impedance += std::complex<double>{3.0, -2.0};
+    view.setReferenceResults(necwb::ui::ResultData::make(referenceResult),
+        QStringLiteral("20261019-123456-789-very-long-reference-run-identity"));
+    view.setSelectedFrequency(14.2);
+    view.show();
+    application.processEvents();
+
+    QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    view.render(&painter);
+    painter.end();
+    auto* impedanceSweepPlot = view.findChild<QWidget*>(QStringLiteral("impedanceSweepPlot"));
+    auto* swrSweepPlot = view.findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    auto* swrScaleControl = view.findChild<QComboBox*>(QStringLiteral("swrScaleControl"));
+    auto* sweepShowReference = view.findChild<QCheckBox*>(
+        QStringLiteral("sweepShowReference"));
+    const auto sweepReferenceDefaultsHidden = sweepShowReference != nullptr
+        && !sweepShowReference->isChecked();
+    if (sweepShowReference != nullptr) sweepShowReference->setChecked(true);
+    application.processEvents();
+    const auto frequencyTickLabels = impedanceSweepPlot == nullptr
+        ? QStringList{} : impedanceSweepPlot->property("xAxisTickLabels").toStringList();
+    const auto frequencyTicksDistinct = frequencyTickLabels.size() > 1
+        && std::adjacent_find(frequencyTickLabels.begin(), frequencyTickLabels.end())
+            == frequencyTickLabels.end();
+    const auto engineeringAxes = impedanceSweepPlot != nullptr && swrSweepPlot != nullptr
+        && impedanceSweepPlot->property("dualAxes").toBool()
+        && impedanceSweepPlot->property("leftAxisScale").toInt() == 1
+        && impedanceSweepPlot->property("rightAxisScale").toInt() == 0
+        && impedanceSweepPlot->property("leftAxisMinimum").toDouble() > 0.0
+        && impedanceSweepPlot->property("rightAxisMinimum").toDouble() <= 0.0
+        && impedanceSweepPlot->property("rightAxisMaximum").toDouble() >= 0.0
+        && impedanceSweepPlot->property("leftAxisTickCount").toInt() >= 2
+        && impedanceSweepPlot->property("rightAxisTickCount").toInt() >= 2
+        && impedanceSweepPlot->property("referenceSeriesCount").toInt() == 2
+        && impedanceSweepPlot->property("referenceSeriesAreGhosted").toBool()
+        && impedanceSweepPlot->property("plotLeftMargin").toDouble() >= 90.0
+        && impedanceSweepPlot->property("plotRightMargin").toDouble() >= 90.0
+        && !swrSweepPlot->property("dualAxes").toBool()
+        && swrSweepPlot->property("leftAxisScale").toInt() == 1
+        && swrSweepPlot->property("leftAxisMinimum").toDouble() == 1.0
+        && swrSweepPlot->property("referenceSeriesCount").toInt() == 1
+        && swrSweepPlot->property("referenceSeriesAreGhosted").toBool()
+        && frequencyTicksDistinct
+        && swrSweepPlot->property("leftAxisTickCount").toInt() >= 3
+        && impedanceSweepPlot->property("legendFits").toBool()
+        && swrSweepPlot->property("legendFits").toBool()
+        && std::ranges::none_of(
+            impedanceSweepPlot->property("legendLabels").toStringList(),
+            [](const QString& label) { return label.contains(QStringLiteral("20261019")); })
+        && std::ranges::none_of(
+            swrSweepPlot->property("legendLabels").toStringList(),
+            [](const QString& label) { return label.contains(QStringLiteral("20261019")); });
+    if (sweepShowReference != nullptr) sweepShowReference->setChecked(false);
+    application.processEvents();
+    const auto sweepReferenceCanHide = impedanceSweepPlot != nullptr
+        && impedanceSweepPlot->property("referenceSeriesCount").toInt() == 0
+        && swrSweepPlot != nullptr
+        && swrSweepPlot->property("referenceSeriesCount").toInt() == 0;
+    if (sweepShowReference != nullptr) sweepShowReference->setChecked(true);
+    referenceResult.referenceImpedanceOhms = 75.0;
+    view.setReferenceResults(necwb::ui::ResultData::make(referenceResult), QStringLiteral("different-z0"));
+    application.processEvents();
+    // The overlay's SWR is recomputed at the current Z0 rather than hidden.
+    if (impedanceSweepPlot->property("referenceSeriesCount").toInt() != 2
+        || swrSweepPlot->property("referenceSeriesCount").toInt() != 1
+        || !swrSweepPlot->property("title").toString().contains(QStringLiteral("Z0 50 Ω"))) {
+        return NECWB_SMOKE_FAILURE("reference plots with differing Z0");
+    }
+    view.setReferenceImpedance(200.0);
+    application.processEvents();
+    if (!swrSweepPlot->property("title").toString().contains(QStringLiteral("Z0 200 Ω")))
+        return NECWB_SMOKE_FAILURE("SWR plot follows a Z0 change");
+    view.setReferenceImpedance(50.0);
+    if (sweepShowReference == nullptr || !sweepReferenceDefaultsHidden || !sweepReferenceCanHide
+        || swrScaleControl == nullptr || swrScaleControl->count() != 4
+        || swrScaleControl->currentText() != QStringLiteral("Logarithmic")) {
+        return NECWB_SMOKE_FAILURE("SWR scale control initialization");
+    }
+    swrScaleControl->setCurrentIndex(2);
+    QPainter alternateScalePainter(&image);
+    view.render(&alternateScalePainter);
+    alternateScalePainter.end();
+    const auto alternateScalesWork = swrSweepPlot->property("scaleMode").toInt() == 2
+        && swrSweepPlot->property("leftAxisScale").toInt() == 0
+        && swrSweepPlot->property("leftAxisMinimum").toDouble() == 1.0
+        && swrSweepPlot->property("leftAxisMaximum").toDouble() == 3.0;
+    if (previousSwrScale.isValid()) {
+        plotSettings.setValue(QStringLiteral("results/swrScaleModeV2"), previousSwrScale);
+    } else {
+        plotSettings.remove(QStringLiteral("results/swrScaleModeV2"));
+    }
+    plotSettings.sync();
+    if (!alternateScalesWork) return NECWB_SMOKE_FAILURE("alternate SWR scales");
+    swrScaleControl->setCurrentIndex(0);
+    view.resize(900, 520);
+    application.processEvents();
+    QPainter stackedPainter(&image);
+    view.render(&stackedPainter);
+    stackedPainter.end();
+    const auto stackedPlotsShareSpace
+        = std::abs(impedanceSweepPlot->height() - swrSweepPlot->height()) <= 2
+        && swrSweepPlot->height() >= 200
+        && impedanceSweepPlot->property("plotLeftMargin").toDouble()
+            == swrSweepPlot->property("plotLeftMargin").toDouble()
+        && impedanceSweepPlot->property("plotRightMargin").toDouble()
+            == swrSweepPlot->property("plotRightMargin").toDouble()
+        && swrSweepPlot->property("leftAxisVisibleTickLabels").toInt() >= 2
+        && swrSweepPlot->property("leftAxisVisibleTickLabels").toInt()
+            <= swrSweepPlot->property("leftAxisTickCount").toInt();
+    if (!stackedPlotsShareSpace) return NECWB_SMOKE_FAILURE("stacked sweep plot layout");
+    const auto passed = !image.isNull()
+        && engineeringAxes;
+    if (!passed) return NECWB_SMOKE_FAILURE("final integrated smoke state");
+    return 0;
+}
+
+auto currentsAntennaView(QApplication& application) -> int
+{
+    NECWB_SMOKE_STEP();
+    {
+        // Two parallel elements entered in opposite directions with the same physical current:
+        // the Antenna tab and the relative-phase column must show them in phase.
+        necwb::model::AntennaModel parallelPair;
+        parallelPair.addWire({1, {0.0, -1.0, 0.0}, {0.0, 1.0, 0.0}, 2, 0.001, 1});
+        parallelPair.addWire({2, {0.5, 1.0, 0.0}, {0.5, -1.0, 0.0}, 2, 0.001, 2});
+        necwb::analysis::AnalysisResult pairResult;
+        const auto pairCurrent = [](int tag, int segment, double magnitude, double phase) {
+            return necwb::analysis::SegmentCurrentResult{.frequencyMHz = 14.0, .segment = segment,
+                .wireTag = tag, .current = std::polar(magnitude, phase * std::numbers::pi / 180.0),
+                .magnitude = magnitude, .phaseDegrees = phase};
+        };
+        pairResult.currents = {pairCurrent(1, 1, 1.0, 30.0), pairCurrent(1, 2, 1.0, 30.0),
+            pairCurrent(2, 1, 0.5, -150.0), pairCurrent(2, 2, 0.5, -150.0)};
+        necwb::analysis::FeedpointResult pairFeed;
+        pairFeed.frequencyMHz = 14.0;
+        pairFeed.wireTag = 1;
+        pairFeed.segment = 1;
+        pairFeed.current = std::polar(1.0, 30.0 * std::numbers::pi / 180.0);
+        pairResult.feedpoints = {pairFeed};
+        necwb::ui::CurrentDistributionView pairView;
+        pairView.resize(800, 600);
+        pairView.setModel(parallelPair);
+        pairView.setResults(necwb::ui::ResultData::make(pairResult), QStringLiteral("pair-run"));
+        pairView.setSelectedFrequency(14.0);
+        pairView.show();
+        application.processEvents();
+        auto* views = pairView.findChild<QTabWidget*>(QStringLiteral("currentsViews"));
+        auto* canvas = pairView.findChild<QWidget*>(QStringLiteral("currentsAntennaCanvas"));
+        auto* mode = pairView.findChild<QComboBox*>(QStringLiteral("currentsDisplayMode"));
+        auto* cycle = pairView.findChild<QSlider*>(QStringLiteral("currentsCycle"));
+        auto* play = pairView.findChild<QPushButton*>(QStringLiteral("currentsPlay"));
+        auto* table = pairView.findChild<QTableWidget*>();
+        auto antennaValid = views != nullptr && views->tabText(0) == QStringLiteral("Antenna")
+            && canvas != nullptr && canvas->property("segmentCount").toInt() == 4
+            && mode != nullptr && cycle != nullptr && play != nullptr && play->isHidden()
+            && table != nullptr && table->rowCount() == 4
+            && table->horizontalHeaderItem(5)->text() == QStringLiteral("Phase vs. feed (°)");
+        for (auto row = 0; antennaValid && row < table->rowCount(); ++row)
+            antennaValid = std::abs(table->item(row, 5)->text().toDouble()) < 1.0e-6;
+        if (antennaValid) {
+            mode->setCurrentIndex(2);
+            application.processEvents();
+            antennaValid = !play->isHidden() && cycle->value() == 0;
+            play->click();
+            QElapsedTimer animationTime;
+            animationTime.start();
+            while (cycle->value() == 0 && animationTime.elapsed() < 2000)
+                application.processEvents(QEventLoop::AllEvents, 50);
+            antennaValid = antennaValid && cycle->value() > 0 && play->text() == QStringLiteral("Pause");
+            play->click();
+            const QPointF middle(canvas->width() / 2.0, canvas->height() / 2.0);
+            QWheelEvent zoomIn(middle, canvas->mapToGlobal(middle), {}, {0, 240}, Qt::NoButton,
+                Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(canvas, &zoomIn);
+            antennaValid = antennaValid && canvas->property("zoom").toDouble() > 1.0;
+            QMouseEvent fit(QEvent::MouseButtonDblClick, middle, canvas->mapToGlobal(middle),
+                Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(canvas, &fit);
+            antennaValid = antennaValid && canvas->property("zoom").toDouble() == 1.0;
+            // Sweep the cursor across the view until it lands on a wire.
+            auto hoverText = QString{};
+            for (auto x = 0; x < canvas->width() && hoverText.isEmpty(); x += 2) {
+                const QPointF point(x, canvas->height() / 2.0);
+                QMouseEvent move(QEvent::MouseMove, point, canvas->mapToGlobal(point),
+                    Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(canvas, &move);
+                canvas->repaint();
+                hoverText = canvas->property("hoverReadout").toString();
+            }
+            antennaValid = antennaValid && hoverText.contains(QStringLiteral("vs. feed"))
+                && hoverText.contains(QStringLiteral("Phase 0.0°"));
+        }
+        if (!antennaValid) return NECWB_SMOKE_FAILURE("currents antenna view");
+    }
+    return 0;
+}
+
+auto patternCentredOnAntenna(QApplication& application) -> int
+{
+    // The 3D pattern is centred on the antenna and sized by it: a three-element beam moved
+    // up and sideways draws exactly as it does at the origin, in free space and over ground
+    // and in both scales, and the antenna shows in it.
+    NECWB_SMOKE_STEP();
+    {
+        const auto beam = [](necwb::model::Point3D offset) {
+            necwb::model::AntennaModel model;
+            const std::array<std::pair<double, double>, 3> elements{{{-1.5, 5.4}, {0.0, 5.1}, {1.2, 4.8}}};
+            for (auto index = 0; index < 3; ++index) {
+                const auto [x, half] = elements[static_cast<std::size_t>(index)];
+                model.addWire({index + 1, {x + offset.x, -half + offset.y, offset.z},
+                    {x + offset.x, half + offset.y, offset.z}, 11, 0.001, static_cast<std::size_t>(index + 1)});
+            }
+            return model;
+        };
+        const necwb::model::Point3D shift{3.0, -2.0, 10.0};
+        const auto atOrigin = beam({});
+        const auto moved = beam(shift);
+        const auto placed = necwb::ui::patternPlacement(atOrigin);
+        const auto placedMoved = necwb::ui::patternPlacement(moved);
+        const auto close = [](const necwb::model::Point3D& a, const necwb::model::Point3D& b) {
+            return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9 && std::abs(a.z - b.z) < 1e-9;
+        };
+        // Centred on the bounding box, the same size wherever it is, and only shifted and
+        // uniformly scaled; with no antenna, at the origin.
+        const auto placementFollows = close(placed.centre, {-0.15, 0.0, 0.0})
+            && std::abs(placed.halfSize - 5.4) < 1e-9
+            && close(placedMoved.centre, {-0.15 + shift.x, shift.y, shift.z})
+            && std::abs(placedMoved.halfSize - placed.halfSize) < 1e-9
+            && close(placedMoved.toDisplay({1.2 + shift.x, 4.8 + shift.y, shift.z}, 0.32),
+                placed.toDisplay({1.2, 4.8, 0.0}, 0.32))
+            && close(placed.toDisplay({-0.15, 5.4, 0.0}, 0.32), {0.0, 0.32, 0.0})
+            && close(placedMoved.toDisplay({-0.15 + shift.x, shift.y, 0.0}, 0.32),
+                {0.0, 0.0, -shift.z * 0.32 / 5.4});
+        const auto empty = necwb::ui::patternPlacement(necwb::model::AntennaModel{});
+        const auto patternOnly = close(empty.centre, {}) && empty.halfSize == 1.0;
+
+        // A forward lobe, over the whole sphere or only above the horizon.
+        const auto pattern = [](bool overGround) {
+            necwb::analysis::AnalysisResult result;
+            for (auto theta = 0; theta <= (overGround ? 90 : 180); theta += 10)
+                for (auto phi = 0; phi < 360; phi += 10) {
+                    const auto t = theta * std::numbers::pi / 180.0, f = phi * std::numbers::pi / 180.0;
+                    const auto gain = 7.0 + 10.0 * std::log10(std::max(1e-3,
+                        (1.0 + std::sin(t) * std::cos(f)) / 2.0 * (overGround ? std::sin(2.0 * t) + 0.05 : 1.0)));
+                    result.radiation.push_back({14.2, double(theta), double(phi), gain - 3.0, gain - 3.0, gain});
+                }
+            return necwb::ui::ResultData::make(result);
+        };
+        const auto render = [&](const necwb::model::AntennaModel& model, bool overGround,
+                                necwb::analysis::RadiationScale scale) {
+            necwb::ui::Radiation3DView view;
+            view.resize(800, 600);
+            view.setModel(model);
+            view.setResults(pattern(overGround), QStringLiteral("beam"));
+            view.setDisplaySettings({.frequencyMHz = 14.2, .scale = scale});
+            view.show();
+            application.processEvents();
+            auto* surface = view.findChild<QWidget*>(QStringLiteral("radiation3DSurface"));
+            return surface != nullptr ? surface->grab().toImage() : QImage{};
+        };
+        // Pixels that differ by more than a rounding step.
+        const auto differing = [](const QImage& a, const QImage& b) {
+            if (a.size() != b.size() || a.isNull()) return std::numeric_limits<int>::max();
+            auto count = 0;
+            for (auto y = 0; y < a.height(); ++y)
+                for (auto x = 0; x < a.width(); ++x) {
+                    const auto p = a.pixelColor(x, y), q = b.pixelColor(x, y);
+                    if (std::abs(p.red() - q.red()) + std::abs(p.green() - q.green())
+                            + std::abs(p.blue() - q.blue()) > 24) ++count;
+                }
+            return count;
+        };
+        QStringList seen;
+        auto followsAntenna = true;
+        for (const auto overGround : {false, true})
+            for (const auto scale : {necwb::analysis::RadiationScale::Normalized,
+                     necwb::analysis::RadiationScale::Absolute}) {
+                const auto here = render(atOrigin, overGround, scale);
+                const auto there = render(moved, overGround, scale);
+                const auto bare = render({}, overGround, scale);
+                const auto same = differing(here, there);
+                const auto antennaShows = differing(here, bare);
+                seen << QStringLiteral("%1/%2: moved %3 px, antenna %4 px").arg(overGround ? "ground" : "free")
+                            .arg(static_cast<int>(scale)).arg(same).arg(antennaShows);
+                followsAntenna = followsAntenna && same <= 20 && antennaShows > 200;
+            }
+        if (!placementFollows || !patternOnly || !followsAntenna) {
+            qWarning() << "pattern on antenna" << placementFollows << patternOnly << seen;
+            return NECWB_SMOKE_FAILURE("3D pattern centred on and sized by the antenna");
+        }
+    }
+    return 0;
+}
+
+auto currentsAndRadiation(QApplication& application) -> int
+{
+    auto result = sampleResult();
+    necwb::ui::CurrentDistributionView currents;
+    necwb::ui::RadiationPatternView radiation2D;
+    necwb::ui::Radiation3DView radiation3D;
+    necwb::ui::RadiationPerformanceView radiationPerformance;
+    for (auto* resultView : std::vector<QWidget*>{
+             &currents, &radiation2D, &radiation3D, &radiationPerformance}) {
+        resultView->resize(800, 600);
+    }
+    necwb::model::AntennaModel currentAntenna;
+    currentAntenna.addWire({1, {0.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, 2, 0.001, 1});
+    currentAntenna.addWire({2, {0.0, 0.0, 0.0}, {-3.0, 0.0, 0.0}, 2, 0.001, 2});
+    const std::vector<necwb::analysis::SegmentCurrentResult> unorderedCurrents{
+        {.segment = 1, .wireTag = 1, .magnitude = 5.0},
+        {.segment = 2, .wireTag = 1, .magnitude = 1.0},
+        {.segment = 1, .wireTag = 2, .magnitude = 4.0},
+        {.segment = 2, .wireTag = 2, .magnitude = 2.0}};
+    const auto currentPaths = necwb::ui::connectedCurrentPaths(unorderedCurrents, currentAntenna);
+    if (currentPaths.size() != 1
+        || currentPaths.front().front().wireTag != 2
+        || currentPaths.front().front().segment != 2
+        || currentPaths.front()[1].segment != 1
+        || currentPaths.front()[2].wireTag != 1
+        || currentPaths.front()[2].segment != 1
+        || currentPaths.front().back().segment != 2) {
+        return NECWB_SMOKE_FAILURE("current distribution paths");
+    }
+    // Two joined wires that share tag 0 stay two wires, chained into one path.
+    necwb::model::AntennaModel sharedTagAntenna;
+    sharedTagAntenna.addWire({0, {0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, 2, 0.001, 1});
+    sharedTagAntenna.addWire({0, {2.0, 0.0, 0.0}, {4.0, 0.0, 0.0}, 2, 0.001, 2});
+    const std::vector<necwb::analysis::SegmentCurrentResult> sharedTagCurrents{
+        {.segment = 3, .wireTag = 0, .magnitude = 3.0, .necSegment = 3},
+        {.segment = 1, .wireTag = 0, .magnitude = 1.0, .necSegment = 1},
+        {.segment = 4, .wireTag = 0, .magnitude = 4.0, .necSegment = 4},
+        {.segment = 2, .wireTag = 0, .magnitude = 2.0, .necSegment = 2}};
+    const auto sharedTagPaths = necwb::ui::connectedCurrentPaths(sharedTagCurrents, sharedTagAntenna);
+    auto sharedTagOrder = std::vector<int>{};
+    for (const auto& path : sharedTagPaths)
+        for (const auto& sample : path) sharedTagOrder.push_back(sample.necSegment);
+    if (sharedTagPaths.size() != 1 || (sharedTagOrder != std::vector{1, 2, 3, 4}
+            && sharedTagOrder != std::vector{4, 3, 2, 1}))
+        return NECWB_SMOKE_FAILURE("current paths for wires that share a tag");
+    currents.setModel(currentAntenna);
+    currents.setResults(necwb::ui::ResultData::make(result), QStringLiteral("test-run"));
+    currents.setSelectedFrequency(14.1);
+    radiation2D.setResults(necwb::ui::ResultData::make(result), QStringLiteral("test-run"));
+    auto radiationReference = result;
+    for (auto& sample : radiationReference.radiation) sample.totalGainDb -= 1.0;
+    radiation2D.setReferenceResults(necwb::ui::ResultData::make(radiationReference), QStringLiteral("Original dipole"));
+    radiation3D.setReferenceResults(necwb::ui::ResultData::make(radiationReference), QStringLiteral("Original dipole"));
+    radiationPerformance.setReferenceResults(
+        necwb::ui::ResultData::make(radiationReference), QStringLiteral("Original dipole"));
+    radiation2D.resize(800, 800);
+    radiation2D.show();
+    application.processEvents();
+    auto* radiationPolarPlot = radiation2D.findChild<QWidget*>(
+        QStringLiteral("radiationPolarPlot"));
+    auto* radiationHoverReadout = radiation2D.findChild<QLabel*>(
+        QStringLiteral("radiation2DHoverReadout"));
+    if (radiationPolarPlot != nullptr) {
+        const QPoint hoverPoint(radiationPolarPlot->width() / 2,
+            radiationPolarPlot->height() / 4);
+        QMouseEvent hoverEvent(QEvent::MouseMove, QPointF(hoverPoint),
+            QPointF(radiationPolarPlot->mapToGlobal(hoverPoint)), Qt::NoButton,
+            Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(radiationPolarPlot, &hoverEvent);
+        application.processEvents();
+    }
+    std::vector<QPointF> fullCircle;
+    for (auto angle = 0; angle < 360; angle += 10) fullCircle.emplace_back(angle, 1.0);
+    std::vector<QPointF> partialCircle;
+    for (auto angle = 0; angle <= 90; angle += 10) partialCircle.emplace_back(angle, 1.0);
+    if (radiationPolarPlot == nullptr
+        || radiationHoverReadout == nullptr
+        || !radiationHoverReadout->text().contains(QStringLiteral("Nearest NEC sample"))
+        || !radiationHoverReadout->text().contains(QStringLiteral("dBi"))
+        || !radiationHoverReadout->text().contains(QStringLiteral("Relative"))
+        || radiationPolarPlot->property("hoverReadout").toString().isEmpty()
+        || !radiationPolarPlot->property("closedPattern").toBool()
+        || radiationPolarPlot->property("labelColorRole").toInt()
+            != static_cast<int>(QPalette::Text)
+        || !radiationPolarPlot->property("ringLabelBackground").toBool()
+        || radiationPolarPlot->property("hoverSampleMode").toString()
+            != QStringLiteral("nearest-nec-sample")
+        || radiationPolarPlot->property("referenceVisible").toBool()
+        || !necwb::ui::radiationAnglesCoverCircle(fullCircle)
+        || necwb::ui::radiationAnglesCoverCircle(partialCircle)) {
+        return NECWB_SMOKE_FAILURE("radiation cut analysis");
+    }
+    auto incompatibleRadiationReference = radiationReference;
+    std::erase_if(incompatibleRadiationReference.radiation, [](const auto& sample) {
+        return necwb::nearlyEqual(sample.frequencyMHz, 14.1)
+            && sample.patternIndex == 0 && necwb::nearlyEqual(sample.phiDegrees, 0.0)
+            && necwb::nearlyEqual(sample.thetaDegrees, 15.0);
+    });
+    radiation2D.setReferenceVisible(true);
+    radiation2D.setReferenceResults(
+        necwb::ui::ResultData::make(incompatibleRadiationReference), QStringLiteral("Different grid"));
+    application.processEvents();
+    auto* initialRadiationSummary = radiation2D.findChild<QLabel*>(
+        QStringLiteral("radiation2DSummary"));
+    if (radiationPolarPlot->property("referenceVisible").toBool()
+        || initialRadiationSummary == nullptr
+        || !initialRadiationSummary->text().contains(QStringLiteral("unavailable"))) {
+        return NECWB_SMOKE_FAILURE("incompatible radiation reference grid");
+    }
+    radiation2D.setReferenceResults(necwb::ui::ResultData::make(radiationReference), QStringLiteral("Original dipole"));
+    radiation2D.setReferenceVisible(false);
+    necwb::model::AntennaModel antenna;
+    antenna.addWire({1, {0.0, 0.0, -0.5}, {0.0, 0.0, 0.5}, 11, 0.001, 1});
+    radiation3D.setModel(antenna);
+    necwb::model::AntennaModel elevatedAntenna;
+    elevatedAntenna.addWire({1, {-5.0, 0.0, 6.1}, {5.0, 0.0, 6.1}, 11, 0.001, 1});
+    const auto resultOriginPreserved = std::abs(
+        necwb::ui::resultModelExtentFromOrigin(elevatedAntenna) - 6.1) < 1.0e-12;
+    necwb::model::AntennaModel curvedAntenna;
+    auto curvedWire = necwb::model::Wire{2, {-1.0, 0.0, 0.0}, {1.0, 0.0, 0.0},
+        2, 0.001, 2};
+    curvedWire.path = {{-1.0, 0.0, 0.0}, {0.0, 0.0, 4.0}, {1.0, 0.0, 0.0}};
+    curvedAntenna.addWire(std::move(curvedWire));
+    const auto semanticResultExtent = std::abs(
+        necwb::ui::resultModelExtentFromOrigin(curvedAntenna) - 4.0) < 1.0e-12;
+    radiation3D.setResults(necwb::ui::ResultData::make(result), QStringLiteral("test-run"));
+    radiationPerformance.setResults(necwb::ui::ResultData::make(result), QStringLiteral("test-run"));
+    radiationPerformance.setSelectedFrequency(14.2);
+    radiation2D.setSettingsChangedCallback([&](const auto& settings) {
+        radiation3D.setDisplaySettings(settings);
+        radiationPerformance.setComponent(settings.component);
+    });
+    radiation3D.setSettingsChangedCallback([&](const auto& settings) {
+        radiation2D.setDisplaySettings(settings);
+        radiationPerformance.setComponent(settings.component);
+    });
+    radiationPerformance.setComponentChangedCallback([&](auto component) {
+        radiation2D.setComponent(component);
+        radiation3D.setComponent(component);
+    });
+    auto* radiation2DComponent = radiation2D.findChild<QComboBox*>(QStringLiteral("radiation2DComponent"));
+    auto* radiation2DShowReference = radiation2D.findChild<QCheckBox*>(
+        QStringLiteral("radiation2DShowReference"));
+    auto* radiation2DFrequency = radiation2D.findChild<QComboBox*>(QStringLiteral("radiation2DFrequency"));
+    auto* radiation3DComponent = radiation3D.findChild<QComboBox*>(QStringLiteral("radiation3DComponent"));
+    auto* radiation3DShowReference = radiation3D.findChild<QCheckBox*>(
+        QStringLiteral("radiation3DShowReference"));
+    auto* radiationPerformanceComponent = radiationPerformance.findChild<QComboBox*>(
+        QStringLiteral("radiationPerformanceComponent"));
+    auto* radiation3DFrequency = radiation3D.findChild<QComboBox*>(QStringLiteral("radiation3DFrequency"));
+    auto* radiation2DFloor = radiation2D.findChild<QComboBox*>(QStringLiteral("radiation2DFloor"));
+    auto* radiation3DFloor = radiation3D.findChild<QComboBox*>(QStringLiteral("radiation3DFloor"));
+    auto* radiation2DSummary = radiation2D.findChild<QLabel*>(QStringLiteral("radiation2DSummary"));
+    auto* radiation2DCutPlane = radiation2D.findChild<QComboBox*>(QStringLiteral("radiation2DCutPlane"));
+    auto* radiation2DDataset = radiation2D.findChild<QComboBox*>(QStringLiteral("radiation2DDataset"));
+    auto* radiation3DDataset = radiation3D.findChild<QComboBox*>(QStringLiteral("radiation3DDataset"));
+    auto* radiation2DOrientation = radiation2D.findChild<QPushButton*>(QStringLiteral("radiation2DOrientation"));
+    const auto radiation2DShortcuts = radiation2D.findChildren<QShortcut*>();
+    auto* radiation2DMaxGainCut = radiation2D.findChild<QPushButton*>(QStringLiteral("radiation2DMaxGainCut"));
+    auto* radiation3DSummary = radiation3D.findChild<QLabel*>(QStringLiteral("radiation3DSummary"));
+    auto* radiation3DHoverReadout = radiation3D.findChild<QLabel*>(
+        QStringLiteral("radiation3DHoverReadout"));
+    auto* radiation3DSurface = radiation3D.findChild<QWidget*>(
+        QStringLiteral("radiation3DSurface"));
+    auto* radiation2DExportImage = radiation2D.findChild<QPushButton*>(QStringLiteral("radiation2DExportImage"));
+    auto* radiation2DExportData = radiation2D.findChild<QPushButton*>(QStringLiteral("radiation2DExportData"));
+    auto* radiation3DExportImage = radiation3D.findChild<QPushButton*>(QStringLiteral("radiation3DExportImage"));
+    auto* radiation3DExportData = radiation3D.findChild<QPushButton*>(QStringLiteral("radiation3DExportData"));
+    auto* radiationPerformanceSummary = radiationPerformance.findChild<QLabel*>(
+        QStringLiteral("radiationPerformanceSummary"));
+    auto* radiationPerformanceShowReference = radiationPerformance.findChild<QCheckBox*>(
+        QStringLiteral("radiationPerformanceShowReference"));
+    auto* radiationPerformancePlot = radiationPerformance.findChild<QWidget*>(
+        QStringLiteral("directionalMetricsPlot"));
+    auto* radiationPerformanceElevation = radiationPerformance.findChild<QDoubleSpinBox*>(
+        QStringLiteral("radiationPerformanceElevation"));
+    auto* radiationPerformanceAzimuth = radiationPerformance.findChild<QDoubleSpinBox*>(
+        QStringLiteral("radiationPerformanceAzimuth"));
+    auto* radiationPerformanceUsePatternPeak = radiationPerformance.findChild<QPushButton*>(
+        QStringLiteral("radiationPerformanceUsePatternPeak"));
+    if (radiation2DComponent == nullptr || radiation2DFrequency == nullptr
+        || radiation3DComponent == nullptr || radiation3DFrequency == nullptr
+        || radiationPerformanceComponent == nullptr
+        || radiation2DFloor == nullptr || radiation3DFloor == nullptr
+        || radiation2DSummary == nullptr || radiation3DSummary == nullptr
+        || radiation3DHoverReadout == nullptr || radiation3DSurface == nullptr
+        || radiation2DCutPlane == nullptr || radiation2DOrientation == nullptr
+        || radiation2DDataset == nullptr || radiation3DDataset == nullptr
+        || radiation2DMaxGainCut == nullptr
+        || radiation2DShowReference == nullptr || radiation3DShowReference == nullptr
+        || radiationPerformanceShowReference == nullptr
+        || radiationPerformanceSummary == nullptr || radiationPerformancePlot == nullptr
+        || radiationPerformanceElevation == nullptr
+        || radiationPerformanceAzimuth == nullptr
+        || radiationPerformanceUsePatternPeak == nullptr
+        || radiation2DExportImage == nullptr || radiation2DExportData == nullptr
+        || radiation3DExportImage == nullptr || radiation3DExportData == nullptr)
+        return NECWB_SMOKE_FAILURE("radiation result controls");
+    necwb::analysis::AnalysisResult directionalSeedResult;
+    directionalSeedResult.radiation = {
+        {14.175, 90.0, 0.0, -999.99, -999.99, -999.99},
+        {14.175, 85.0, 0.0, -17.94, -999.99, -17.94},
+        {14.175, 15.0, 90.0, 5.86, -999.99, 5.86},
+    };
+    necwb::ui::RadiationPerformanceView directionalSeedView;
+    directionalSeedView.setResults(necwb::ui::ResultData::make(directionalSeedResult), QStringLiteral("direction-test"));
+    directionalSeedView.setSelectedFrequency(14.175);
+    auto* seededElevation = directionalSeedView.findChild<QDoubleSpinBox*>(
+        QStringLiteral("radiationPerformanceElevation"));
+    auto* seededAzimuth = directionalSeedView.findChild<QDoubleSpinBox*>(
+        QStringLiteral("radiationPerformanceAzimuth"));
+    auto* seededSummary = directionalSeedView.findChild<QLabel*>(
+        QStringLiteral("radiationPerformanceSummary"));
+    auto* seededPeakButton = directionalSeedView.findChild<QPushButton*>(
+        QStringLiteral("radiationPerformanceUsePatternPeak"));
+    if (seededElevation == nullptr || seededAzimuth == nullptr
+        || seededSummary == nullptr || seededPeakButton == nullptr) {
+        return NECWB_SMOKE_FAILURE("directional performance seed controls");
+    }
+    const auto peakDirectionSeeded = seededElevation->value() == 75.0
+        && seededAzimuth->value() == 90.0
+        && seededSummary->text().contains(QStringLiteral("NEC θ 15"));
+    seededElevation->setValue(0.0);
+    seededAzimuth->setValue(0.0);
+    const auto patternNullExplained = seededSummary->text().contains(
+        QStringLiteral("pattern null"));
+    seededElevation->setValue(42.0);
+    seededAzimuth->setValue(47.0);
+    const auto missingDirectionExplained = seededSummary->text().contains(
+        QStringLiteral("no matching RP sample"));
+    seededPeakButton->click();
+    const auto patternPeakRestored = seededElevation->value() == 75.0
+        && seededAzimuth->value() == 90.0;
+    const auto radiationReferencesDefaultHidden = !radiation2DShowReference->isChecked()
+        && !radiation3DShowReference->isChecked()
+        && !radiationPerformanceShowReference->isChecked();
+    radiation2DShowReference->setChecked(true);
+    radiation3DShowReference->setChecked(true);
+    radiationPerformanceShowReference->setChecked(true);
+    application.processEvents();
+    const auto radiation2DReferenceVisible = radiationPolarPlot->property(
+        "referenceVisible").toBool();
+    const auto radiation3DReferenceVisible = radiation3DSurface->property(
+        "referenceVisible").toBool();
+    const auto radiationPerformanceReferenceCount = radiationPerformancePlot->property(
+        "referenceSeriesCount").toInt();
+    const auto radiationReferencesVisible = radiation2DReferenceVisible
+        && radiation3DReferenceVisible && radiationPerformanceReferenceCount > 0;
+    radiation2DShowReference->setChecked(false);
+    radiation3DShowReference->setChecked(false);
+    radiationPerformanceShowReference->setChecked(false);
+    application.processEvents();
+    const auto radiationReferencesCanHide = !radiationPolarPlot->property(
+            "referenceVisible").toBool()
+        && !radiation3DSurface->property("referenceVisible").toBool()
+        && radiationPerformancePlot->property("referenceSeriesCount").toInt() == 0;
+    radiation2DShowReference->setChecked(true);
+    radiation3DShowReference->setChecked(true);
+    radiationPerformanceShowReference->setChecked(true);
+    if (!radiationReferencesDefaultHidden || !radiationReferencesVisible
+        || !radiationReferencesCanHide)
+        return NECWB_SMOKE_FAILURE("radiation reference visibility controls");
+    // Space belongs to the pattern only while it has focus: in the main window the key is
+    // also used by the geometry view, buttons and text fields.
+    const auto spaceChangesCutInsideView = std::ranges::any_of(
+        radiation2DShortcuts, [](const QShortcut* shortcut) {
+            return shortcut->key() == QKeySequence(Qt::Key_Space)
+                && shortcut->context() == Qt::WidgetWithChildrenShortcut;
+        });
+    radiation3D.resize(900, 700);
+    radiation3D.show();
+    application.processEvents();
+    const auto legendColorCount = [](const QImage& image) {
+        auto count = 0;
+        for (auto y = 0; y < image.height(); ++y) {
+            for (auto x = 0; x < image.width(); ++x) {
+                if (QColor::fromRgba(image.pixel(x, y)).hsvSaturation() > 80) ++count;
+            }
+        }
+        return count;
+    };
+    const auto legendRegion = QRect(10, 42, 285, 108);
+    const auto legendColorsBeforeHover = legendColorCount(
+        radiation3DSurface->grab(legendRegion).toImage());
+    const QPoint radiation3DHoverPoint(radiation3DSurface->width() / 2,
+        radiation3DSurface->height() / 3);
+    QMouseEvent radiation3DHoverEvent(QEvent::MouseMove, QPointF(radiation3DHoverPoint),
+        QPointF(radiation3DSurface->mapToGlobal(radiation3DHoverPoint)), Qt::NoButton,
+        Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(radiation3DSurface, &radiation3DHoverEvent);
+    application.processEvents();
+    const auto legendColorsDuringHover = legendColorCount(
+        radiation3DSurface->grab(legendRegion).toImage());
+    const auto pitchBeforeDrag = radiation3DSurface->property("viewPitch").toDouble();
+    const auto dragStart = QPointF(radiation3DSurface->width() * 0.75,
+        radiation3DSurface->height() * 0.75);
+    QMouseEvent radiation3DPress(QEvent::MouseButtonPress, dragStart,
+        QPointF(radiation3DSurface->mapToGlobal(dragStart.toPoint())), Qt::LeftButton,
+        Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(radiation3DSurface, &radiation3DPress);
+    const auto dragEnd = dragStart - QPointF(0.0, 30.0);
+    QMouseEvent radiation3DDrag(QEvent::MouseMove, dragEnd,
+        QPointF(radiation3DSurface->mapToGlobal(dragEnd.toPoint())), Qt::NoButton,
+        Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(radiation3DSurface, &radiation3DDrag);
+    QMouseEvent radiation3DRelease(QEvent::MouseButtonRelease, dragEnd,
+        QPointF(radiation3DSurface->mapToGlobal(dragEnd.toPoint())), Qt::LeftButton,
+        Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(radiation3DSurface, &radiation3DRelease);
+    application.processEvents();
+    const auto verticalOrbitTracksPointer =
+        radiation3DSurface->property("viewPitch").toDouble() > pitchBeforeDrag;
+    const auto radiation3DProbeVisible = radiation3DHoverReadout->text().contains(
+            QStringLiteral("Nearest NEC sample"))
+        && radiation3DHoverReadout->text().contains(QStringLiteral("θ"))
+        && radiation3DHoverReadout->text().contains(QStringLiteral("φ"))
+        && radiation3DHoverReadout->text().contains(QStringLiteral("dBi"))
+        && radiation3DSurface->property("hoverReadout").toString()
+            == radiation3DHoverReadout->text();
+    const auto radiation3DColorScaleVisible = radiation3DSurface->property(
+            "gainColorScale").toBool()
+        && radiation3DSurface->property("colorScaleMinimum").isValid()
+        && radiation3DSurface->property("colorScaleMaximum").isValid()
+        && radiation3DSurface->property("currentColorScale").toBool()
+        && radiation3DSurface->property("currentColorScaleMinimum").toDouble() == 0.0
+        && radiation3DSurface->property("currentColorScaleMaximum").toDouble() > 0.0
+        && radiation3DSurface->property("currentColorScaleTop").toDouble() >= 100.0
+        && legendColorsBeforeHover > 100
+        && legendColorsDuringHover == legendColorsBeforeHover
+        && verticalOrbitTracksPointer;
+    // The surface: shaded with its grid, solid or see-through, or the wireframe, which has
+    // nothing to see through.
+    auto* radiation3DStyle = radiation3D.findChild<QComboBox*>(QStringLiteral("radiation3DStyle"));
+    auto* radiation3DSeeThrough = radiation3D.findChild<QCheckBox*>(
+        QStringLiteral("radiation3DSeeThrough"));
+    auto radiation3DLook = radiation3DStyle != nullptr && radiation3DSeeThrough != nullptr
+        && radiation3DStyle->count() == 3;
+    if (radiation3DLook) {
+        radiation3DStyle->setCurrentIndex(0);
+        radiation3DSeeThrough->setChecked(false);
+        const auto shadedSolid = radiation3DSurface->property("surfaceStyle").toInt() == 0
+            && !radiation3DSurface->property("seeThrough").toBool();
+        radiation3DStyle->setCurrentIndex(2);
+        const auto wireframe = radiation3DSurface->property("surfaceStyle").toInt() == 2
+            && !radiation3DSeeThrough->isEnabled();
+        radiation3DStyle->setCurrentIndex(0);
+        radiation3DSeeThrough->setChecked(true);
+        radiation3DLook = shadedSolid && wireframe && radiation3DSeeThrough->isEnabled()
+            && radiation3DSurface->property("seeThrough").toBool();
+    }
+    // A θ×φ grid fills with patches; a single cut has nothing to fill.
+    NECWB_SMOKE_STEP();
+    {
+        std::vector<necwb::ui::SurfaceSample> grid, cut;
+        for (auto theta = 0; theta <= 180; theta += 45)
+            for (auto phi = 0; phi < 360; phi += 45) {
+                const auto t = theta * std::numbers::pi / 180.0, f = phi * std::numbers::pi / 180.0;
+                const necwb::ui::SurfaceSample sample{double(theta), double(phi),
+                    {std::sin(t) * std::cos(f), std::sin(t) * std::sin(f), std::cos(t)}, 0.8};
+                grid.push_back(sample);
+                if (phi == 0) cut.push_back(sample);
+            }
+        QImage canvas(200, 200, QImage::Format_ARGB32);
+        canvas.fill(Qt::white);
+        QPainter painter(&canvas);
+        const necwb::ui::SurfaceView view{0.3, 0.4, 80.0, QPointF(100, 100)};
+        const auto cutDrawn = necwb::ui::drawRadiationSurface(painter, cut, view, true, false, 1000);
+        const auto gridDrawn = necwb::ui::drawRadiationSurface(painter, grid, view, true, false, 1000);
+        painter.end();
+        // Wires sort in with a solid surface: one inside it is hidden, one in front of it
+        // shows over it.
+        QImage sorted(400, 400, QImage::Format_ARGB32);
+        sorted.fill(Qt::white);
+        QPainter sortedPainter(&sorted);
+        const necwb::ui::SurfaceView wide{0.3, 0.4, 80.0, QPointF(200, 200)};
+        // Toward the viewer, and right across the screen.
+        const necwb::model::Point3D near{-1.8 * std::cos(0.4) * std::sin(0.3),
+            -1.8 * std::cos(0.4) * std::cos(0.3), -1.8 * std::sin(0.4)};
+        const necwb::model::Point3D right{0.15 * std::cos(0.3), -0.15 * std::sin(0.3), 0};
+        const QPen blue(QColor(0, 0, 255), 4);
+        const std::vector<necwb::ui::SurfaceLine> wires{{{0, 0, 0}, {0.6, 0, 0}, blue},
+            {{near.x - right.x, near.y - right.y, near.z}, {near.x + right.x, near.y + right.y, near.z}, blue}};
+        necwb::ui::drawRadiationSurface(sortedPainter, grid, wide, false, false, 4000, wires);
+        sortedPainter.end();
+        const auto front = wide.project(near).toPoint();
+        const auto inside = wide.project({0.4, 0, 0}).toPoint();
+        const auto wireSorted = sorted.pixelColor(front) == QColor(0, 0, 255)
+            && sorted.pixelColor(inside) != QColor(0, 0, 255);
+        if (!wireSorted) qWarning() << "wire sorting" << sorted.pixelColor(front) << sorted.pixelColor(inside);
+        radiation3DLook = radiation3DLook && !cutDrawn && gridDrawn && wireSorted
+            && canvas.pixelColor(100, 100) != QColor(Qt::white);
+    }
+    // Fitting: a lobe off to one side is centred and fills the area; the view fits until
+    // a zoom, and Reset View fits again. The controls wrap to a narrow centre.
+    NECWB_SMOKE_STEP();
+    {
+        const std::vector<necwb::model::Point3D> lobe{{0, 0, 0}, {1.0, 0.2, 0.1}, {0.6, -0.2, -0.1}};
+        const QRectF area(20, 100, 400, 300);
+        const auto fitted = necwb::ui::fitSurfaceView(lobe, -0.7, 0.45, area);
+        auto inside = true;
+        QRectF bounds;
+        for (const auto& point : lobe) {
+            const auto screen = fitted.project(point);
+            inside = inside && area.adjusted(-0.01, -0.01, 0.01, 0.01).contains(screen);
+            bounds = bounds.united(QRectF(screen, QSizeF(0.001, 0.001)));
+        }
+        const auto fills = std::abs(bounds.width() - area.width()) < 0.5
+            || std::abs(bounds.height() - area.height()) < 0.5;
+        auto* resetView = [&radiation3D]() -> QPushButton* {
+            for (auto* button : radiation3D.findChildren<QPushButton*>())
+                if (button->text() == QStringLiteral("Reset View")) return button;
+            return nullptr;
+        }();
+        const necwb::ui::Radiation3DView fresh;
+        const auto fitsAtStart = fresh.findChild<QWidget*>(QStringLiteral("radiation3DSurface"))
+            ->property("autoFit").toBool();
+        QWheelEvent wheel(QPointF(50, 50), radiation3DSurface->mapToGlobal(QPointF(50, 50)), {},
+            {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(radiation3DSurface, &wheel);
+        const auto zoomStopsFit = !radiation3DSurface->property("autoFit").toBool();
+        if (resetView != nullptr) resetView->click();
+        const auto resetFits = radiation3DSurface->property("autoFit").toBool();
+        const auto narrow = radiation3D.minimumSizeHint().width() <= 560;
+        QWidget host;
+        auto* flow = new necwb::ui::FlowLayout(&host);
+        auto* first = new QWidget(&host);
+        auto* second = new QWidget(&host);
+        first->setFixedSize(100, 20);
+        second->setFixedSize(100, 20);
+        flow->addWidget(first);
+        flow->addStretch();
+        flow->addWidget(second);
+        host.show();
+        const auto wraps = flow->heightForWidth(250) == 20 && flow->heightForWidth(150) == 46;
+        flow->setGeometry(QRect(0, 0, 150, 46));
+        const auto rightAligned = second->geometry() == QRect(50, 26, 100, 20);
+        const auto fitted3D = inside && fills && fitsAtStart && zoomStopsFit && resetFits
+            && narrow && wraps && rightAligned;
+        if (!fitted3D)
+            qWarning() << "3D fit" << inside << fills << fitsAtStart << zoomStopsFit << resetFits
+                       << radiation3D.minimumSizeHint() << flow->heightForWidth(150) << second->geometry();
+        radiation3DLook = radiation3DLook && fitted3D;
+    }
+    radiation2DComponent->setCurrentIndex(1);
+    radiation2D.setSelectedFrequency(14.2);
+    radiation3D.setSelectedFrequency(14.2);
+    radiation3DFloor->setCurrentIndex(4);
+    application.processEvents();
+    const auto radiationSweepSelectable = radiation2DFrequency->count() == 2
+        && radiation2DFrequency->currentData().toDouble() == 14.2
+        && radiation3DFrequency->currentData().toDouble() == 14.2
+        && !radiation2DFrequency->isHidden() && !radiation3DFrequency->isHidden()
+        && radiation2DFrequency->itemText(1).contains(QStringLiteral("2 pattern"));
+    radiation2D.setSelectedFrequency(99.0);
+    const auto nonPatternFrequencyIgnored = radiation2DFrequency->count() == 2
+        && radiation2DFrequency->currentData().toDouble() == 14.2;
+    radiation2DFrequency->setCurrentIndex(0);
+    application.processEvents();
+    const auto radiationFrequencySynchronized =
+        radiation3DFrequency->currentData().toDouble() == 14.1;
+    radiation2DFrequency->setCurrentIndex(1);
+    application.processEvents();
+    const auto mixedPatternCutsSeparated = radiation2DCutPlane->count() == 6
+        && radiation2DCutPlane->itemData(0).toDouble() == 0.0
+        && radiation2DCutPlane->itemData(1).toDouble() == 30.0
+        && radiation2DDataset->count() == 2
+        && radiation3DDataset->count() == 2
+        && radiation3DDataset->currentData().toInt() == 0;
+    radiation2D.activateWindow();
+    const auto radiation2DActive = QTest::qWaitForWindowActive(&radiation2D);
+    const auto cutBeforeArrows = radiation2DCutPlane->currentIndex();
+    radiation2DFrequency->setFocus();
+    QTest::keyClick(radiation2DFrequency, Qt::Key_Left);
+    application.processEvents();
+    const auto focusedPickerTakesArrows = radiation2DActive
+        && radiation2DFrequency->currentData().toDouble() == 14.1
+        && radiation2DCutPlane->currentIndex() == cutBeforeArrows;
+    QTest::keyClick(radiation2DFrequency, Qt::Key_Right);
+    application.processEvents();
+    radiation2DCutPlane->setFocus();
+    QTest::keyClick(radiation2DCutPlane, Qt::Key_Right);
+    application.processEvents();
+    const auto viewArrowsStepCut = radiation2DFrequency->currentData().toDouble() == 14.2
+        && radiation2DCutPlane->currentIndex()
+            == (cutBeforeArrows + 1) % radiation2DCutPlane->count();
+    radiation2DCutPlane->setCurrentIndex(cutBeforeArrows);
+    application.processEvents();
+    if (!focusedPickerTakesArrows || !viewArrowsStepCut) {
+        qWarning() << "pattern arrows" << radiation2DActive << focusedPickerTakesArrows
+                   << viewArrowsStepCut;
+        return NECWB_SMOKE_FAILURE("pattern view frequency arrows");
+    }
+    radiation2DDataset->setCurrentIndex(radiation2DDataset->findData(1));
+    application.processEvents();
+    const auto horizontalDatasetSelectsCompatibleCut = radiation2DOrientation->isEnabled()
+        && radiation2DOrientation->text() == QStringLiteral("Show Elevation Cut")
+        && radiation2DCutPlane->count() == 1
+        && radiation2DCutPlane->currentData().toDouble() == 62.0
+        && radiation2DSummary->text().contains(QStringLiteral("peak"));
+    radiation2DOrientation->click();
+    application.processEvents();
+    const auto separateDatasetsSwitchCuts = radiation2DDataset->currentData().toInt() == 0
+        && radiation2DOrientation->text() == QStringLiteral("Show Azimuth Cut")
+        && radiation2DCutPlane->count() == 6;
+    radiation2DDataset->setCurrentIndex(radiation2DDataset->findData(1));
+    application.processEvents();
+    radiation2DMaxGainCut->click();
+    application.processEvents();
+    const auto horizontalMaxGainCutStaysCompatible = radiation2DOrientation->text()
+        == QStringLiteral("Show Elevation Cut") && radiation2DCutPlane->currentData().toDouble() == 62.0;
+    radiation2DDataset->setCurrentIndex(radiation2DDataset->findData(0));
+    application.processEvents();
+    const auto radiationControlsSynchronized = radiation3DComponent->currentData()
+            == radiation2DComponent->currentData()
+        && radiationPerformanceComponent->currentData() == radiation2DComponent->currentData()
+        && radiation2DFloor->currentData() == radiation3DFloor->currentData();
+    const auto radiationMetricsVisible = radiation2DSummary->text().contains(QStringLiteral("HPBW"))
+        && radiation3DSummary->text().contains(QStringLiteral("peak"))
+        && radiation3DProbeVisible && radiation3DColorScaleVisible && radiation3DLook
+        && radiationPerformanceSummary->text().contains(QStringLiteral("Gain 2/2"))
+        && radiationPerformanceSummary->text().contains(QStringLiteral("F/B 2/2"))
+        && radiationPerformancePlot->property("pointCount").toInt() == 2
+        && radiationPerformancePlot->property("seriesCount").toInt() == 6
+        && radiationPerformancePlot->property("referenceSeriesCount").toInt() == 3
+        && radiationPerformancePlot->property("seriesStyles").toStringList()
+            == QStringList{QString::number(static_cast<int>(Qt::DashLine)),
+                QString::number(static_cast<int>(Qt::DashLine)),
+                QString::number(static_cast<int>(Qt::DashLine)),
+                QString::number(static_cast<int>(Qt::SolidLine)),
+                QString::number(static_cast<int>(Qt::SolidLine)),
+                QString::number(static_cast<int>(Qt::DashLine))}
+        && radiationPerformancePlot->property("selectedFrequencyMHz").toDouble() == 14.2;
+    const auto radiationExportReady = radiation2DExportImage->isEnabled()
+        && radiation2DExportData->isEnabled() && radiation3DExportImage->isEnabled()
+        && radiation3DExportData->isEnabled();
+    // Go to Peak keeps the kind of cut: elevation at the peak's azimuth (phi 60),
+    // azimuth at the peak's elevation (theta 75).
+    radiation2DOrientation->click();
+    radiation2DMaxGainCut->click();
+    application.processEvents();
+    const auto elevationMaxGainCutSelected = radiation2DOrientation->text()
+            == QStringLiteral("Show Azimuth Cut")
+        && radiation2DCutPlane->currentData().toDouble() == 60.0
+        && radiation2DSummary->text().contains(QStringLiteral("20.000 dBi"));
+    radiation2DOrientation->click();
+    radiation2DMaxGainCut->click();
+    application.processEvents();
+    const auto maxGainCutSelected = elevationMaxGainCutSelected
+        && radiation2DOrientation->text() == QStringLiteral("Show Elevation Cut")
+        && radiation2DCutPlane->currentData().toDouble() == 75.0
+        && radiation2DSummary->text().contains(QStringLiteral("Azimuth cut at El 15°"))
+        && radiation2DSummary->text().contains(QStringLiteral("20.000 dBi"));
+    necwb::analysis::AnalysisResult signedThetaResult;
+    for (auto theta = -90; theta <= 90; theta += 10) {
+        for (const auto phi : {0.0, 180.0}) {
+            const auto gain = theta == -70 ? 8.2 : -20.0;
+            signedThetaResult.radiation.push_back({14.3, static_cast<double>(theta), phi,
+                gain, -999.99, gain});
+        }
+    }
+    necwb::ui::RadiationPatternView signedThetaView;
+    signedThetaView.setResults(necwb::ui::ResultData::make(signedThetaResult), QStringLiteral("signed-theta-test"));
+    auto* signedThetaSummary = signedThetaView.findChild<QLabel*>(
+        QStringLiteral("radiation2DSummary"));
+    const auto signedThetaTiesNormalized = signedThetaSummary != nullptr
+        && signedThetaSummary->text().contains(QStringLiteral("Elevation cut at Az 0°"))
+        && signedThetaSummary->text().contains(QStringLiteral("Peak in this cut 8.200 dBi @ El 20°, Az 180°"))
+        && signedThetaSummary->text().contains(QStringLiteral("tied at El 20°, Az 0°"))
+        && !signedThetaSummary->text().contains(QStringLiteral("430"));
+    auto* signedThetaPlot = signedThetaView.findChild<QWidget*>(
+        QStringLiteral("radiationPolarPlot"));
+    const auto signedThetaCutStaysOpen = signedThetaPlot != nullptr
+        && !signedThetaPlot->property("closedPattern").toBool();
+    // A cut that misses the main lobe names its own maximum and points at the pattern peak.
+    necwb::analysis::AnalysisResult offCutPeakResult;
+    for (auto theta = -90; theta <= 90; theta += 10) {
+        const auto gain = theta == 80 ? 5.0 : -10.0;
+        offCutPeakResult.radiation.push_back({146.0, static_cast<double>(theta), 0.0,
+            gain, -999.99, gain});
+    }
+    for (auto phi = 0; phi < 360; phi += 30) {
+        const auto gain = phi == 90 ? 8.0 : 0.0;
+        offCutPeakResult.radiation.push_back({146.0, 80.0, static_cast<double>(phi),
+            gain, -999.99, gain, {}, {}, {}, 1});
+    }
+    necwb::ui::RadiationPatternView offCutPeakView;
+    offCutPeakView.setResults(necwb::ui::ResultData::make(offCutPeakResult), QStringLiteral("off-cut-test"));
+    auto* offCutSummary = offCutPeakView.findChild<QLabel*>(QStringLiteral("radiation2DSummary"));
+    auto* offCutPlot = offCutPeakView.findChild<QWidget*>(QStringLiteral("radiationPolarPlot"));
+    const auto offCutPeakNamed = offCutSummary != nullptr && offCutPlot != nullptr
+        && offCutSummary->text().contains(QStringLiteral("Elevation cut at Az 0°"))
+        && offCutSummary->text().contains(QStringLiteral(
+            "Peak in this cut 5.000 dBi @ El 10°, Az 0° (sampled, RP step 10°)"))
+        && offCutSummary->text().contains(QStringLiteral(
+            "Sampled peak (all RP data) 8.000 dBi @ El 10°, Az 90° (sampled, RP step 30°), outside this cut"))
+        && offCutSummary->toolTip().contains(QStringLiteral("F/B:"))
+        && offCutPlot->property("cutName").toString() == QStringLiteral("Elevation cut at Az 0°");
+    necwb::ui::RadiationPerformanceView offCutPerformance;
+    offCutPerformance.setResults(necwb::ui::ResultData::make(offCutPeakResult), QStringLiteral("off-cut-test"));
+    offCutPerformance.setSelectedFrequency(146.0);
+    offCutPerformance.setForwardDirection(80.0, 90.0);
+    auto* offCutReadout = offCutPerformance.findChild<QLabel*>(
+        QStringLiteral("radiationPerformanceReadout"));
+    auto* offCutElevation = offCutPerformance.findChild<QDoubleSpinBox*>(
+        QStringLiteral("radiationPerformanceElevation"));
+    const auto forwardDirectionReadout = offCutReadout != nullptr && offCutElevation != nullptr
+        && offCutElevation->value() == 10.0
+        && offCutReadout->text().contains(QStringLiteral("Gain toward El 10°, Az 90°: 8.000 dBi"))
+        && offCutReadout->toolTip().contains(QStringLiteral("F/R:"));
+    necwb::analysis::AnalysisResult crossingCutsResult;
+    const auto lobe = [](double theta, double phi) {
+        const auto azimuthOffset = std::abs(std::remainder(phi, 360.0));
+        return 10.0 - 0.3 * std::abs(theta - 80.0) - 0.05 * azimuthOffset;
+    };
+    for (auto theta = 0; theta <= 90; theta += 5) {
+        for (auto phi = 0; phi < 360; phi += 5) {
+            const auto gain = lobe(theta, phi);
+            crossingCutsResult.radiation.push_back({146.0, static_cast<double>(theta),
+                static_cast<double>(phi), gain, -999.99, gain});
+        }
+    }
+    for (auto phi = 0; phi < 360; ++phi) {
+        const auto gain = lobe(80.0, phi);
+        crossingCutsResult.radiation.push_back({146.0, 80.0, static_cast<double>(phi),
+            gain, -999.99, gain, {}, {}, {}, 1});
+    }
+    for (auto theta = 0; theta <= 90; ++theta) {
+        for (const auto phi : {0.0, 180.0}) {
+            const auto gain = lobe(theta, phi);
+            crossingCutsResult.radiation.push_back({146.0, static_cast<double>(theta), phi,
+                gain, -999.99, gain, {}, {}, {}, 2});
+        }
+    }
+    necwb::ui::RadiationPatternView crossingCutsView;
+    crossingCutsView.setResults(necwb::ui::ResultData::make(crossingCutsResult), QStringLiteral("crossing-test"));
+    auto* crossingDataset = crossingCutsView.findChild<QComboBox*>(
+        QStringLiteral("radiation2DDataset"));
+    auto* crossingPlane = crossingCutsView.findChild<QComboBox*>(
+        QStringLiteral("radiation2DCutPlane"));
+    auto* crossingToggle = crossingCutsView.findChild<QPushButton*>(
+        QStringLiteral("radiation2DOrientation"));
+    auto* crossingSummary = crossingCutsView.findChild<QLabel*>(
+        QStringLiteral("radiation2DSummary"));
+    auto crossingCutsPair = false;
+    if (crossingDataset != nullptr && crossingPlane != nullptr && crossingToggle != nullptr
+        && crossingSummary != nullptr) {
+        crossingDataset->setCurrentIndex(crossingDataset->findData(2));
+        application.processEvents();
+        // An elevation-cut dataset no longer offers two-point "azimuth cuts" of its own.
+        const auto elevationOnly = crossingToggle->text() == QStringLiteral("Show Azimuth Cut")
+            && crossingToggle->isEnabled()
+            && crossingToggle->toolTip().contains(QStringLiteral("RP 2"));
+        crossingToggle->click();
+        application.processEvents();
+        const auto toFineAzimuth = crossingDataset->currentData().toInt() == 1
+            && crossingPlane->currentData().toDouble() == 80.0
+            && crossingSummary->text().startsWith(QStringLiteral("Switched to RP 2"));
+        // The note is one-time: the next change clears it.
+        crossingCutsView.findChild<QComboBox*>(QStringLiteral("radiation2DScale"))
+            ->setCurrentIndex(1);
+        application.processEvents();
+        const auto switchNoteClears = !crossingSummary->text().contains(
+            QStringLiteral("Switched to"));
+        crossingToggle->click();
+        application.processEvents();
+        crossingCutsPair = elevationOnly && toFineAzimuth && switchNoteClears
+            && crossingDataset->currentData().toInt() == 2
+            && crossingPlane->currentData().toDouble() == 0.0;
+    }
+    necwb::ui::RadiationPatternView emptyRadiation2D;
+    emptyRadiation2D.setResults({}, QStringLiteral("empty-radiation-test"));
+    auto* emptyRadiationFrequency = emptyRadiation2D.findChild<QComboBox*>(
+        QStringLiteral("radiation2DFrequency"));
+    auto* emptyRadiationSummary = emptyRadiation2D.findChild<QLabel*>(
+        QStringLiteral("radiation2DSummary"));
+    auto* emptyRadiationExport = emptyRadiation2D.findChild<QPushButton*>(
+        QStringLiteral("radiation2DExportData"));
+    const auto missingRadiationReported = emptyRadiationFrequency != nullptr
+        && emptyRadiationFrequency->count() == 0 && emptyRadiationSummary != nullptr
+        && emptyRadiationSummary->text().contains(QStringLiteral("No"))
+        && emptyRadiationExport != nullptr && !emptyRadiationExport->isEnabled();
+    currents.show(); radiation2D.show(); radiation3D.show(); application.processEvents();
+    QImage fieldImage(800, 600, QImage::Format_ARGB32_Premultiplied);
+    fieldImage.fill(Qt::transparent); QPainter fieldPainter(&fieldImage);
+    currents.render(&fieldPainter); radiation2D.render(&fieldPainter); radiation3D.render(&fieldPainter);
+    fieldPainter.end();
+    necwb::analysis::AnalysisResult currentOnly;
+    currentOnly.currents = result.currents;
+    radiation3D.setResults(necwb::ui::ResultData::make(currentOnly), QStringLiteral("Model: test.nec · Run: current-only"));
+    radiation3D.setSelectedFrequency(14.1);
+    application.processEvents();
+    const auto missingRadiationDisablesDataExport = !radiation3DExportData->isEnabled()
+        && radiation3DExportImage->isEnabled();
+    QImage currentImage(800, 600, QImage::Format_ARGB32_Premultiplied);
+    currentImage.fill(Qt::transparent); QPainter currentPainter(&currentImage);
+    radiation3D.render(&currentPainter); currentPainter.end();
+    const auto passed = !fieldImage.isNull()
+        && !currentImage.isNull()
+        && peakDirectionSeeded
+        && patternNullExplained
+        && missingDirectionExplained
+        && patternPeakRestored
+        && radiationControlsSynchronized
+        && radiationSweepSelectable
+        && nonPatternFrequencyIgnored
+        && radiationFrequencySynchronized
+        && mixedPatternCutsSeparated
+        && horizontalDatasetSelectsCompatibleCut
+        && spaceChangesCutInsideView
+        && separateDatasetsSwitchCuts
+        && horizontalMaxGainCutStaysCompatible
+        && radiationMetricsVisible
+        && radiationExportReady
+        && maxGainCutSelected
+        && signedThetaTiesNormalized
+        && signedThetaCutStaysOpen
+        && offCutPeakNamed
+        && forwardDirectionReadout
+        && crossingCutsPair
+        && missingRadiationReported
+        && missingRadiationDisablesDataExport
+        && resultOriginPreserved
+        && semanticResultExtent;
+    if (!passed) return NECWB_SMOKE_FAILURE("final integrated smoke state");
+    return 0;
+}
+
+auto resultsColumn(QApplication& application) -> int
+{
+    auto result = sampleResult();
+    // The results column: one selected frequency drives the key numbers, the thumbnails
+    // and the full view, and survives a new run that has it.
+    NECWB_SMOKE_STEP();
+    {
+        QSettings{}.remove(QStringLiteral("resultsColumn"));
+        QWidget host;
+        necwb::ui::ResultsController results(&host);
+        auto fullViewShown = false;
+        std::optional<double> statusFrequency;
+        results.setShowFullViewCallback([&fullViewShown](bool shown) { fullViewShown = shown; });
+        results.setFrequenciesChangedCallback(
+            [&statusFrequency](const auto&, std::optional<double> selected) {
+                statusFrequency = selected;
+            });
+        auto* column = results.column();
+        auto* fullView = results.fullView();
+        auto* hostLayout = new QHBoxLayout(&host);
+        hostLayout->addWidget(fullView, 1);
+        hostLayout->addWidget(column);
+        host.resize(1100, 900);
+        host.show();
+        application.processEvents();
+        const auto text = [column](const char* name) {
+            const auto* found = column->findChild<QLabel*>(QString::fromLatin1(name));
+            return found == nullptr ? QString{} : found->text();
+        };
+        auto* frequency = column->findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+        auto* empty = column->findChild<QLabel*>(QStringLiteral("resultsColumnEmpty"));
+        auto* azimuth = column->findChild<QWidget*>(QStringLiteral("azimuthThumbnail"));
+        auto* currents = column->findChild<QWidget*>(QStringLiteral("currentsThumbnail"));
+        if (frequency == nullptr || empty == nullptr || azimuth == nullptr || currents == nullptr)
+            return NECWB_SMOKE_FAILURE("results column controls");
+        // With no results nothing stretches: the strip keeps its own height, the overlay row
+        // is hidden, and the empty line sits right under the strip.
+        const auto* strip = column->findChild<QWidget*>(QStringLiteral("resultsStrip"));
+        const auto* overlayToggle =
+            column->findChild<QWidget*>(QStringLiteral("showHistoricalOverlay"));
+        const auto emptyState = empty->isVisible() && !azimuth->isVisible() && strip != nullptr
+            && overlayToggle != nullptr && !overlayToggle->isVisible()
+            && strip->height() <= strip->sizeHint().height()
+            && empty->y() - (strip->y() + strip->height()) < 12
+            && empty->height() <= empty->sizeHint().height();
+        if (!emptyState) {
+            std::fprintf(stderr, "empty results column: strip %d (hint %d), empty at %d h %d\n",
+                strip == nullptr ? -1 : strip->height(),
+                strip == nullptr ? -1 : strip->sizeHint().height(), empty->y(), empty->height());
+        }
+        results.setResults(necwb::ui::ResultData::make(result), QStringLiteral("column-run"), {});
+        application.processEvents();
+        // A first run selects minimum SWR: 50 Ω at 14.1 MHz.
+        const auto minimumSwrSelected = frequency->count() == 3
+            && frequency->currentData().toDouble() == 14.1 && statusFrequency == 14.1
+            && !empty->isVisible() && azimuth->isVisible() && overlayToggle->isVisible()
+            && azimuth->height() > 100
+            && text("resultsSwr").startsWith(QStringLiteral("1"))
+            && text("resultsSwr").contains(QStringLiteral("(Z0 50 Ω)"))
+            && text("resultsGain").contains(QStringLiteral("dBi @"))
+            && text("resultsExtrema").contains(QStringLiteral("Min SWR"))
+            && text("resultsExtrema").contains(QStringLiteral("Band peak"));
+        // 14.0 MHz has impedance only: the pattern and current thumbnails shrink to a note.
+        frequency->setCurrentIndex(frequency->findData(14.0));
+        application.processEvents();
+        const auto missingDataNoted = statusFrequency == 14.0
+            && text("resultsGain") == QString::fromUtf8("—")
+            && azimuth->height() < 60 && currents->height() < 60;
+        frequency->setCurrentIndex(frequency->findData(14.2));
+        results.setResults(necwb::ui::ResultData::make(result), QStringLiteral("rerun"), {});
+        application.processEvents();
+        const auto frequencyKept = frequency->currentData().toDouble() == 14.2;
+        results.setReferenceImpedance(200.0);
+        application.processEvents();
+        const auto z0Followed = frequency->currentData().toDouble() == 14.2
+            && text("resultsSwr").contains(QStringLiteral("(Z0 200 Ω)"));
+        results.setStale(true);
+        application.processEvents();
+        const auto* stale = column->findChild<QLabel*>(QStringLiteral("resultsStale"));
+        const auto staleMarked = stale != nullptr && stale->isVisible()
+            && !column->findChild<QWidget*>(QStringLiteral("resultsStripValues"))->isEnabled();
+        results.setStale(false);
+        // Clicking a thumbnail opens its view in the center; Esc goes back.
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(20, 20), azimuth->mapToGlobal(QPointF(20, 20)),
+            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(20, 20),
+            azimuth->mapToGlobal(QPointF(20, 20)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(azimuth, &press);
+        QApplication::sendEvent(azimuth, &release);
+        application.processEvents();
+        const auto* title = fullView->findChild<QLabel*>(QStringLiteral("resultFullViewTitle"));
+        const auto fullViewOpened = fullViewShown && title != nullptr
+            && title->text() == QStringLiteral("Azimuth pattern")
+            && fullView->findChild<QComboBox*>(QStringLiteral("radiation2DFrequency"))->isHidden();
+        for (auto* escapeShortcut : fullView->findChildren<QShortcut*>()) {
+            if (escapeShortcut->key() == QKeySequence(Qt::Key_Escape))
+                emit escapeShortcut->activated();
+        }
+        const auto escapeReturned = !fullViewShown;
+        // A row clicked in the full impedance table selects its frequency everywhere.
+        results.showView(necwb::ui::ResultView::ImpedanceTable);
+        application.processEvents();
+        // The impedance table has nine columns; the currents table eight.
+        const auto tables = fullView->findChildren<QTableWidget*>();
+        const auto impedanceTable = std::ranges::find_if(tables,
+            [](const QTableWidget* table) { return table->columnCount() == 9; });
+        if (impedanceTable != tables.end()) {
+            QMetaObject::invokeMethod(*impedanceTable, "cellClicked", Qt::DirectConnection,
+                Q_ARG(int, 0), Q_ARG(int, 0));
+        }
+        application.processEvents();
+        const auto tableSetsFrequency = frequency->currentData().toDouble() == 14.0
+            && statusFrequency == 14.0;
+        // The currents thumbnail never animates.
+        const auto noAnimation = std::ranges::none_of(column->findChildren<QTimer*>(),
+            [](const QTimer* timer) { return timer->isActive(); });
+        results.clear();
+        results.setResults(necwb::ui::ResultData::make(result), QStringLiteral("next-model"), {});
+        const auto clearForgetsFrequency = frequency->currentData().toDouble() == 14.1;
+        // A live point shows in the column only: data(), the full view and its exports keep
+        // the full run, and only the live frequency is up to date.
+        application.processEvents();
+        const auto fullData = results.data();
+        results.setStale(true);
+        necwb::analysis::AnalysisResult point;
+        point.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {100.0, 0.0}, 0.005}};
+        auto exported = false;
+        results.setStatusCallback([&exported](const QString& message) {
+            exported = message.startsWith(QStringLiteral("Exported the last full run"));
+        });
+        results.setLivePoint(point, 14.1);
+        results.showView(necwb::ui::ResultView::Azimuth);
+        application.processEvents();
+        QTimer::singleShot(0, [] {
+            if (auto* dialog = QApplication::activeModalWidget()) dialog->close();
+        });
+        if (auto* exportImage = fullView->findChild<QPushButton*>(
+                QStringLiteral("radiation2DExportImage")))
+            exportImage->click();
+        const auto liveDisplayOnly = results.data() == fullData
+            && text("resultsSwr").startsWith(QStringLiteral("2")) && !stale->isVisible()
+            && !results.isStaleAt(14.1) && results.isStaleAt(14.0) && exported
+            && title->text().contains(QStringLiteral("last full run"));
+        results.clearLivePoints();
+        const auto liveCleared = text("resultsSwr").startsWith(QStringLiteral("1"))
+            && stale->isVisible();
+        const std::array checks{std::pair{"empty state", emptyState},
+            std::pair{"minimum SWR selected", minimumSwrSelected},
+            std::pair{"missing data noted", missingDataNoted},
+            std::pair{"frequency kept", frequencyKept}, std::pair{"Z0 followed", z0Followed},
+            std::pair{"stale marked", staleMarked}, std::pair{"full view opened", fullViewOpened},
+            std::pair{"escape returned", escapeReturned},
+            std::pair{"table sets frequency", tableSetsFrequency},
+            std::pair{"no animation", noAnimation},
+            std::pair{"clear forgets frequency", clearForgetsFrequency},
+            std::pair{"live display only", liveDisplayOnly},
+            std::pair{"live cleared", liveCleared}};
+        for (const auto& [name, passed] : checks) {
+            if (passed) continue;
+            std::fprintf(stderr, "results column %s failed: frequency %s, SWR \"%s\", gain \"%s\"\n",
+                name, qUtf8Printable(frequency->currentText()), qUtf8Printable(text("resultsSwr")),
+                qUtf8Printable(text("resultsGain")));
+            return NECWB_SMOKE_FAILURE("results column");
+        }
+        QSettings{}.remove(QStringLiteral("resultsColumn"));
+    }
+    return 0;
+}
+
+auto solveSelector(QApplication& application) -> int
+{
+    // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
+    // default, and a compact selector picks another; an ordinary run shows no selector. Live
+    // points solve the model as the deck ends, so they show only with the last solve.
+    NECWB_SMOKE_STEP();
+    {
+        QWidget host;
+        necwb::ui::ResultsController results(&host);
+        auto* column = results.column();
+        auto* hostLayout = new QHBoxLayout(&host);
+        hostLayout->addWidget(results.fullView(), 1);
+        hostLayout->addWidget(column);
+        host.resize(1100, 900);
+        host.show();
+        application.processEvents();
+        const auto resistance = [column] {
+            const auto* found = column->findChild<QLabel*>(QStringLiteral("resultsResistance"));
+            return found == nullptr ? QString{} : found->text();
+        };
+        auto* selector = column->findChild<necwb::ui::SolveSelector*>(QStringLiteral("resultsSolve"));
+        auto* frequency = column->findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+        necwb::analysis::AnalysisResult run;
+        const auto feed = [](double frequencyMHz, double ohms, int solve) {
+            necwb::analysis::FeedpointResult point{frequencyMHz, 1, 4, {1.0, 0.0},
+                {1.0 / ohms, 0.0}, {ohms, 0.0}, 0.5 / ohms};
+            point.solve = solve;
+            return point;
+        };
+        run.feedpoints = {feed(13.5, 65.0, 0), feed(14.0, 72.0, 0), feed(14.5, 79.0, 0),
+            feed(14.0, 172.0, 1)};
+        run.solveChanges = {{}, {"LD", "EX"}};
+        results.setResults(necwb::ui::ResultData::make(run), QStringLiteral("two-solves"), {});
+        application.processEvents();
+        const auto lastByDefault = selector != nullptr && selector->isVisibleTo(column)
+            && selector->count() == 2 && selector->currentIndex() == 1
+            && selector->itemText(1) == QStringLiteral("Solve 2 · after LD, EX")
+            && results.selectedSolve() == 1 && results.data()->result().feedpoints.size() == 1
+            && frequency->count() == 1 && resistance().startsWith(QStringLiteral("172"));
+        // The box stays as narrow as "Solve 9/9", whatever its list holds.
+        const auto compact = selector != nullptr
+            && selector->sizeHint().width() < selector->fontMetrics().horizontalAdvance(
+                selector->itemText(1)) + 40;
+        if (selector != nullptr) selector->setCurrentIndex(0);
+        application.processEvents();
+        const auto firstPicked = results.selectedSolve() == 0
+            && results.data()->result().feedpoints.size() == 3 && frequency->count() == 3
+            && frequency->currentData().toDouble() == 14.0
+            && resistance().startsWith(QStringLiteral("72"));
+        results.setResults(necwb::ui::ResultData::make(run), QStringLiteral("two-solves"), {});
+        const auto choiceKept = results.selectedSolve() == 0;
+        necwb::analysis::AnalysisResult point;
+        point.feedpoints = {feed(14.0, 100.0, 0)};
+        results.setLivePoint(point, 14.0);
+        application.processEvents();
+        const auto liveHiddenOnEarlierSolve = resistance().startsWith(QStringLiteral("72"));
+        results.setSolve(1);
+        application.processEvents();
+        const auto liveOnLastSolve = resistance().startsWith(QStringLiteral("100"));
+        results.setResults(necwb::ui::ResultData::make(
+            necwb::analysis::resultForSolve(run, 0)), QStringLiteral("one-solve"), {});
+        application.processEvents();
+        const auto ordinaryHidden = selector != nullptr && !selector->isVisibleTo(column)
+            && results.data()->result().feedpoints.size() == 3;
+
+        // Run Review shows the same selector, at the last solve.
+        QTemporaryDir reviewDirectory;
+        QFile reviewOutput(QDir(reviewDirectory.path()).filePath(QStringLiteral("model.out")));
+        const auto written = reviewOutput.open(QIODevice::WriteOnly) && reviewOutput.write(
+            " FREQUENCY : 1.4000E+01 MHz\n"
+            " ANTENNA INPUT PARAMETERS\n"
+            " 1 4 1.0E+00 0.0E+00 1.0E-02 0.0E+00 7.2E+01 0.0E+00 0 0 5.0E-03\n"
+            "\n"
+            "  DATA CARD No:   4 LD   0     1     4     4  1.00000E+02\n"
+            " FREQUENCY : 1.4000E+01 MHz\n"
+            " ANTENNA INPUT PARAMETERS\n"
+            " 1 4 1.0E+00 0.0E+00 5.0E-03 0.0E+00 1.72E+02 0.0E+00 0 0 2.5E-03\n"
+            "\n") > 0;
+        reviewOutput.close();
+        necwb::ui::AnalysisRunRecord record;
+        record.directory = reviewDirectory.path();
+        necwb::ui::RunReviewWindow review;
+        const auto reviewLoaded = written && review.showRun(record, QStringLiteral("active.nec"));
+        application.processEvents();
+        auto* reviewSolve = review.findChild<necwb::ui::SolveSelector*>(
+            QStringLiteral("runReviewSolve"));
+        const auto reviewSelector = reviewLoaded && reviewSolve != nullptr
+            && reviewSolve->isVisibleTo(&review) && reviewSolve->currentIndex() == 1
+            && reviewSolve->itemText(1) == QStringLiteral("Solve 2 · after LD");
+        review.close();
+
+        const std::array checks{std::pair{"last by default", lastByDefault},
+            std::pair{"compact", compact}, std::pair{"first picked", firstPicked},
+            std::pair{"choice kept", choiceKept},
+            std::pair{"live hidden on an earlier solve", liveHiddenOnEarlierSolve},
+            std::pair{"live on the last solve", liveOnLastSolve},
+            std::pair{"ordinary run hidden", ordinaryHidden},
+            std::pair{"run review selector", reviewSelector}};
+        for (const auto& [name, passed] : checks) {
+            if (passed) continue;
+            std::fprintf(stderr, "solve selector %s failed: R \"%s\", solve %d\n", name,
+                qUtf8Printable(resistance()), results.selectedSolve());
+            return NECWB_SMOKE_FAILURE("solve selector");
+        }
+        QSettings{}.remove(QStringLiteral("resultsColumn"));
+    }
+    return 0;
+}
+
+auto statusMessage(QApplication& application) -> int
+{
+    // A temporary status message, such as "Live: 14 MHz solved in 0.12 s", is painted over the
+    // file name's place and gives it back when it ends.
+    NECWB_SMOKE_STEP();
+    {
+        QMainWindow window;
+        auto* bar = new necwb::ui::WorkbenchStatusBar(&window);
+        window.setStatusBar(bar);
+        bar->setFileStatus(QStringLiteral("model.nec"), {});
+        window.resize(900, 300);
+        window.show();
+        application.processEvents();
+        const auto render = [bar] {
+            QImage image(bar->size(), QImage::Format_RGB32);
+            image.fill(Qt::white);
+            bar->render(&image);
+            return image;
+        };
+        const auto without = render();
+        const QString message = QStringLiteral("Live: 14 MHz solved in 0.12 s");
+        bar->showMessage(message, 5000);
+        application.processEvents();
+        const auto with = render();
+        auto* file = bar->findChild<QLabel*>(QStringLiteral("statusFile"));
+        const auto shown = file != nullptr && bar->currentMessage() == message && with != without
+            && !file->isVisible();
+        bar->clearMessage();
+        application.processEvents();
+        const auto restored = file != nullptr && file->isVisible() && render() == without;
+        if (!shown || !restored) {
+            std::fprintf(stderr, "status message shown %d, file restored %d\n", shown, restored);
+            return NECWB_SMOKE_FAILURE("status message");
+        }
+    }
+    return 0;
+}
+
+}
+
+auto resultsSteps() -> std::vector<SmokeStep>
+{
+    return {
+        {"frequency stepping", [](QApplication&) { return checkFrequencyStepping(); }},
+        {"lone point marker", [](QApplication&) { return checkLonePointMarker(); }},
+        {"quick sweep needs one configuration", [](QApplication&) { return checkQuickSweepNeedsOneConfiguration(); }},
+        {"live shutdown and empty results", [](QApplication& application) { return checkLiveShutdownAndEmptyResults(application); }},
+        {"display formatting", &displayFormatting},
+        {"sweep plots", &sweepPlots},
+        {"currents antenna view", &currentsAntennaView},
+        {"3D pattern centred on the antenna", &patternCentredOnAntenna},
+        {"current paths and radiation views", &currentsAndRadiation},
+        {"results column", &resultsColumn},
+        {"solve selector", &solveSelector},
+        {"status message", &statusMessage},
+    };
+}
