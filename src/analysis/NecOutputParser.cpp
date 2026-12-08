@@ -1,9 +1,9 @@
 #include "analysis/NecOutputParser.h"
 
 #include "analysis/FrequencyComparison.h"
+#include "analysis/SolveGroups.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <map>
 #include <optional>
@@ -141,15 +141,6 @@ auto echoedCard(const std::string& line) -> std::optional<std::string>
     return mnemonic;
 }
 
-// Cards after which a solve gives a new solution: loads, excitation, ground, lines,
-// networks, kernel and interaction settings, and a new structure. FR, XQ, RP, PT, PQ, NE
-// and NH only ask for (or print) a solution.
-auto changesModel(std::string_view mnemonic) -> bool
-{
-    static constexpr std::array cards{"LD", "EX", "GN", "GD", "TL", "NT", "EK", "KH", "NX"};
-    return std::ranges::find(cards, mnemonic) != cards.end();
-}
-
 // A SEGMENTATION DATA row: the absolute segment first, the tag last. Only those two are
 // read: OpenNEC runs a negative angle into the number before it.
 auto parseSegmentationRow(const std::string& source, int& segment, int& tag) -> bool
@@ -219,7 +210,7 @@ public:
 
     void noteCard(const std::string& mnemonic)
     {
-        if (changesModel(mnemonic) && std::ranges::find(changes_, mnemonic) == changes_.end())
+        if (isModelChangingCard(mnemonic) && std::ranges::find(changes_, mnemonic) == changes_.end())
             changes_.push_back(mnemonic);
     }
 

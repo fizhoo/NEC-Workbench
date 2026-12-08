@@ -1,6 +1,9 @@
 #include "analysis/SolveGroups.h"
 
+#include "nec/NecParser.h"
+
 #include <algorithm>
+#include <array>
 #include <map>
 #include <utility>
 
@@ -19,6 +22,30 @@ auto valuesOfSolve(const Values& values, int solve) -> Values
     return kept;
 }
 
+}
+
+auto isModelChangingCard(std::string_view mnemonic) -> bool
+{
+    static constexpr std::array<std::string_view, 9> cards{
+        "LD", "EX", "GN", "GD", "TL", "NT", "EK", "KH", "NX"};
+    return std::ranges::find(cards, mnemonic) != cards.end();
+}
+
+auto changesModelBetweenSolves(std::string_view source) -> bool
+{
+    auto solved = false;
+    auto changed = false;
+    const auto document = nec::NecParser{}.parse(source);
+    for (const auto& card : document.cards()) {
+        if (card.mnemonic == "XQ" || card.mnemonic == "RP" || card.mnemonic == "NE"
+            || card.mnemonic == "NH") {
+            if (changed) return true;
+            solved = true;
+        } else if (solved && isModelChangingCard(card.mnemonic)) {
+            changed = true;
+        }
+    }
+    return false;
 }
 
 auto solveCount(const AnalysisResult& result) -> int

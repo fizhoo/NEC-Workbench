@@ -111,6 +111,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSlider>
 #include <QTest>
@@ -315,6 +316,113 @@ auto checkFrequencyStepping() -> int
     return 0;
 }
 
+// Quick Sweep strips the deck's FR/XQ requests, so it refuses a deck that changes the model
+// between solves and says why; a shipped example, which solves one configuration, may sweep.
+auto checkQuickSweepNeedsOneConfiguration() -> int
+{
+    QTemporaryDir folder;
+    const auto solver = folder.filePath(QStringLiteral("nec2c") + ExecutableSuffix);
+    QFile script(solver);
+    if (!folder.isValid() || !script.open(QIODevice::WriteOnly))
+        return NECWB_SMOKE_FAILURE("quick sweep solver stand-in");
+    script.write("#!/bin/sh\n");
+    script.close();
+    script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QSettings settings;
+    const auto engineKey = QStringLiteral("analysis/backendId");
+    const auto pathKey = QStringLiteral("analysis/executables/nec2");
+    const auto savedEngine = settings.value(engineKey);
+    const auto savedPath = settings.value(pathKey);
+    settings.setValue(engineKey, QStringLiteral("nec2"));
+    settings.setValue(pathKey, solver);
+    settings.sync();
+    const auto restore = qScopeGuard([&] {
+        for (const auto& [key, value] : {std::pair{engineKey, savedEngine}, {pathKey, savedPath}}) {
+            if (value.isValid()) settings.setValue(key, value);
+            else settings.remove(key);
+        }
+    });
+
+    necwb::ui::MainWindow window;
+    QPlainTextEdit* deck = nullptr;
+    for (auto* widget : QApplication::topLevelWidgets())
+        if (deck == nullptr) deck = widget->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* sweep = window.findChild<QAction*>(QStringLiteral("quickFrequencySweepAction"));
+    QAction* check = nullptr;
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->text() == QStringLiteral("&Check Model")) check = action;
+    if (deck == nullptr || sweep == nullptr || check == nullptr)
+        return NECWB_SMOKE_FAILURE("quick sweep controls");
+    const auto load = [&](const QString& text) {
+        deck->setPlainText(text);
+        check->trigger();
+        QApplication::processEvents();
+    };
+    const auto reason = QStringLiteral("Quick Sweep needs a deck that solves one configuration; "
+                                       "this deck changes the model after its first solve.");
+    load(QStringLiteral("GW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nXQ\n"
+                        "LD 4 1 6 6 50 0\nFR 0 1 0 0 14 0\nXQ\nEN\n"));
+    const auto refused = !sweep->isEnabled() && sweep->toolTip() == reason
+        && sweep->statusTip() == reason;
+    QFile example(QStringLiteral(NECWB_SOURCE_DIR "/examples/20m-whip-with-l-network.nec"));
+    if (!example.open(QIODevice::ReadOnly | QIODevice::Text))
+        return NECWB_SMOKE_FAILURE("quick sweep example");
+    load(QString::fromUtf8(example.readAll()));
+    const auto allowed = sweep->isEnabled() && !sweep->toolTip().contains(reason)
+        && !sweep->statusTip().contains(reason);
+    if (!refused || !allowed) {
+        qWarning() << "quick sweep" << refused << allowed << sweep->isEnabled() << sweep->toolTip();
+        return NECWB_SMOKE_FAILURE("quick sweep needs a deck that solves one configuration");
+    }
+    return 0;
+}
+
+// A one-frequency solve leaves each plot a single point, which gets a visible marker in the
+// thumbnail and the full plot alike, over the frequency cursor through it.
+auto checkLonePointMarker() -> int
+{
+    necwb::analysis::AnalysisResult result;
+    result.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {50.0, 5.0}, 0.005}};
+    for (const auto compact : {true, false}) {
+        necwb::ui::SweepPlotsView view;
+        view.resize(600, 400);
+        view.setCompact(compact);
+        view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("one-point"));
+        view.setSelectedFrequency(14.1);
+        view.show();
+        QApplication::processEvents();
+        QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        view.render(&painter);
+        painter.end();
+        auto* swr = view.findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+        auto* impedance = view.findChild<QWidget*>(QStringLiteral("impedanceSweepPlot"));
+        // The SWR plot has one series; the impedance plot draws R and X.
+        if (swr == nullptr || swr->property("loneMarkerCount").toInt() != 1
+            || (impedance != nullptr && impedance->isVisible()
+                && impedance->property("loneMarkerCount").toInt() != 2)) {
+            qWarning() << "lone point" << compact << (swr ? swr->property("loneMarkerCount") : QVariant{})
+                       << (impedance ? impedance->property("loneMarkerCount") : QVariant{});
+            return NECWB_SMOKE_FAILURE("a single-point plot draws a marker");
+        }
+    }
+    // Multi-point series keep their lines and draw no lone markers.
+    result.feedpoints.push_back({14.2, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {55.0, 9.0}, 0.005});
+    necwb::ui::SweepPlotsView view;
+    view.resize(600, 400);
+    view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("two-point"));
+    view.show();
+    QApplication::processEvents();
+    QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    view.render(&painter);
+    painter.end();
+    auto* swr = view.findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    if (swr == nullptr || swr->property("loneMarkerCount").toInt() != 0)
+        return NECWB_SMOKE_FAILURE("a multi-point plot draws no lone markers");
+    return 0;
+}
+
 auto main(int argc, char* argv[]) -> int
 {
     if (argc == 3 && QByteArray(argv[1]).startsWith("-i")
@@ -403,6 +511,8 @@ auto main(int argc, char* argv[]) -> int
         return NECWB_SMOKE_FAILURE("solver backend selection");
     NECWB_SMOKE_STEP();
     if (const auto failed = checkFrequencyStepping()) return failed;
+    if (const auto failed = checkLonePointMarker()) return failed;
+    if (const auto failed = checkQuickSweepNeedsOneConfiguration()) return failed;
     NECWB_SMOKE_STEP();
     if (const auto failed = checkLiveShutdownAndEmptyResults(application)) return failed;
     // Finding an engine: the path the user chose, even one that has gone; else the copy in

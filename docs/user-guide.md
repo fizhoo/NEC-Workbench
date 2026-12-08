@@ -593,7 +593,8 @@ most 1% of the frequency (0.05 MHz at 7.1 MHz, 0.1 MHz at 14.175 MHz, 1 MHz at 1
 moves by 0.01 and stays above 1. Typing a value works as before.
 
 **Quick Frequency Sweep** runs a temporary linear or logarithmic sweep without
-rewriting the authored `FR` card.
+rewriting the authored `FR` card. It is unavailable for a deck that changes the model
+between solves (such as `FR`, `XQ`, `LD`, `FR`, `XQ`); its tooltip says so.
 
 ### Solver
 
@@ -653,7 +654,9 @@ cut that already exists.
 Pattern frequencies may follow the model sweep, use one frequency, use an explicit
 list, or use a custom continuous range. Explicit pattern frequencies do not replace
 the model sweep used for impedance and currents. Workbench generates the necessary
-temporary solver sequence and archives it as `model.nec`.
+temporary solver sequence and archives it as `model.nec`. A deck that changes the model
+between solves runs as written, with its own `FR` and `RP` cards; the status bar and the
+run's summary say the pattern frequencies were not applied.
 
 Opening a model initializes this section from its `FR` card and selects **Use Model
 FR Frequencies**. Changes remain in place while that model is open, including across
@@ -716,8 +719,12 @@ windows open. From top to bottom it shows:
   shows the last solve, the model as the deck ends, unless it has as many solves as the
   last run, which keeps the choice. Live values belong to the last solve and show only
   with it. The same solution printed twice (a later `FR` at a frequency already solved,
-  with nothing changed) is one solve. Run Review has the same selector; overlays, the
-  optimizer and Segmentation Convergence use the last solve.
+  with nothing changed) is one solve. Run Review has the same selector; overlays and
+  Segmentation Convergence use the last solve. Quick Frequency Sweep, the Average Gain
+  Test, Optimize and Live need a deck that solves one configuration: they replace the
+  deck's `FR` and `XQ` cards, which would merge its states into one it never solves, so
+  they are unavailable and say why. Run with explicit pattern frequencies runs such a deck
+  as written.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
   at the selected frequency, then the band's minimum SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more

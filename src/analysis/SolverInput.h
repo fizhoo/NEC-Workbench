@@ -31,6 +31,8 @@ enum class RadiationSweepMode {
     const model::ModelSetup& setup,
     RadiationSweepMode mode = RadiationSweepMode::CenterFrequencyOnly) -> std::string;
 
+// A deck that solves more than one configuration (changesModelBetweenSolves) is run as
+// written: its own FR, XQ and RP cards keep each configuration's requests.
 [[nodiscard]] auto prepareSolverInput(std::string_view source,
     const model::ModelSetup& setup,
     const FrequencyPlan& radiationFrequencies) -> std::string;

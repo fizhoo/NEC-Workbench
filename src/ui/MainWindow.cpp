@@ -43,6 +43,7 @@
 #include "ui/cards/WireCardEditor.h"
 #include "ui/cards/CardTables.h"
 #include "ui/cards/SymbolPrompt.h"
+#include "ui/analysis/AnalysisReadiness.h"
 #include "ui/analysis/AnalysisSetupEditor.h"
 #include "ui/analysis/AnalysisRequestEditor.h"
 #include "ui/analysis/AverageGainResultsView.h"
@@ -142,12 +143,6 @@
 
 namespace necwb::ui {
 namespace {
-
-auto modelSegmentCount(const model::AntennaModel& model) -> int
-{
-    // Includes undrawn geometry such as flat spirals, which the solver still segments.
-    return model::referencedSegmentCount(model, 0);
-}
 
 auto historicalOverlayStatusText(analysis::HistoricalOverlayStatus status) -> QString
 {
@@ -2668,73 +2663,18 @@ void MainWindow::updateAnalysisReadiness()
     if (analysisRequestEditor_ == nullptr) {
         return;
     }
-    QStringList blockers;
-    if (!modelChecked_) {
-        blockers.append(tr("Run Check Model after the latest source change."));
-    }
-    if (currentModel_.empty()) {
-        blockers.append(tr("No valid geometry."));
-    }
-    if (modelErrorCount_ != 0) {
-        blockers.append(tr("Model check reports %1 error(s).").arg(static_cast<qulonglong>(modelErrorCount_)));
-    }
-    if (currentSetup_.excitations.empty()) {
-        blockers.append(tr("No supported EX voltage source."));
-    }
-    auto quickSweepBlockers = blockers;
-    if (!currentSetup_.frequency) {
-        blockers.append(tr("No supported FR frequency definition."));
-    }
-    auto averageGainBlockers = blockers;
-    if (!currentSetup_.executionRequest && currentSetup_.radiationPatterns.empty()) {
-        blockers.append(tr("No XQ or RP result request."));
-    }
-    if (!analysis::isBackendRunnable(solverBackendId_.toStdString())) {
-        blockers.append(tr("The selected backend does not have a process adapter yet."));
-        quickSweepBlockers.append(tr("The selected backend does not have a process adapter yet."));
-    }
-    const QFileInfo executable(solverExecutablePath_);
-    if (solverExecutablePath_.isEmpty()) {
-        blockers.append(tr("No solver executable selected."));
-        quickSweepBlockers.append(tr("No solver executable selected."));
-    } else if (!executable.exists() || !executable.isFile() || !executable.isExecutable()) {
-        blockers.append(tr("Solver executable path is not runnable."));
-        quickSweepBlockers.append(tr("Solver executable path is not runnable."));
-    }
-    if (const auto capacity = analysis::solverSegmentCapacity(
-            solverBackendId_.toStdString(), solverExecutablePath_.toStdString())) {
-        const auto segments = modelSegmentCount(currentModel_);
-        if (segments > *capacity) {
-            const auto message = tr(
-                "The selected NEC2dXS executable supports %1 segments, but this model has %2.")
-                                     .arg(*capacity).arg(segments);
-            blockers.append(message);
-            quickSweepBlockers.append(message);
-            averageGainBlockers.append(message);
-        }
-    }
-    if (optimizationWorkspace_->isRunning()) {
-        blockers.append(tr("An optimization sweep is running."));
-        quickSweepBlockers.append(tr("An optimization sweep is running."));
-        averageGainBlockers.append(tr("An optimization sweep is running."));
-    }
-    if (convergenceWorkspace_->isRunning()) {
-        blockers.append(tr("A segmentation convergence study is running."));
-        quickSweepBlockers.append(tr("A segmentation convergence study is running."));
-        averageGainBlockers.append(tr("A segmentation convergence study is running."));
-    }
-    if (!analysis::isBackendRunnable(solverBackendId_.toStdString())) {
-        averageGainBlockers.append(tr("The selected backend does not have a process adapter yet."));
-    }
-    if (solverExecutablePath_.isEmpty()) {
-        averageGainBlockers.append(tr("No solver executable selected."));
-    } else if (!executable.exists() || !executable.isFile() || !executable.isExecutable()) {
-        averageGainBlockers.append(tr("Solver executable path is not runnable."));
-    }
-    analysisRequestEditor_->setReadiness(blockers);
-    runAction_->setEnabled(blockers.empty() && !solverRunner_->isRunning());
-    quickSweepAction_->setEnabled(quickSweepBlockers.empty() && !solverRunner_->isRunning());
-    averageGainAction_->setEnabled(averageGainBlockers.empty() && !solverRunner_->isRunning());
+    const auto& resolution = activeSource().resolution();
+    const auto readiness = analysisReadiness({.modelChecked = modelChecked_,
+        .modelErrorCount = modelErrorCount_, .model = &currentModel_, .setup = &currentSetup_,
+        .source = resolution.ok() ? std::string_view(resolution.generatedDeck)
+                                  : activeSource().source(),
+        .backendId = solverBackendId_, .executablePath = solverExecutablePath_,
+        .optimizationRunning = optimizationWorkspace_->isRunning(),
+        .convergenceRunning = convergenceWorkspace_->isRunning()});
+    analysisRequestEditor_->setReadiness(readiness.run);
+    runAction_->setEnabled(readiness.run.empty() && !solverRunner_->isRunning());
+    applyReadiness(*quickSweepAction_, readiness.quickSweep, solverRunner_->isRunning());
+    applyReadiness(*averageGainAction_, readiness.averageGain, solverRunner_->isRunning());
     convergenceAction_->setEnabled(modelChecked_ && modelErrorCount_ == 0
         && !solverRunner_->isRunning() && !optimizationWorkspace_->isRunning()
         && !convergenceWorkspace_->isRunning());
@@ -2783,10 +2723,12 @@ void MainWindow::startAnalysis()
     }
     const auto generatedDocument = nec::NecParser{}.parse(resolution.generatedDeck);
     const auto generatedSetup = nec::NecSetupConverter{}.convert(generatedDocument);
+    const auto plan = analysisRequestEditor_->radiationFrequencyPlan();
     const auto solverInput = analysis::prepareSolverInput(
-        resolution.generatedDeck, generatedSetup,
-        analysisRequestEditor_->radiationFrequencyPlan());
-    startAnalysisRun(source, solverInput, QStringLiteral("analysis"), {}, tr("NEC analysis"));
+        resolution.generatedDeck, generatedSetup, plan);
+    const auto note = patternPlanNote(resolution.generatedDeck, generatedSetup, plan);
+    startAnalysisRun(source, solverInput, QStringLiteral("analysis"), note, tr("NEC analysis"));
+    if (!note.isEmpty()) statusBar()->showMessage(note, 8000);
 }
 
 void MainWindow::startQuickFrequencySweep()

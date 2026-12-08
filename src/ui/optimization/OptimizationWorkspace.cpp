@@ -2,6 +2,7 @@
 
 #include "ui/DisplayFormat.h"
 #include "ui/FileIo.h"
+#include "ui/analysis/AnalysisReadiness.h"
 #include "ui/analysis/SweepPlotsView.h"
 #include "ui/optimization/OptimizationComparePanel.h"
 #include "ui/optimization/OptimizationWorkspaceSupport.h"
@@ -141,6 +142,7 @@ void OptimizationWorkspace::setContext(QString source, QString sourceFile, QStri
     const auto frequencySelection = preserveFrequencySelection
         ? std::optional{captureFrequencySelection()} : std::nullopt;
     source_ = std::move(source);
+    solvesSeveralConfigurations_ = analysis::changesModelBetweenSolves(source_.toStdString());
     sourceFile_ = std::move(sourceFile);
     backend_ = std::move(backend);
     executable_ = std::move(executable);
@@ -811,6 +813,7 @@ auto OptimizationWorkspace::readinessBlocker(const StudySetup& setup) const -> Q
         return tr("Resolve the model's SY expression errors before optimizing.");
     if (definitions_.empty())
         return tr("Add SY declarations to the model to enable parameter optimization.");
+    if (solvesSeveralConfigurations_) return singleConfigurationReason(tr("Optimization"));
     if (setup.variables.empty()) return tr("Check at least one parameter to optimize.");
     if (setup.searchMethod == SearchMethod::ParameterSweep && setup.variables.size() > 1)
         return tr("Parameter Sweep varies one parameter. Check exactly one, or choose another method.");

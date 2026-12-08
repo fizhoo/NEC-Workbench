@@ -1,6 +1,7 @@
 #include "analysis/SolverInput.h"
 
 #include "analysis/PatternRequests.h"
+#include "analysis/SolveGroups.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
 #include "nec/NecWriter.h"
@@ -184,7 +185,8 @@ auto prepareSolverInput(std::string_view source, const model::ModelSetup& setup,
 {
     const auto compatibleSource = normalizeSolverDeck(source);
     if (setup.radiationPatterns.empty()
-        || radiationFrequencies.mode == FrequencyPlanMode::ModelSweep) {
+        || radiationFrequencies.mode == FrequencyPlanMode::ModelSweep
+        || changesModelBetweenSolves(compatibleSource)) {
         return compatibleSource;
     }
     const auto frequencies = frequencyPlanPoints(radiationFrequencies);
