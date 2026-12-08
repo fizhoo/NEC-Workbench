@@ -1,5 +1,6 @@
 #pragma once
 
+#include "analysis/AnalysisResult.h"
 #include "ui/analysis/AnalysisRunStore.h"
 
 #include <QDialog>
@@ -25,6 +26,7 @@ class Radiation3DView;
 class RadiationPatternView;
 class RadiationPerformanceView;
 class ResultsSummaryView;
+class SolveSelector;
 class SweepPlotsView;
 
 class RunReviewWindow final : public QDialog {
@@ -45,6 +47,8 @@ private:
     auto showConvergenceSession(const AnalysisRunRecord& record) -> bool;
     void setInputSnapshot(const QString& authoredSource, const QString& generatedDeck);
     void refreshInputSnapshot();
+    // Gives the result views one solve of the reviewed run, keeping the frequency it has.
+    void showReviewedSolve(int solve);
     void refreshFrequency();
     void present();
 
@@ -53,6 +57,7 @@ private:
     QLabel* statusLabel_{};
     QPushButton* openSnapshotButton_{};
     QComboBox* frequencyControl_{};
+    SolveSelector* solveControl_{};
     QWidget* frequencyBar_{};
     QTabWidget* tabs_{};
     ResultsSummaryView* summaryView_{};
@@ -74,6 +79,9 @@ private:
     AnalysisRunRecord record_;
     QString authoredSource_;
     QString generatedDeck_;
+    // The whole parsed run, every solve, while an analysis run is reviewed.
+    analysis::AnalysisResult reviewedRun_;
+    QString reviewedContext_;
     std::function<void(const QString&, const QString&, const QString&)> openSnapshotCallback_;
 };
 

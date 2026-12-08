@@ -1,6 +1,7 @@
 #include "analysis/OptimizationBaseline.h"
 
 #include "analysis/FrequencyComparison.h"
+#include "analysis/SolveGroups.h"
 #include "nec/NecParser.h"
 #include "nec/ParseNumber.h"
 
@@ -15,6 +16,7 @@
 #include <optional>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 
 namespace necwb::analysis {
 namespace {
@@ -143,6 +145,13 @@ auto optimizationResultCoverage(const AnalysisResult& result) -> OptimizationRes
             directionFingerprint(std::move(values))});
     }
     return coverage;
+}
+
+auto optimizationBaselineDescriptor(std::string modelFingerprint, std::string backend,
+    const AnalysisResult& result) -> OptimizationBaselineDescriptor
+{
+    return {std::move(modelFingerprint), std::move(backend),
+        optimizationResultCoverage(lastSolve(result))};
 }
 
 auto optimizationRadiationRequirements(std::string_view solverDeck)

@@ -1,4 +1,5 @@
 #include "SolverResultChecks.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/AnalysisResult.h"
 #include "analysis/FrequencyComparison.h"
 #include "ui/DisplayFormat.h"
@@ -13,6 +14,8 @@
 #include "ui/results/ResultFullView.h"
 #include "ui/results/ResultsColumn.h"
 #include "ui/results/ResultsController.h"
+#include "ui/results/SolveSelector.h"
+#include "ui/WorkbenchStatusBar.h"
 #include "ui/analysis/AnalysisSetupEditor.h"
 #include "ui/analysis/AnalysisRunStore.h"
 #include "ui/analysis/ResultsSummaryView.h"
@@ -114,6 +117,7 @@
 #include <QThread>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QMainWindow>
 #include <QStatusBar>
 
 #include <cstdlib>
@@ -6944,6 +6948,143 @@ auto main(int argc, char* argv[]) -> int
         }
         QSettings{}.remove(QStringLiteral("resultsColumn"));
     }
+    // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
+    // default, and a compact selector picks another; an ordinary run shows no selector. Live
+    // points solve the model as the deck ends, so they show only with the last solve.
+    NECWB_SMOKE_STEP();
+    {
+        QWidget host;
+        necwb::ui::ResultsController results(&host);
+        auto* column = results.column();
+        auto* hostLayout = new QHBoxLayout(&host);
+        hostLayout->addWidget(results.fullView(), 1);
+        hostLayout->addWidget(column);
+        host.resize(1100, 900);
+        host.show();
+        application.processEvents();
+        const auto resistance = [column] {
+            const auto* found = column->findChild<QLabel*>(QStringLiteral("resultsResistance"));
+            return found == nullptr ? QString{} : found->text();
+        };
+        auto* selector = column->findChild<necwb::ui::SolveSelector*>(QStringLiteral("resultsSolve"));
+        auto* frequency = column->findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+        necwb::analysis::AnalysisResult run;
+        const auto feed = [](double frequencyMHz, double ohms, int solve) {
+            necwb::analysis::FeedpointResult point{frequencyMHz, 1, 4, {1.0, 0.0},
+                {1.0 / ohms, 0.0}, {ohms, 0.0}, 0.5 / ohms};
+            point.solve = solve;
+            return point;
+        };
+        run.feedpoints = {feed(13.5, 65.0, 0), feed(14.0, 72.0, 0), feed(14.5, 79.0, 0),
+            feed(14.0, 172.0, 1)};
+        run.solveChanges = {{}, {"LD", "EX"}};
+        results.setResults(necwb::ui::ResultData::make(run), QStringLiteral("two-solves"), {});
+        application.processEvents();
+        const auto lastByDefault = selector != nullptr && selector->isVisibleTo(column)
+            && selector->count() == 2 && selector->currentIndex() == 1
+            && selector->itemText(1) == QStringLiteral("Solve 2 · after LD, EX")
+            && results.selectedSolve() == 1 && results.data()->result().feedpoints.size() == 1
+            && frequency->count() == 1 && resistance().startsWith(QStringLiteral("172"));
+        // The box stays as narrow as "Solve 9/9", whatever its list holds.
+        const auto compact = selector != nullptr
+            && selector->sizeHint().width() < selector->fontMetrics().horizontalAdvance(
+                selector->itemText(1)) + 40;
+        if (selector != nullptr) selector->setCurrentIndex(0);
+        application.processEvents();
+        const auto firstPicked = results.selectedSolve() == 0
+            && results.data()->result().feedpoints.size() == 3 && frequency->count() == 3
+            && frequency->currentData().toDouble() == 14.0
+            && resistance().startsWith(QStringLiteral("72"));
+        results.setResults(necwb::ui::ResultData::make(run), QStringLiteral("two-solves"), {});
+        const auto choiceKept = results.selectedSolve() == 0;
+        necwb::analysis::AnalysisResult point;
+        point.feedpoints = {feed(14.0, 100.0, 0)};
+        results.setLivePoint(point, 14.0);
+        application.processEvents();
+        const auto liveHiddenOnEarlierSolve = resistance().startsWith(QStringLiteral("72"));
+        results.setSolve(1);
+        application.processEvents();
+        const auto liveOnLastSolve = resistance().startsWith(QStringLiteral("100"));
+        results.setResults(necwb::ui::ResultData::make(
+            necwb::analysis::resultForSolve(run, 0)), QStringLiteral("one-solve"), {});
+        application.processEvents();
+        const auto ordinaryHidden = selector != nullptr && !selector->isVisibleTo(column)
+            && results.data()->result().feedpoints.size() == 3;
+
+        // Run Review shows the same selector, at the last solve.
+        QTemporaryDir reviewDirectory;
+        QFile reviewOutput(QDir(reviewDirectory.path()).filePath(QStringLiteral("model.out")));
+        const auto written = reviewOutput.open(QIODevice::WriteOnly) && reviewOutput.write(
+            " FREQUENCY : 1.4000E+01 MHz\n"
+            " ANTENNA INPUT PARAMETERS\n"
+            " 1 4 1.0E+00 0.0E+00 1.0E-02 0.0E+00 7.2E+01 0.0E+00 0 0 5.0E-03\n"
+            "\n"
+            "  DATA CARD No:   4 LD   0     1     4     4  1.00000E+02\n"
+            " FREQUENCY : 1.4000E+01 MHz\n"
+            " ANTENNA INPUT PARAMETERS\n"
+            " 1 4 1.0E+00 0.0E+00 5.0E-03 0.0E+00 1.72E+02 0.0E+00 0 0 2.5E-03\n"
+            "\n") > 0;
+        reviewOutput.close();
+        necwb::ui::AnalysisRunRecord record;
+        record.directory = reviewDirectory.path();
+        necwb::ui::RunReviewWindow review;
+        const auto reviewLoaded = written && review.showRun(record, QStringLiteral("active.nec"));
+        application.processEvents();
+        auto* reviewSolve = review.findChild<necwb::ui::SolveSelector*>(
+            QStringLiteral("runReviewSolve"));
+        const auto reviewSelector = reviewLoaded && reviewSolve != nullptr
+            && reviewSolve->isVisibleTo(&review) && reviewSolve->currentIndex() == 1
+            && reviewSolve->itemText(1) == QStringLiteral("Solve 2 · after LD");
+        review.close();
+
+        const std::array checks{std::pair{"last by default", lastByDefault},
+            std::pair{"compact", compact}, std::pair{"first picked", firstPicked},
+            std::pair{"choice kept", choiceKept},
+            std::pair{"live hidden on an earlier solve", liveHiddenOnEarlierSolve},
+            std::pair{"live on the last solve", liveOnLastSolve},
+            std::pair{"ordinary run hidden", ordinaryHidden},
+            std::pair{"run review selector", reviewSelector}};
+        for (const auto& [name, passed] : checks) {
+            if (passed) continue;
+            std::fprintf(stderr, "solve selector %s failed: R \"%s\", solve %d\n", name,
+                qUtf8Printable(resistance()), results.selectedSolve());
+            return NECWB_SMOKE_FAILURE("solve selector");
+        }
+        QSettings{}.remove(QStringLiteral("resultsColumn"));
+    }
+    // A temporary status message, such as "Live: 14 MHz solved in 0.12 s", is painted over the
+    // file name's place and gives it back when it ends.
+    NECWB_SMOKE_STEP();
+    {
+        QMainWindow window;
+        auto* bar = new necwb::ui::WorkbenchStatusBar(&window);
+        window.setStatusBar(bar);
+        bar->setFileStatus(QStringLiteral("model.nec"), {});
+        window.resize(900, 300);
+        window.show();
+        application.processEvents();
+        const auto render = [bar] {
+            QImage image(bar->size(), QImage::Format_RGB32);
+            image.fill(Qt::white);
+            bar->render(&image);
+            return image;
+        };
+        const auto without = render();
+        const QString message = QStringLiteral("Live: 14 MHz solved in 0.12 s");
+        bar->showMessage(message, 5000);
+        application.processEvents();
+        const auto with = render();
+        auto* file = bar->findChild<QLabel*>(QStringLiteral("statusFile"));
+        const auto shown = file != nullptr && bar->currentMessage() == message && with != without
+            && !file->isVisible();
+        bar->clearMessage();
+        application.processEvents();
+        const auto restored = file != nullptr && file->isVisible() && render() == without;
+        if (!shown || !restored) {
+            std::fprintf(stderr, "status message shown %d, file restored %d\n", shown, restored);
+            return NECWB_SMOKE_FAILURE("status message");
+        }
+    }
     // The start panel: its buttons trigger New, Open and Open Example, its recent list shows
     // file, folder and when each was opened, opens a row when activated, and is no taller
     // than its rows.
@@ -7979,7 +8120,9 @@ auto main(int argc, char* argv[]) -> int
         && reviewActiveModel != nullptr
         && reviewActiveModel->text().contains(QStringLiteral("active-model.nec"))
         && reviewSnapshot != nullptr && !reviewSnapshot->isHidden()
-        && reviewUnusedInputPage != nullptr && reviewUnusedInputPage->isHidden();
+        && reviewUnusedInputPage != nullptr && reviewUnusedInputPage->isHidden()
+        // One solve: no solve selector.
+        && !runReview.findChild<QWidget*>(QStringLiteral("runReviewSolve"))->isVisibleTo(&runReview);
     auto* priorReviewPage = reviewTabs == nullptr ? nullptr : reviewTabs->currentWidget();
     necwb::ui::AnalysisRunStore defaultReviewStore;
     auto reviewOptimizationSession = defaultReviewStore.create(QStringLiteral("nec2"),

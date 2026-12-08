@@ -5,6 +5,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/ElidedLabel.h"
 #include "ui/FrequencyStepping.h"
+#include "ui/results/SolveSelector.h"
 
 #include <QComboBox>
 #include <QEvent>
@@ -51,6 +52,8 @@ KeyNumberStrip::KeyNumberStrip(QWidget* parent) : QWidget(parent)
     frequency_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     frequency_->setMinimumContentsLength(10);
     frequencyRow->addWidget(frequency_, 1);
+    solve_ = new SolveSelector(this);
+    frequencyRow->addWidget(solve_);
     stale_ = new QLabel(tr("STALE"), this);
     stale_->setObjectName(QStringLiteral("resultsStale"));
     stale_->setStyleSheet(QStringLiteral("color: palette(mid); font-weight: bold;"));

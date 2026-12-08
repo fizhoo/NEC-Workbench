@@ -64,6 +64,10 @@ struct OptimizationBaselineCompatibility {
 [[nodiscard]] auto optimizationModelFingerprint(std::string_view resolvedDeck) -> std::string;
 [[nodiscard]] auto optimizationResultCoverage(const AnalysisResult& result)
     -> OptimizationResultCoverage;
+// A run as an optimization baseline: its last solve's coverage, which is the model as the
+// deck ends and what candidates solve, not the coverage of every solve in the run.
+[[nodiscard]] auto optimizationBaselineDescriptor(std::string modelFingerprint,
+    std::string backend, const AnalysisResult& result) -> OptimizationBaselineDescriptor;
 [[nodiscard]] auto optimizationRadiationRequirements(std::string_view solverDeck)
     -> std::vector<RadiationCoverage>;
 [[nodiscard]] auto evaluateOptimizationBaseline(

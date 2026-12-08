@@ -2,6 +2,7 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "nec/NecModelConverter.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
@@ -14,6 +15,7 @@
 #include "ui/analysis/ResultsSummaryView.h"
 #include "ui/analysis/SweepPlotsView.h"
 #include "ui/optimization/OptimizationWorkspace.h"
+#include "ui/results/SolveSelector.h"
 
 #include <QCloseEvent>
 #include <QApplication>
@@ -30,6 +32,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QUrl>
@@ -37,6 +40,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -92,6 +96,10 @@ RunReviewWindow::RunReviewWindow(QWidget* parent)
     stepThroughFrequencies(frequencyControl_);
     frequencyControl_->setMinimumContentsLength(18);
     frequencyLayout->addWidget(frequencyControl_);
+    solveControl_ = new SolveSelector(frequencyBar_);
+    solveControl_->setObjectName(QStringLiteral("runReviewSolve"));
+    solveControl_->setSolveChangedCallback([this](int solve) { showReviewedSolve(solve); });
+    frequencyLayout->addWidget(solveControl_);
     frequencyLayout->addStretch();
 
     tabs_ = new QTabWidget(this);
@@ -250,38 +258,21 @@ auto RunReviewWindow::showAnalysisRun(const AnalysisRunRecord& record,
         const auto document = nec::NecParser{}.parse(generatedDeck_.toStdString());
         archivedModel = nec::NecModelConverter{}.convert(document).model;
     }
-    summaryView_->setResults(result, context);
     summaryView_->setHistoricalInputSnapshot(authoredSource_, generatedDeck_);
-    const auto data = ResultData::make(result);
-    impedanceView_->setResults(data, context);
-    sweepPlotsView_->setResults(data, context);
     currentsView_->setModel(archivedModel);
-    currentsView_->setResults(data, context);
-    radiationPatternView_->setResults(data, context);
     radiation3DView_->setModel(archivedModel);
-    radiation3DView_->setResults(data, context);
-    radiationPerformanceView_->setResults(data, context);
     tabs_->addTab(summaryView_, tr("Summary"));
     if (!result.feedpoints.empty()) tabs_->addTab(impedancePage_, tr("Impedance"));
     if (!result.currents.empty()) tabs_->addTab(currentsView_, tr("Currents"));
     if (!result.radiation.empty()) tabs_->addTab(radiationPage_, tr("Radiation"));
     tabs_->addTab(rawOutput_, tr("Raw Output"));
 
-    std::vector<double> frequencies;
-    const auto addFrequency = [&frequencies](double frequency) {
-        if (std::ranges::none_of(frequencies, [frequency](double existing) {
-                return nearlyEqual(existing, frequency);
-            })) frequencies.push_back(frequency);
-    };
-    for (const auto& value : result.feedpoints) addFrequency(value.frequencyMHz);
-    for (const auto& value : result.currents) addFrequency(value.frequencyMHz);
-    for (const auto& value : result.radiation) addFrequency(value.frequencyMHz);
-    std::ranges::sort(frequencies);
+    reviewedRun_ = result;
+    reviewedContext_ = context;
     frequencyControl_->clear();
-    for (const auto frequency : frequencies)
-        frequencyControl_->addItem(tr("%1 MHz").arg(frequency, 0, 'f', 3), frequency);
-    frequencyBar_->setVisible(!frequencies.empty());
-    if (!frequencies.empty()) refreshFrequency();
+    const auto lastSolve = std::max(0, analysis::solveCount(result) - 1);
+    solveControl_->setSolves(result, lastSolve);
+    showReviewedSolve(lastSolve);
     const auto loaded = analysis::hasUsableResults(result);
     statusLabel_->setText(loaded
         ? tr("Archived analysis results · read-only")
@@ -374,6 +365,44 @@ void RunReviewWindow::refreshInputSnapshot()
     inputText_->setPlainText(source == QStringLiteral("authored") ? authoredSource_
         : source == QStringLiteral("generated") ? generatedDeck_
         : tr("No archived input deck is available for this run."));
+}
+
+void RunReviewWindow::showReviewedSolve(int solve)
+{
+    const auto shown = analysis::solveCount(reviewedRun_) > 1
+        ? analysis::resultForSolve(reviewedRun_, solve) : reviewedRun_;
+    summaryView_->setResults(shown, reviewedContext_);
+    const auto data = ResultData::make(shown);
+    impedanceView_->setResults(data, reviewedContext_);
+    sweepPlotsView_->setResults(data, reviewedContext_);
+    currentsView_->setResults(data, reviewedContext_);
+    radiationPatternView_->setResults(data, reviewedContext_);
+    radiation3DView_->setResults(data, reviewedContext_);
+    radiationPerformanceView_->setResults(data, reviewedContext_);
+
+    std::vector<double> frequencies;
+    const auto addFrequency = [&frequencies](double frequency) {
+        if (std::ranges::none_of(frequencies, [frequency](double existing) {
+                return nearlyEqual(existing, frequency);
+            })) frequencies.push_back(frequency);
+    };
+    for (const auto& value : shown.feedpoints) addFrequency(value.frequencyMHz);
+    for (const auto& value : shown.currents) addFrequency(value.frequencyMHz);
+    for (const auto& value : shown.radiation) addFrequency(value.frequencyMHz);
+    std::ranges::sort(frequencies);
+    const auto previous = frequencyControl_->currentIndex() >= 0
+        ? std::optional{frequencyControl_->currentData().toDouble()} : std::nullopt;
+    {
+        const QSignalBlocker blocker(frequencyControl_);
+        frequencyControl_->clear();
+        for (const auto frequency : frequencies) {
+            frequencyControl_->addItem(tr("%1 MHz").arg(frequency, 0, 'f', 3), frequency);
+            if (previous && nearlyEqual(*previous, frequency))
+                frequencyControl_->setCurrentIndex(frequencyControl_->count() - 1);
+        }
+    }
+    frequencyBar_->setVisible(!frequencies.empty());
+    if (!frequencies.empty()) refreshFrequency();
 }
 
 void RunReviewWindow::refreshFrequency()

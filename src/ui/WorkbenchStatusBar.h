@@ -12,7 +12,8 @@ class QToolButton;
 namespace necwb::ui {
 
 // One-line status: the model file on the left; backend, loaded result frequencies, run state,
-// and model check counts on the right. Temporary messages still use showMessage().
+// and model check counts on the right. A temporary message (showMessage()) takes the file's
+// place while it shows.
 class WorkbenchStatusBar final : public QStatusBar {
     Q_OBJECT
 

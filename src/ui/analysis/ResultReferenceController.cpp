@@ -3,6 +3,7 @@
 #include "ui/SolverLocator.h"
 
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/ReferenceRunSelection.h"
 #include "model/ModelSetup.h"
 #include "nec/NecParser.h"
@@ -85,8 +86,9 @@ auto ResultReferenceController::data() const -> ResultData::Pointer
 
     const auto output = readFile(QDir(reference_->directory).filePath(QStringLiteral("model.out")));
     if (output.isEmpty()) return nullptr;
-    auto parsed = analysis::NecOutputParser{}.parse(
-        std::string_view(output.constData(), static_cast<std::size_t>(output.size())));
+    // An overlay compares one solve: the reference run's last, the model as its deck ends.
+    auto parsed = analysis::lastSolve(analysis::NecOutputParser{}.parse(
+        std::string_view(output.constData(), static_cast<std::size_t>(output.size()))));
     const auto source = readFile(
         QDir(reference_->directory).filePath(QStringLiteral("model.source.nec")));
     if (!source.isEmpty()) {

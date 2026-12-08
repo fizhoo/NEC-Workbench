@@ -1,0 +1,13 @@
+CM two wires sharing tag 1; PT prints absolute segment 3, then absolute segment 8
+CE
+GW 1 5 0 -5.2 10 0 5.2 10 0.001
+GW 1 5 0 -5.2 12 0 5.2 12 0.001
+GE 0
+EX 0 0 3 0 1 0
+PT 0 0 3 3
+FR 0 1 0 0 14 0
+XQ
+PT 0 0 8 8
+FR 0 1 0 0 14 0
+XQ
+EN

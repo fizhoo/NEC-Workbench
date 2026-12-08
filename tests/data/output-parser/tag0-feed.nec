@@ -1,0 +1,8 @@
+CM one wire on tag 0, fed at absolute segment 4: the source's (tag, seg) is (0, 4)
+CE
+GW 0 7 0 -5.2 10 0 5.2 10 0.001
+GE 0
+EX 0 0 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

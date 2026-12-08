@@ -9,6 +9,7 @@
 #include "analysis/AnalysisResult.h"
 #include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
+#include "analysis/SolveGroups.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
 
@@ -212,7 +213,8 @@ void OptimizationWorkspace::setLatestAnalysisResult(
     const analysis::AnalysisResult& result)
 {
     if (historicalSession_) return;
-    setLatestRadiation(result.radiation);
+    // A deck that solves again after changing the model: its last solve is the model.
+    setLatestRadiation(analysis::lastSolve(result).radiation);
     maximumGainSearchRequested_ = false;
     maximumGainDirectionStale_ = false;
     const auto objective = selectedObjective();
@@ -664,7 +666,7 @@ void OptimizationWorkspace::setOptimizationBaseline(const AnalysisRunRecord& rec
 {
     if (historicalSession_) return;
     baselineRecord_ = record;
-    baselineResult_ = result;
+    baselineResult_ = analysis::lastSolve(result);
     updateBaselineState();
     updateComparisonCandidate();
     updateReadiness();
@@ -726,13 +728,10 @@ void OptimizationWorkspace::updateBaselineState()
 {
     std::optional<analysis::OptimizationBaselineDescriptor> descriptor;
     if (baselineRecord_ && baselineResult_) {
-        analysis::OptimizationResultCoverage coverage;
-        coverage.referenceImpedanceOhms = baselineRecord_->referenceImpedanceOhms;
-        coverage.impedanceFrequenciesMHz = baselineRecord_->impedanceFrequenciesMHz;
-        coverage.radiation = baselineRecord_->radiationCoverage;
-        descriptor = analysis::OptimizationBaselineDescriptor{
+        // From the last solve, not the record, whose coverage spans every solve of the run.
+        descriptor = analysis::optimizationBaselineDescriptor(
             baselineRecord_->modelFingerprint.toStdString(),
-            baselineRecord_->backend.toStdString(), std::move(coverage)};
+            baselineRecord_->backend.toStdString(), *baselineResult_);
     }
     baselineCompatibility_ = analysis::evaluateOptimizationBaseline(
         descriptor, baselineRequirements(currentStudySetup()));

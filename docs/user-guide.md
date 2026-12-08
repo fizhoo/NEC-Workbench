@@ -709,6 +709,15 @@ windows open. From top to bottom it shows:
   steps this way, including Raw output, the pattern views and Run Review. In the
   pattern views Left and Right still step the cut angle unless the frequency list has
   focus.
+- **Solve 2/2** — beside **At:**, only for a deck that solves the same frequency again
+  after changing the model, such as `FR`, `XQ`, `LD`, `FR`, `XQ`. Each solve is one state
+  of the model; its list names the cards read before it (**Solve 2 · after LD, EX**). Every
+  view shows the chosen solve, so SWR across frequency never mixes two of them. A new run
+  shows the last solve, the model as the deck ends, unless it has as many solves as the
+  last run, which keeps the choice. Live values belong to the last solve and show only
+  with it. The same solution printed twice (a later `FR` at a frequency already solved,
+  with nothing changed) is one solve. Run Review has the same selector; overlays, the
+  optimizer and Segmentation Convergence use the last solve.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
   at the selected frequency, then the band's minimum SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more

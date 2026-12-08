@@ -15,8 +15,8 @@ namespace necwb::ui {
 class ResultFullView;
 class ResultsColumn;
 
-// Owns the displayed run and the one selected frequency, and keeps the results column, the
-// full view and the status bar on them together.
+// Owns the displayed run, its one selected solve and frequency, and keeps the results column,
+// the full view and the status bar on them together.
 class ResultsController final {
 public:
     explicit ResultsController(QWidget* parent);
@@ -28,6 +28,7 @@ public:
 
     [[nodiscard]] auto column() const -> ResultsColumn* { return column_; }
     [[nodiscard]] auto fullView() const -> ResultFullView* { return fullView_; }
+    // The selected solve of the run (the whole run when its deck solves once).
     [[nodiscard]] auto data() const -> const ResultData::Pointer& { return state_.data; }
     [[nodiscard]] auto referenceImpedanceOhms() const -> double
     {
@@ -35,7 +36,11 @@ public:
     }
 
     // Keeps the selected frequency when the new run has it; otherwise selects minimum SWR.
+    // Shows the run's last solve, or keeps the selected one when the run has as many solves.
     void setResults(ResultData::Pointer data, QString context, model::AntennaModel model);
+    // Shows one solve (0-based) of a run whose deck solves again after changing the model.
+    void setSolve(int solve);
+    [[nodiscard]] auto selectedSolve() const -> int { return solve_; }
     // Also forgets the selected frequency, so the next run starts at its minimum SWR.
     void clear();
     void setStale(bool stale);
@@ -50,7 +55,8 @@ public:
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
         const LiveSolve::Solver& solver);
     // A live solve at one frequency, for the results column only: the strip and thumbnails
-    // show it, while data(), the full view, exports and overlays keep the last full run.
+    // show it, while data(), the full view, exports and overlays keep the last full run. It
+    // solves the model as the deck ends, so it shows only while the run's last solve does.
     void setLivePoint(const analysis::AnalysisResult& point, double frequencyMHz);
     // Cancels a live solve and drops the live points, as when the deck changes.
     void clearLivePoints();
@@ -75,10 +81,18 @@ public:
     void setColumnChangedCallback(std::function<void(const ResultState&, bool)> callback);
 
 private:
+    void showSelectedSolve();
+    void keepOrPickFrequency();
+    [[nodiscard]] auto showingLastSolve() const -> bool { return solve_ >= solveCount_ - 1; }
     void refresh();
     void refreshStrip();
 
     ResultState state_;
+    // The whole run, every solve, and its last solve, which live points belong to.
+    ResultData::Pointer run_{ResultData::empty()};
+    ResultData::Pointer lastSolveData_{ResultData::empty()};
+    int solveCount_{};
+    int solve_{};
     // What the results column shows: the full run with any live points merged in.
     ResultState columnState_;
     // The full run with the live points in place of its own at their frequencies.

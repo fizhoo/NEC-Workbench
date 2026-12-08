@@ -1,0 +1,10 @@
+CM the tag 0 wire solved at 14 MHz, then printed again with nothing changed
+CE
+GW 0 7 0 -5.2 10 0 5.2 10 0.001
+GE 0
+EX 0 0 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+FR 0 1 0 0 14 0
+XQ
+EN
