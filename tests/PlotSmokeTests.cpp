@@ -21,6 +21,7 @@
 #include "ui/analysis/ResultsSummaryView.h"
 #include "ui/analysis/RunReviewWindow.h"
 #include "ui/bottom/RunHistoryView.h"
+#include "ui/analysis/AverageGainArchive.h"
 #include "ui/analysis/AverageGainResultsView.h"
 #include "ui/analysis/AnalysisRequestEditor.h"
 #include "ui/analysis/ConvergenceWorkspace.h"
@@ -7161,6 +7162,114 @@ auto main(int argc, char* argv[]) -> int
             return NECWB_SMOKE_FAILURE("solve selector");
         }
         QSettings{}.remove(QStringLiteral("resultsColumn"));
+    }
+    // An archived Average Gain Test shows the assessment stored in agt.json when it ran, even
+    // where today's rules would classify the archived gain differently; an archive without
+    // stored values (a version 1 display name parses too) is recalculated from its output.
+    NECWB_SMOKE_STEP();
+    {
+        const auto archivedRun = [&](const QString& directory, const QByteArray& gainLine,
+                                     const std::function<bool(const QString&)>& writeMetadata) {
+            QFile output(QDir(directory).filePath(QStringLiteral("model.out")));
+            const auto written = output.open(QIODevice::WriteOnly)
+                && output.write(" AVERAGE POWER GAIN: " + gainLine
+                       + " - SOLID ANGLE USED IN AVERAGING: (+4.0000)*PI STERADIANS\n") > 0;
+            output.close();
+            return written && writeMetadata(directory);
+        };
+        struct Shown {
+            bool loaded{};
+            QString classification, gain, frequency, environment, solidAngle, status;
+        };
+        const auto review = [&](const QString& directory) {
+            necwb::ui::AnalysisRunRecord record;
+            record.directory = directory;
+            record.runType = QStringLiteral("average-gain-test");
+            necwb::ui::RunReviewWindow window;
+            Shown shown;
+            shown.loaded = window.showRun(record, QStringLiteral("active.nec"));
+            application.processEvents();
+            const necwb::ui::AverageGainResultsView* view = nullptr;
+            for (const auto* child : window.findChildren<QWidget*>())
+                if (const auto* found = dynamic_cast<const necwb::ui::AverageGainResultsView*>(child))
+                    view = found;
+            const auto* table = view != nullptr ? view->findChild<QTableWidget*>() : nullptr;
+            const auto cell = [table](int row) {
+                return table != nullptr ? table->item(row, 1)->text() : QString{};
+            };
+            shown.classification = cell(0);
+            shown.gain = cell(1);
+            shown.frequency = cell(5);
+            shown.environment = cell(6);
+            shown.solidAngle = cell(7);
+            if (const auto* label = window.findChild<QLabel*>(QStringLiteral("runReviewStatus")))
+                shown.status = label->text();
+            window.close();
+            return shown;
+        };
+        const auto writeJson = [](const QString& directory, const QByteArray& json) {
+            return necwb::ui::writeFile(QDir(directory).filePath(QStringLiteral("agt.json")), json);
+        };
+
+        // Version 1 stored the display name; recalculating 0.5 would give Questionable.
+        QTemporaryDir versionOne;
+        const auto versionOneWritten = archivedRun(versionOne.path(), "5.00000E-01",
+            [&](const QString& directory) {
+                return writeJson(directory, R"({"version": 1, "frequencyMHz": 7.1,
+                    "environment": "free-space", "expectedGain": 1.0, "averagePowerGain": 0.5,
+                    "normalizedGain": 0.5, "gainAdjustmentDb": 3.0103, "classification": "Pass",
+                    "solidAnglePi": 4.0})");
+            });
+        const auto storedV1 = review(versionOne.path());
+
+        // Version 2, as the AGT writes it now; recalculating would give Questionable (0.25).
+        QTemporaryDir versionTwo;
+        const auto versionTwoWritten = archivedRun(versionTwo.path(), "5.00000E-01",
+            [](const QString& directory) {
+                return necwb::ui::writeAverageGainArchive(directory, 14.1,
+                    necwb::analysis::AverageGainEnvironment::PerfectGround,
+                    necwb::analysis::AverageGainAssessment{0.5, 2.0, 0.95, 0.2228,
+                        necwb::analysis::AverageGainClassification::Usable});
+            });
+        const auto storedV2 = review(versionTwo.path());
+
+        // Only the frequency and environment, as written when a test starts.
+        QTemporaryDir older;
+        const auto olderWritten = archivedRun(older.path(), "9.97119E-01",
+            [](const QString& directory) {
+                return necwb::ui::writeAverageGainArchive(directory, 21.2,
+                    necwb::analysis::AverageGainEnvironment::FreeSpace);
+            });
+        const auto recalculated = review(older.path());
+
+        const auto storedRead = QStringLiteral("Archived Average Gain Test · read-only");
+        const std::array checks{
+            std::pair{"version 1 stored", versionOneWritten && storedV1.loaded
+                && storedV1.classification == QStringLiteral("Pass")
+                && storedV1.gain == necwb::ui::formatDecimal(0.5)
+                && storedV1.frequency.startsWith(necwb::ui::formatDecimal(7.1))
+                && storedV1.solidAngle.startsWith(necwb::ui::formatDecimal(4.0))
+                && storedV1.status == storedRead},
+            std::pair{"version 2 stored", versionTwoWritten && storedV2.loaded
+                && storedV2.classification == QStringLiteral("Usable")
+                && storedV2.gain == necwb::ui::formatDecimal(0.5)
+                && storedV2.frequency.startsWith(necwb::ui::formatDecimal(14.1))
+                && storedV2.environment.startsWith(QStringLiteral("Perfect ground"))
+                && storedV2.solidAngle == QStringLiteral("Not reported")
+                && storedV2.status == storedRead},
+            std::pair{"recalculated", olderWritten && recalculated.loaded
+                && recalculated.classification == QStringLiteral("Pass")
+                && recalculated.gain == necwb::ui::formatDecimal(0.997119)
+                && recalculated.frequency.startsWith(necwb::ui::formatDecimal(21.2))
+                && recalculated.status.contains(QStringLiteral("recalculated"))}};
+        for (const auto& [name, passed] : checks) {
+            if (passed) continue;
+            std::fprintf(stderr, "archived AGT %s failed: %s / %s / %s / %s / %s\n", name,
+                qUtf8Printable(storedV1.classification), qUtf8Printable(storedV2.classification),
+                qUtf8Printable(recalculated.classification), qUtf8Printable(storedV2.solidAngle),
+                qUtf8Printable(recalculated.status));
+            return NECWB_SMOKE_FAILURE("archived AGT");
+        }
     }
     // A temporary status message, such as "Live: 14 MHz solved in 0.12 s", is painted over the
     // file name's place and gives it back when it ends.

@@ -45,4 +45,3 @@ guide and architecture rather than this list.
 ## Known Gaps
 
 - Save writes the editor's text, so a CRLF deck saved on Linux comes back with LF line endings
-- `agt.json` stores the classification as translated display text rather than a stable id

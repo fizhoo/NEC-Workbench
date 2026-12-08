@@ -4,7 +4,6 @@
 
 #include <optional>
 #include <span>
-#include <string_view>
 
 namespace necwb::analysis {
 
@@ -21,7 +20,6 @@ enum class OptimizationPresetId {
 
 struct OptimizationPresetDefinition {
     OptimizationPresetId id{};
-    std::string_view stableId;
     bool requiresDirectionalSetup{};
 };
 
@@ -32,7 +30,6 @@ struct OptimizationPresetParameters {
 
 [[nodiscard]] auto optimizationPresetDefinitions()
     -> std::span<const OptimizationPresetDefinition>;
-[[nodiscard]] auto optimizationPresetStableId(OptimizationPresetId id) -> std::string_view;
 [[nodiscard]] auto optimizationPresetObjective(OptimizationPresetId id,
     const OptimizationPresetParameters& parameters = {})
     -> std::optional<OptimizationObjectiveSpec>;

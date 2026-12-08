@@ -20,7 +20,9 @@ NEC or optimization behavior in widgets.
 `NecDocument` preserves source lines, comments, whitespace, line endings, and
 unknown extensions. Raw Source and the card tables are two views of this same
 document. Structured edits replace only mapped lines and enter the shared
-Undo/Redo history.
+Undo/Redo history. Line endings are kept in memory only: File › Save writes the editor's
+text in text mode, so a saved file takes the platform's newline convention rather than the
+one it was opened with (a CRLF deck saved on Linux comes back with LF).
 
 `AntennaModel` is a checked semantic view used for geometry, attachment markers,
 validation, and rendering. It does not replace the source deck. Unsupported
@@ -171,6 +173,14 @@ The static checker covers geometry/control-card ordering, segment length,
 thin-wire ratios, source placement, adjoining segmentation, and large junctions.
 Average Gain Test and segmentation convergence are solver-backed studies with
 their own archived artifacts; they are not inferred from static checks.
+An AGT run's `agt.json` (`ui/analysis/AverageGainArchive`) holds the frequency and
+environment from the start of the test and, once it completes, the assessment: average
+power gain, expected and normalized gain, gain adjustment, solid angle and the
+classification as a stable id (`analysis::averageGainClassificationId`; version 1 stored
+the English display name, which still parses). Run Review shows that stored assessment as
+it was, so a historical run never changes when the classification rules do; only an
+archive without those values is recalculated from its `model.out`, and the status line
+says so.
 
 Automatic Segmentation is an explicit preview-and-apply operation. It changes
 `GW` segment counts and remaps supported `EX`, `LD`, `TL`, and `NT` attachments by

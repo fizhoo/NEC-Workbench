@@ -2,6 +2,7 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "analysis/SegmentCurrentDisplay.h"
+#include "model/ModelBounds.h"
 #include "model/WireGeometry.h"
 #include "ui/DisplayFormat.h"
 #include "ui/FlowLayout.h"
@@ -218,18 +219,11 @@ auto pointToSegmentDistance(const QPointF& point, const QPointF& start, const QP
 
 auto resultModelExtentFromOrigin(const model::AntennaModel& model) -> double
 {
-    auto extent = 1.0e-12;
-    for (const auto& wire : model.wires()) {
-        for (auto index = std::size_t{}; index < model::wirePathPointCount(wire); ++index) {
-            const auto& point = model::wirePathPoint(wire, index);
-            extent = std::max({extent, std::abs(point.x), std::abs(point.y), std::abs(point.z)});
-        }
-    }
-    for (const auto& patch : model.surfacePatches()) {
-        for (const auto& point : patch.corners)
-            extent = std::max({extent, std::abs(point.x), std::abs(point.y), std::abs(point.z)});
-    }
-    return extent;
+    const auto bounds = model::modelBounds(model);
+    if (!bounds) return 1.0e-12;
+    const auto& [low, high] = *bounds;
+    return std::max({1.0e-12, std::abs(low.x), std::abs(low.y), std::abs(low.z),
+        std::abs(high.x), std::abs(high.y), std::abs(high.z)});
 }
 
 auto PatternPlacement::toDisplay(const model::Point3D& point, double size) const -> model::Point3D
@@ -241,24 +235,12 @@ auto PatternPlacement::toDisplay(const model::Point3D& point, double size) const
 
 auto patternPlacement(const model::AntennaModel& model) -> PatternPlacement
 {
-    std::optional<model::Point3D> low, high;
-    const auto include = [&](const model::Point3D& point) {
-        if (!low) {
-            low = high = point;
-            return;
-        }
-        low = model::Point3D{std::min(low->x, point.x), std::min(low->y, point.y), std::min(low->z, point.z)};
-        high = model::Point3D{std::max(high->x, point.x), std::max(high->y, point.y), std::max(high->z, point.z)};
-    };
-    for (const auto& wire : model.wires())
-        for (auto index = std::size_t{}; index < model::wirePathPointCount(wire); ++index)
-            include(model::wirePathPoint(wire, index));
-    for (const auto& patch : model.surfacePatches())
-        for (const auto& point : patch.corners) include(point);
-    if (!low) return {};
-    const auto halfSize = std::max({(high->x - low->x) / 2.0, (high->y - low->y) / 2.0,
-        (high->z - low->z) / 2.0, 1.0e-12});
-    return {{(low->x + high->x) / 2.0, (low->y + high->y) / 2.0, (low->z + high->z) / 2.0}, halfSize};
+    const auto bounds = model::modelBounds(model);
+    if (!bounds) return {};
+    const auto& [low, high] = *bounds;
+    const auto halfSize = std::max({(high.x - low.x) / 2.0, (high.y - low.y) / 2.0,
+        (high.z - low.z) / 2.0, 1.0e-12});
+    return {{(low.x + high.x) / 2.0, (low.y + high.y) / 2.0, (low.z + high.z) / 2.0}, halfSize};
 }
 
 auto radiationAnglesCoverCircle(const std::vector<QPointF>& samples) -> bool

@@ -1,20 +1,19 @@
 #include "analysis/OptimizationPreset.h"
 
 #include <array>
-#include <ranges>
 
 namespace necwb::analysis {
 namespace {
 
 constexpr std::array Presets{
-    OptimizationPresetDefinition{OptimizationPresetId::MinimizeSwr, "minimize-swr", false},
-    OptimizationPresetDefinition{OptimizationPresetId::SwrLimit, "swr-limit", false},
-    OptimizationPresetDefinition{OptimizationPresetId::FeedpointMatch, "feedpoint-match", false},
-    OptimizationPresetDefinition{OptimizationPresetId::PeakGain, "peak-gain", true},
-    OptimizationPresetDefinition{OptimizationPresetId::FrontToBack, "front-to-back", true},
-    OptimizationPresetDefinition{OptimizationPresetId::FrontToRear, "front-to-rear", true},
-    OptimizationPresetDefinition{OptimizationPresetId::SwrAndGain, "swr-and-gain", true},
-    OptimizationPresetDefinition{OptimizationPresetId::Custom, "custom", false},
+    OptimizationPresetDefinition{OptimizationPresetId::MinimizeSwr, false},
+    OptimizationPresetDefinition{OptimizationPresetId::SwrLimit, false},
+    OptimizationPresetDefinition{OptimizationPresetId::FeedpointMatch, false},
+    OptimizationPresetDefinition{OptimizationPresetId::PeakGain, true},
+    OptimizationPresetDefinition{OptimizationPresetId::FrontToBack, true},
+    OptimizationPresetDefinition{OptimizationPresetId::FrontToRear, true},
+    OptimizationPresetDefinition{OptimizationPresetId::SwrAndGain, true},
+    OptimizationPresetDefinition{OptimizationPresetId::Custom, false},
 };
 
 auto emptyObjective(const OptimizationPresetParameters& parameters)
@@ -53,13 +52,6 @@ void configureDirectionalObjective(OptimizationObjectiveSpec& objective)
 auto optimizationPresetDefinitions() -> std::span<const OptimizationPresetDefinition>
 {
     return Presets;
-}
-
-auto optimizationPresetStableId(OptimizationPresetId id) -> std::string_view
-{
-    const auto definition = std::ranges::find(Presets, id,
-        &OptimizationPresetDefinition::id);
-    return definition == Presets.end() ? std::string_view{} : definition->stableId;
 }
 
 auto optimizationPresetObjective(OptimizationPresetId id,

@@ -1,5 +1,6 @@
 #include "ui/geometry/Geometry3DView.h"
 
+#include "model/ModelBounds.h"
 #include "model/WireGeometry.h"
 #include "ui/ColorScale.h"
 #include "ui/DisplayFormat.h"
@@ -537,35 +538,13 @@ auto Geometry3DView::formattedLength(double meters) const -> QString
 
 void Geometry3DView::updateModelCenter()
 {
-    if (model_.empty()) {
+    const auto bounds = model::modelBounds(model_);
+    if (!bounds) {
         modelCenter_ = {};
         modelExtent_ = 1.0;
         return;
     }
-    auto minimum = !model_.wires().empty() ? model_.wires().front().start
-        : model_.surfacePatches().front().corners.front();
-    auto maximum = minimum;
-    for (const auto& wire : model_.wires()) {
-        for (auto index = std::size_t{}; index < model::wirePathPointCount(wire); ++index) {
-            const auto& point = model::wirePathPoint(wire, index);
-            minimum.x = std::min(minimum.x, point.x);
-            minimum.y = std::min(minimum.y, point.y);
-            minimum.z = std::min(minimum.z, point.z);
-            maximum.x = std::max(maximum.x, point.x);
-            maximum.y = std::max(maximum.y, point.y);
-            maximum.z = std::max(maximum.z, point.z);
-        }
-    }
-    for (const auto& patch : model_.surfacePatches()) {
-        for (const auto& point : patch.corners) {
-            minimum.x = std::min(minimum.x, point.x);
-            minimum.y = std::min(minimum.y, point.y);
-            minimum.z = std::min(minimum.z, point.z);
-            maximum.x = std::max(maximum.x, point.x);
-            maximum.y = std::max(maximum.y, point.y);
-            maximum.z = std::max(maximum.z, point.z);
-        }
-    }
+    const auto& [minimum, maximum] = *bounds;
     modelCenter_ = {(minimum.x + maximum.x) / 2.0,
         (minimum.y + maximum.y) / 2.0,
         (minimum.z + maximum.z) / 2.0};

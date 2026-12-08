@@ -67,6 +67,8 @@ add_library(necwb_core
     src/model/WireGeometry.cpp
     src/model/AutoSegmentation.cpp
     src/model/LengthUnit.cpp
+    src/model/ModelBounds.cpp
+    src/model/ModelBounds.h
     src/model/ModelSetup.cpp
     src/model/ModelSummary.cpp
     src/model/ModelSummary.h
@@ -185,6 +187,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/AnalysisRequestEditor.h
         src/ui/analysis/AnalysisRunStore.cpp
         src/ui/analysis/AnalysisRunStore.h
+        src/ui/analysis/AverageGainArchive.cpp
+        src/ui/analysis/AverageGainArchive.h
         src/ui/analysis/AverageGainResultsView.cpp
         src/ui/analysis/AverageGainResultsView.h
         src/ui/analysis/ConvergenceWorkspace.cpp
