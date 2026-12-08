@@ -46,6 +46,7 @@
 #include "ui/analysis/AnalysisReadiness.h"
 #include "ui/analysis/AnalysisSetupEditor.h"
 #include "ui/analysis/AnalysisRequestEditor.h"
+#include "ui/analysis/AverageGainArchive.h"
 #include "ui/analysis/AverageGainResultsView.h"
 #include "ui/analysis/ConvergenceWorkspace.h"
 #include "ui/analysis/FieldResultsViews.h"
@@ -105,8 +106,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMargins>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -204,34 +203,6 @@ void setRunResultMetadata(AnalysisRunRecord& record, const analysis::AnalysisRes
     for (const auto& value : result.currents) addFrequency(value.frequencyMHz);
     for (const auto& value : result.radiation) addFrequency(value.frequencyMHz);
     record.frequencyCount = static_cast<int>(frequencies.size());
-}
-
-auto averageGainEnvironmentId(analysis::AverageGainEnvironment environment) -> QString
-{
-    return environment == analysis::AverageGainEnvironment::PerfectGround
-        ? QStringLiteral("perfect-ground") : QStringLiteral("free-space");
-}
-
-auto writeAverageGainMetadata(const QString& directory, double frequencyMHz,
-    analysis::AverageGainEnvironment environment,
-    const std::optional<analysis::AverageGainAssessment>& assessment = std::nullopt,
-    const std::optional<double>& solidAnglePi = std::nullopt) -> bool
-{
-    QJsonObject metadata{{QStringLiteral("version"), 1},
-        {QStringLiteral("frequencyMHz"), frequencyMHz},
-        {QStringLiteral("environment"), averageGainEnvironmentId(environment)},
-        {QStringLiteral("expectedGain"),
-            environment == analysis::AverageGainEnvironment::PerfectGround ? 2.0 : 1.0}};
-    if (assessment) {
-        metadata.insert(QStringLiteral("averagePowerGain"), assessment->averagePowerGain);
-        metadata.insert(QStringLiteral("normalizedGain"), assessment->normalizedGain);
-        metadata.insert(QStringLiteral("gainAdjustmentDb"), assessment->gainAdjustmentDb);
-        metadata.insert(QStringLiteral("classification"),
-            averageGainClassificationName(assessment->classification));
-    }
-    if (solidAnglePi) metadata.insert(QStringLiteral("solidAnglePi"), *solidAnglePi);
-    return writeFile(QDir(directory).filePath(QStringLiteral("agt.json")),
-        QJsonDocument(metadata).toJson(QJsonDocument::Indented));
 }
 
 void preserveControlHeights(QWidget* root)
@@ -2921,7 +2892,7 @@ void MainWindow::startAverageGainTest(bool showView)
     if (!ui::writeFile(sourcePath, QByteArray::fromStdString(source))
         || !ui::writeFile(inputPath, QByteArray::fromStdString(analysis::formatSolverInputForBackend(
                averageGainInput, solverBackendId_.toStdString())))
-        || !writeAverageGainMetadata(currentRunDirectory_, currentAverageGainFrequencyMHz_,
+        || !writeAverageGainArchive(currentRunDirectory_, currentAverageGainFrequencyMHz_,
                currentAverageGainEnvironment_)) {
         QMessageBox::critical(this, tr("AGT Failed"), tr("Could not write the solver input."));
         currentRunRecord_.reset();
@@ -3096,7 +3067,7 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
                     ModelTree::StudyState::Complete,
                     tr("%1 @ %2 MHz").arg(formatDecimal(assessment.normalizedGain),
                         formatDecimal(currentAverageGainFrequencyMHz_)));
-                if (!writeAverageGainMetadata(currentRunDirectory_, currentAverageGainFrequencyMHz_,
+                if (!writeAverageGainArchive(currentRunDirectory_, currentAverageGainFrequencyMHz_,
                         currentAverageGainEnvironment_, assessment, result.averagingSolidAnglePi))
                     appendSolverOutput(tr("\nWarning: could not write agt.json to the run folder.\n"));
                 displayedRunDirectory_ = currentRunDirectory_;

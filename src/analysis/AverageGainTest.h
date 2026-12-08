@@ -38,6 +38,12 @@ struct IntegratedAverageGain {
     double frequencyMHz, AverageGainEnvironment environment) -> std::string;
 [[nodiscard]] auto assessAverageGain(double averagePowerGain, double expectedGain)
     -> AverageGainAssessment;
+// "pass", "usable", "caution" or "questionable", as agt.json stores it.
+[[nodiscard]] auto averageGainClassificationId(AverageGainClassification classification)
+    -> std::string_view;
+// Ignores case, so the English display names older archives stored also parse.
+[[nodiscard]] auto averageGainClassificationFromId(std::string_view id)
+    -> std::optional<AverageGainClassification>;
 [[nodiscard]] auto integrateAverageGain(std::span<const RadiationSample> samples,
     AverageGainEnvironment environment) -> std::optional<IntegratedAverageGain>;
 

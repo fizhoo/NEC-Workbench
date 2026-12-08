@@ -8,6 +8,7 @@
 #include "nec/NecSetupConverter.h"
 #include "ui/FrequencyStepping.h"
 #include "ui/SolverLocator.h"
+#include "ui/analysis/AverageGainArchive.h"
 #include "ui/analysis/AverageGainResultsView.h"
 #include "ui/analysis/ConvergenceWorkspace.h"
 #include "ui/analysis/FieldResultsViews.h"
@@ -26,8 +27,6 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHBoxLayout>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -293,21 +292,24 @@ auto RunReviewWindow::showAverageGainRun(const AnalysisRunRecord& record,
     generatedDeck_ = readTextFile(QDir(record.directory).filePath(QStringLiteral("model.nec")));
     rawOutput_->setPlainText(outputText.isEmpty() ? tr("No archived solver output is available.") : outputText);
     setInputSnapshot(authoredSource_, generatedDeck_);
-    auto frequencyMHz = 0.0;
-    auto environment = analysis::AverageGainEnvironment::FreeSpace;
-    QFile metadataFile(QDir(record.directory).filePath(QStringLiteral("agt.json")));
-    if (metadataFile.open(QIODevice::ReadOnly)) {
-        const auto metadata = QJsonDocument::fromJson(metadataFile.readAll()).object();
-        frequencyMHz = metadata.value(QStringLiteral("frequencyMHz")).toDouble();
-        if (metadata.value(QStringLiteral("environment")).toString() == QStringLiteral("perfect-ground"))
-            environment = analysis::AverageGainEnvironment::PerfectGround;
+    // The assessment stored when the test ran; only archives without it are recalculated.
+    const auto archive = readAverageGainArchive(record.directory);
+    auto assessment = archive.assessment;
+    auto solidAnglePi = archive.solidAnglePi;
+    if (!assessment) {
+        const auto result = analysis::NecOutputParser{}.parse(outputText.toStdString());
+        if (result.averagePowerGain) {
+            assessment = analysis::assessAverageGain(*result.averagePowerGain,
+                archive.environment == analysis::AverageGainEnvironment::PerfectGround ? 2.0 : 1.0);
+            solidAnglePi = result.averagingSolidAnglePi;
+        }
     }
-    const auto result = analysis::NecOutputParser{}.parse(outputText.toStdString());
-    if (result.averagePowerGain) {
-        const auto expected = environment == analysis::AverageGainEnvironment::PerfectGround ? 2.0 : 1.0;
-        averageGainView_->setResult(analysis::assessAverageGain(*result.averagePowerGain, expected),
-            frequencyMHz, environment, result.averagingSolidAnglePi, context);
-        statusLabel_->setText(tr("Archived Average Gain Test · read-only"));
+    if (assessment) {
+        averageGainView_->setResult(*assessment, archive.frequencyMHz, archive.environment,
+            solidAnglePi, context);
+        statusLabel_->setText(archive.assessment
+            ? tr("Archived Average Gain Test · read-only")
+            : tr("Archived Average Gain Test · recalculated from archived output · read-only"));
     } else {
         averageGainView_->setFailure(tr("The archived output contains no Average Power Gain value."), context);
         statusLabel_->setText(tr("Archived Average Gain Test is incomplete."));
@@ -315,7 +317,7 @@ auto RunReviewWindow::showAverageGainRun(const AnalysisRunRecord& record,
     tabs_->addTab(averageGainView_, tr("Average Gain Test"));
     tabs_->addTab(rawOutput_, tr("Raw Output"));
     tabs_->addTab(inputPage_, tr("Input Snapshot"));
-    return result.averagePowerGain.has_value();
+    return assessment.has_value();
 }
 
 auto RunReviewWindow::showOptimizationSession(const AnalysisRunRecord& record) -> bool

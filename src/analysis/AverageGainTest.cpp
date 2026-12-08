@@ -6,6 +6,7 @@
 #include "nec/ParseNumber.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <initializer_list>
@@ -142,6 +143,31 @@ auto assessAverageGain(double averagePowerGain, double expectedGain) -> AverageG
     else
         assessment.classification = AverageGainClassification::Questionable;
     return assessment;
+}
+
+auto averageGainClassificationId(AverageGainClassification classification) -> std::string_view
+{
+    switch (classification) {
+    case AverageGainClassification::Pass: return "pass";
+    case AverageGainClassification::Usable: return "usable";
+    case AverageGainClassification::Caution: return "caution";
+    case AverageGainClassification::Questionable: return "questionable";
+    }
+    return "questionable";
+}
+
+auto averageGainClassificationFromId(std::string_view id)
+    -> std::optional<AverageGainClassification>
+{
+    for (const auto classification : {AverageGainClassification::Pass,
+             AverageGainClassification::Usable, AverageGainClassification::Caution,
+             AverageGainClassification::Questionable}) {
+        const auto name = averageGainClassificationId(classification);
+        if (std::ranges::equal(id, name, [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == b;
+            })) return classification;
+    }
+    return std::nullopt;
 }
 
 auto integrateAverageGain(std::span<const RadiationSample> samples,

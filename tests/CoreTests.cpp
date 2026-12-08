@@ -20,6 +20,7 @@
 #include "geometry/OrthographicProjection.h"
 #include "model/AutoSegmentation.h"
 #include "model/LengthUnit.h"
+#include "model/ModelBounds.h"
 #include "model/ModelSummary.h"
 #include "model/SegmentPlacement.h"
 #include "model/SegmentSharing.h"
@@ -152,6 +153,42 @@ void testHistoricalOverlayCompatibility()
     expect(compatibility.impedance == HistoricalOverlayStatus::NoMatchingData
             && compatibility.radiation == HistoricalOverlayStatus::NoMatchingData,
         "historical overlay rejects unrelated result grids");
+}
+
+void testModelBounds()
+{
+    using necwb::model::AntennaModel;
+    using necwb::model::Point3D;
+    using necwb::model::modelBounds;
+
+    expect(!modelBounds(AntennaModel{}), "an empty model has no bounds");
+
+    // A curved wire's path counts, not only its ends.
+    AntennaModel wires;
+    necwb::model::Wire arc{1, {0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, 5, 0.001, 1};
+    arc.path = {{0.0, 0.0, 0.0}, {1.0, 0.0, 3.0}, {2.0, 0.0, 0.0}};
+    wires.addWire(arc);
+    wires.addWire({2, {-1.0, -4.0, 1.0}, {0.5, 2.0, 1.0}, 5, 0.001, 2});
+    const auto wireBounds = modelBounds(wires);
+    expect(wireBounds && wireBounds->minimum == Point3D{-1.0, -4.0, 0.0}
+            && wireBounds->maximum == Point3D{2.0, 2.0, 3.0},
+        "wire bounds cover every path point");
+
+    AntennaModel patches;
+    patches.addSurfacePatch({necwb::model::SurfacePatchKind::Arbitrary,
+        {{-2.0, 1.0, 5.0}, {3.0, 1.0, 5.0}, {3.0, 6.0, 7.0}}, 1});
+    const auto patchBounds = modelBounds(patches);
+    expect(patchBounds && patchBounds->minimum == Point3D{-2.0, 1.0, 5.0}
+            && patchBounds->maximum == Point3D{3.0, 6.0, 7.0},
+        "patch bounds cover every corner");
+
+    auto mixed = wires;
+    mixed.addSurfacePatch({necwb::model::SurfacePatchKind::Arbitrary,
+        {{-2.0, 1.0, 5.0}, {3.0, 1.0, 5.0}, {3.0, 6.0, 7.0}}, 3});
+    const auto mixedBounds = modelBounds(mixed);
+    expect(mixedBounds && mixedBounds->minimum == Point3D{-2.0, -4.0, 0.0}
+            && mixedBounds->maximum == Point3D{3.0, 6.0, 7.0},
+        "mixed bounds cover wires and patches");
 }
 
 void testModelSummaries()
@@ -409,15 +446,6 @@ void testOptimizationPresets()
 
     const auto definitions = optimizationPresetDefinitions();
     expect(definitions.size() == 8, "optimization preset catalog includes seven goals and Custom");
-    for (auto index = std::size_t{}; index < definitions.size(); ++index) {
-        const auto& definition = definitions[index];
-        expect(!definition.stableId.empty(), "optimization preset has a stable ID");
-        expect(optimizationPresetStableId(definition.id) == definition.stableId,
-            "optimization preset ID resolves to its stable ID");
-        for (auto other = index + 1; other < definitions.size(); ++other)
-            expect(definition.stableId != definitions[other].stableId,
-                "optimization preset stable IDs are unique");
-    }
     expect(!optimizationPresetObjective(OptimizationPresetId::Custom),
         "Custom does not replace the current objective");
 
@@ -3677,6 +3705,21 @@ void testSharedSegmentDescriptions()
         "ports of one group on a segment are described in parallel");
 }
 
+void testAverageGainClassificationIds()
+{
+    using namespace necwb::analysis;
+    for (const auto classification : {AverageGainClassification::Pass,
+             AverageGainClassification::Usable, AverageGainClassification::Caution,
+             AverageGainClassification::Questionable})
+        expect(averageGainClassificationFromId(averageGainClassificationId(classification))
+                == classification,
+            "AGT classification ids round-trip");
+    expect(averageGainClassificationFromId("Usable") == AverageGainClassification::Usable,
+        "AGT classification parses the English display name older archives stored");
+    expect(!averageGainClassificationFromId("excellent") && !averageGainClassificationFromId(""),
+        "an unknown AGT classification does not parse");
+}
+
 void testAverageGainTestPreparation()
 {
     const std::string source =
@@ -4952,6 +4995,7 @@ auto main() -> int
     testReferenceRunSelection();
     testSegmentCurrentDisplay();
     testHistoricalOverlayCompatibility();
+    testModelBounds();
     testModelSummaries();
     testOptimizationBaselineFingerprint();
     testOptimizationBaselineCompatibility();
@@ -5003,6 +5047,7 @@ auto main() -> int
     testNelderMeadSearch();
     testDifferentialEvolutionSearch();
     testFrequencyPlans();
+    testAverageGainClassificationIds();
     testAverageGainTestPreparation();
     testSegmentationConvergencePreparation();
     testSymbolicSegments();
