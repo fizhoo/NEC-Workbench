@@ -2230,6 +2230,42 @@ auto parsedFixture(const std::string& name) -> necwb::analysis::AnalysisResult
     return necwb::analysis::NecOutputParser{}.parse(output);
 }
 
+void testMultiSolveDeckCheck()
+{
+    using necwb::analysis::changesModelBetweenSolves;
+    const std::string geometry = "CM t\nCE\nGW 1 11 0 0 0 1 0 0 .001\nGE 0\n";
+    expect(!changesModelBetweenSolves(geometry + "GN 1\nEX 0 1 6 0 1 0\nFR 0 3 0 0 14 1\nXQ\nEN\n")
+            && !changesModelBetweenSolves(geometry + "FR 0 1 0 0 14 0\nEX 0 1 6 0 1 0\n"
+                "TL 1 1 1 2 50 1\nGN 1\nRP 0 1 1 1000 90 0 0 0\nXQ\nEN\n")
+            && !changesModelBetweenSolves(geometry + "EX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\n"
+                "RP 0 1 1 1000 90 0 0 0\nGN 1\nEN\n"),
+        "a deck changing the model only before its first solve, or after its last, solves one "
+        "configuration");
+    expect(!changesModelBetweenSolves(geometry + "EX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\n"
+               "RP 0 1 1 1000 90 0 0 0\nPT 0 0 0 0\nRP 0 1 1 1000 80 0 0 0\n"
+               "FR 0 1 0 0 14.1 0\nRP 0 1 1 1000 90 0 0 0\nXQ\nEN\n"),
+        "repeated RP, PT and FR requests do not change the model");
+    expect(changesModelBetweenSolves(geometry + "EX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nXQ\n"
+               "LD 4 1 6 6 50 0\nFR 0 1 0 0 14 0\nXQ\nEN\n")
+            && changesModelBetweenSolves(geometry + "EX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\n"
+                "RP 0 1 1 1000 90 0 0 0\nex 0 1 5 0 1 0\nRP 0 1 1 1000 90 0 0 0\nEN\n"),
+        "FR/XQ/LD/FR/XQ and an EX changed between solves are flagged");
+    expect(necwb::analysis::isModelChangingCard("NX") && !necwb::analysis::isModelChangingCard("PT")
+            && !necwb::analysis::isModelChangingCard("FR"),
+        "the model-changing card list is shared");
+
+    // A pattern plan cannot keep the solves apart: the deck runs as written.
+    const auto multiSolve = geometry + "EX 0 1 6 0 1 0\nFR 0 3 0 0 14 0.25\nRP 0 1 1 1000 90 0 0 0\n"
+        "LD 4 1 6 6 50 0\nFR 0 3 0 0 14 0.25\nRP 0 1 1 1000 90 0 0 0\nEN\n";
+    const auto setup = necwb::nec::NecSetupConverter{}.convert(
+        necwb::nec::NecParser{}.parse(multiSolve));
+    const necwb::analysis::FrequencyPlan single{
+        necwb::analysis::FrequencyPlanMode::Explicit, {14.25}, {}};
+    expect(necwb::analysis::prepareSolverInput(multiSolve, setup, single)
+            == necwb::analysis::normalizeSolverDeck(multiSolve),
+        "a pattern-frequency plan on a multi-solve deck runs the deck as written");
+}
+
 void testRepeatedSolveParsing()
 {
     using necwb::analysis::solveChangeText;
@@ -4961,6 +4997,7 @@ auto main() -> int
     testRadiationSweepSolverInput();
     testNecOutputParsing();
     testRepeatedSolveParsing();
+    testMultiSolveDeckCheck();
     testOptimizationObjectives();
     testAdaptiveSearch();
     testNelderMeadSearch();

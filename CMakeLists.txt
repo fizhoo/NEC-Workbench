@@ -179,6 +179,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/AnalysisSetupEditor.h
         src/ui/analysis/AmateurBandDialog.cpp
         src/ui/analysis/AmateurBandDialog.h
+        src/ui/analysis/AnalysisReadiness.cpp
+        src/ui/analysis/AnalysisReadiness.h
         src/ui/analysis/AnalysisRequestEditor.cpp
         src/ui/analysis/AnalysisRequestEditor.h
         src/ui/analysis/AnalysisRunStore.cpp
@@ -412,6 +414,7 @@ if(NECWB_BUILD_TESTS)
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
         add_executable(necwb_plot_tests tests/PlotSmokeTests.cpp tests/SolverResultChecks.cpp)
         target_link_libraries(necwb_plot_tests PRIVATE necwb_ui Qt6::Test)
+        target_compile_definitions(necwb_plot_tests PRIVATE NECWB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME necwb_plot_tests COMMAND necwb_plot_tests)
         set(NECWB_PLOT_TEST_ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
         # Offscreen Qt on Windows looks for fonts beside Qt, which ships none.

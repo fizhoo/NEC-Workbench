@@ -3,6 +3,7 @@
 #include "analysis/AnalysisResult.h"
 
 #include <string>
+#include <string_view>
 
 namespace necwb::analysis {
 
@@ -17,6 +18,15 @@ namespace necwb::analysis {
 // The deck's last solve: the model as its last cards leave it. The result itself when it has
 // only one.
 [[nodiscard]] auto lastSolve(AnalysisResult result) -> AnalysisResult;
+// Cards after which a solve gives a new solution: loads, excitation, ground, lines, networks,
+// kernel and interaction settings, and a new structure. FR, XQ, RP, PT, PQ, NE and NH only
+// ask for (or print) a solution.
+[[nodiscard]] auto isModelChangingCard(std::string_view mnemonic) -> bool;
+// Whether the deck solves more than one configuration: a model-changing card between two
+// execution cards (XQ, RP, NE, NH). A card before the first execution, or after the last one
+// (where EN only ends the run), does not count. Workflows that strip and re-insert the
+// deck's FR/XQ/RP cards cannot keep those configurations apart.
+[[nodiscard]] auto changesModelBetweenSolves(std::string_view source) -> bool;
 // What changed before a solve, as "after LD, EX"; empty for the first solve or when the
 // solver did not echo the cards.
 [[nodiscard]] auto solveChangeText(const AnalysisResult& result, int solve) -> std::string;

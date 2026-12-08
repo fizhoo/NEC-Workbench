@@ -361,7 +361,17 @@ changes the model (`LD`, `EX`, `GN`, `GD`, `TL`, `NT`, `EK`, `KH`, `NX`); those 
 the solve ("after LD, EX"). A pattern belongs to the solve before it, and `patternIndex`
 counts the tables at a frequency over every solve. `resultForSolve` gives one solve as an
 ordinary run, and `lastSolve` the model as the deck ends, which overlays, the optimizer,
-convergence studies and live points use. Archived runs are parsed again from their
+convergence studies and live points use.
+`changesModelBetweenSolves` finds such decks before a run from the same card list: a
+model-changing card between two execution cards (`XQ`, `RP`, `NE`, `NH`). One before the
+first or after the last does not count (`EN` only ends the run). nec2c starts a new group of
+`LD`, `EX` or `NT`/`TL` cards after any other card, so a workflow that strips the deck's
+`FR`/`XQ`/`RP` cards and inserts its own would merge two groups into a model the deck never
+solves. Quick Sweep, Live, the Average Gain Test and the optimizer (baseline, candidates and
+Find Sampled Peak) therefore refuse these decks with the reason
+(`ui/analysis/AnalysisReadiness`, which also holds the Run, Quick Sweep and AGT readiness
+lists); a pattern-frequency plan runs them as written (`prepareSolverInput`). Convergence
+keeps the execution cards in place and is unaffected. Archived runs are parsed again from their
 output, so older runs gain solves without a format change.
 A solve that exits cleanly with none of them (`analysis::hasUsableResults`) reports that
 the solver produced no readable results: a live solve adds no live point, and a full run is

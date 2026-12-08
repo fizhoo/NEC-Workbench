@@ -1,6 +1,7 @@
 #include "ui/results/LiveSolve.h"
 
 #include "analysis/NecOutputParser.h"
+#include "analysis/SolveGroups.h"
 #include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
 #include "ui/DisplayFormat.h"
@@ -47,6 +48,12 @@ LiveSolve::~LiveSolve()
 void LiveSolve::start(const std::string& generatedDeck, double frequencyMHz, const Solver& solver)
 {
     cancel();
+    // Its one-frequency copy strips the FR/XQ cards that keep the deck's configurations apart.
+    if (analysis::changesModelBetweenSolves(generatedDeck)) {
+        if (status_)
+            status_(tr("Live run skipped: this deck changes the model after its first solve."));
+        return;
+    }
     auto job = std::make_shared<Job>();
     job->frequencyMHz = frequencyMHz;
     model::FrequencyDefinition point;

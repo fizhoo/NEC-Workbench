@@ -412,6 +412,7 @@ protected:
         drawAxes(painter);
         drawSeries(painter);
         drawSelectedFrequency(painter);
+        drawLonePoints(painter);
         drawHoverFrequency(painter);
     }
 
@@ -695,6 +696,34 @@ private:
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(path);
         }
+    }
+
+    // A point with no drawable neighbour has no line, and the frequency cursor through it
+    // would hide its marker: each gets a ring over the cursor, compact plots included.
+    void drawLonePoints(QPainter& painter)
+    {
+        auto count = 0;
+        painter.save();
+        for (const auto& series : series_) {
+            const auto& axis = series.axis == AxisSide::Left ? leftAxis_ : rightAxis_;
+            std::vector<QPointF> mapped;
+            mapped.reserve(series.points.size());
+            for (const auto& point : series.points) mapped.push_back(mapPoint(point, axis));
+            const auto drawable = [&mapped](std::size_t index) {
+                return index < mapped.size() && std::isfinite(mapped[index].x())
+                    && std::isfinite(mapped[index].y());
+            };
+            for (std::size_t index = 0; index < mapped.size(); ++index) {
+                if (!drawable(index) || (index > 0 && drawable(index - 1)) || drawable(index + 1))
+                    continue;
+                painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
+                painter.setBrush(series.color);
+                painter.drawEllipse(mapped[index], 4.5, 4.5);
+                ++count;
+            }
+        }
+        painter.restore();
+        setProperty("loneMarkerCount", count);
     }
 
     void drawSelectedFrequency(QPainter& painter)
