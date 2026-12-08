@@ -728,13 +728,10 @@ void OptimizationWorkspace::updateBaselineState()
 {
     std::optional<analysis::OptimizationBaselineDescriptor> descriptor;
     if (baselineRecord_ && baselineResult_) {
-        analysis::OptimizationResultCoverage coverage;
-        coverage.referenceImpedanceOhms = baselineRecord_->referenceImpedanceOhms;
-        coverage.impedanceFrequenciesMHz = baselineRecord_->impedanceFrequenciesMHz;
-        coverage.radiation = baselineRecord_->radiationCoverage;
-        descriptor = analysis::OptimizationBaselineDescriptor{
+        // From the last solve, not the record, whose coverage spans every solve of the run.
+        descriptor = analysis::optimizationBaselineDescriptor(
             baselineRecord_->modelFingerprint.toStdString(),
-            baselineRecord_->backend.toStdString(), std::move(coverage)};
+            baselineRecord_->backend.toStdString(), *baselineResult_);
     }
     baselineCompatibility_ = analysis::evaluateOptimizationBaseline(
         descriptor, baselineRequirements(currentStudySetup()));

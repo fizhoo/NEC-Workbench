@@ -2307,6 +2307,23 @@ void testRepeatedSolveParsing()
                 && byFrequency(necwb::analysis::lastSolve(sweepThenLoad)) == std::vector{21.0},
             "a frequency first solved after a model change starts a solve of its own");
 
+        // As an optimization baseline it covers only its last solve, 21 MHz: the sweep's
+        // 14 MHz is a model the candidates no longer solve.
+        const auto baseline = necwb::analysis::optimizationBaselineDescriptor(
+            "model", engine, sweepThenLoad);
+        const auto study = [&](double frequencyMHz) {
+            necwb::analysis::OptimizationBaselineRequirements requirements;
+            requirements.modelFingerprint = "model";
+            requirements.backend = engine;
+            requirements.impedanceFrequenciesMHz = {frequencyMHz};
+            return necwb::analysis::evaluateOptimizationBaseline(baseline, requirements);
+        };
+        const auto at14 = study(14.0);
+        expect(at14.status == necwb::analysis::OptimizationBaselineStatus::MissingImpedanceCoverage
+                && at14.missingImpedanceFrequenciesMHz == std::vector{14.0}
+                && study(21.0).compatible(),
+            "an optimization baseline covers only its run's last solve");
+
         // A source on wire tag 0 at absolute segment 4: its (tag, seg) is the current's
         // (0, absolute segment), and the two must not be taken for one row.
         const auto tagZero = parsedFixture("tag0-feed." + engine + ".out");
