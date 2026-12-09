@@ -416,18 +416,35 @@ if(NECWB_BUILD_TESTS)
 
     if(NECWB_BUILD_GUI)
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-        add_executable(necwb_plot_tests tests/PlotSmokeTests.cpp tests/SolverResultChecks.cpp)
+        # One executable, run one group at a time, each group its own test, so a failure in one
+        # leaves the others running and names its area. The executable is also the stand-in
+        # solver the tests point Workbench at.
+        add_executable(necwb_plot_tests
+            tests/PlotSmokeMain.cpp
+            tests/PlotSmokeSupport.cpp
+            tests/PlotSmokeStartup.cpp
+            tests/PlotSmokeFiles.cpp
+            tests/PlotSmokeGeometry.cpp
+            tests/PlotSmokeEditing.cpp
+            tests/PlotSmokeSetup.cpp
+            tests/PlotSmokeResults.cpp
+            tests/PlotSmokeOptimization.cpp
+            tests/PlotSmokeValidation.cpp
+            tests/SolverResultChecks.cpp)
         target_link_libraries(necwb_plot_tests PRIVATE necwb_ui Qt6::Test)
         target_compile_definitions(necwb_plot_tests PRIVATE NECWB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-        add_test(NAME necwb_plot_tests COMMAND necwb_plot_tests)
         set(NECWB_PLOT_TEST_ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
         # Offscreen Qt on Windows looks for fonts beside Qt, which ships none.
         if(WIN32)
             file(TO_CMAKE_PATH "$ENV{WINDIR}/Fonts" NECWB_WINDOWS_FONTS)
             list(APPEND NECWB_PLOT_TEST_ENVIRONMENT "QT_QPA_FONTDIR=${NECWB_WINDOWS_FONTS}")
         endif()
-        set_tests_properties(necwb_plot_tests PROPERTIES
-            ENVIRONMENT "${NECWB_PLOT_TEST_ENVIRONMENT}")
+        # The groups that necwb_plot_tests --list prints.
+        foreach(group IN ITEMS startup files geometry editing setup results optimization validation)
+            add_test(NAME necwb_plot_tests_${group} COMMAND necwb_plot_tests --group ${group})
+            set_tests_properties(necwb_plot_tests_${group} PROPERTIES
+                ENVIRONMENT "${NECWB_PLOT_TEST_ENVIRONMENT}")
+        endforeach()
 
         add_executable(necwb_optimization_tests tests/OptimizationEvaluatorTests.cpp)
         target_link_libraries(necwb_optimization_tests PRIVATE necwb_ui)
