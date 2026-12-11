@@ -436,8 +436,8 @@ private:
     int candidateSortColumn_{-1};
     Qt::SortOrder candidateSortOrder_{Qt::AscendingOrder};
     bool modelValid_{};
-    // The deck changes the model between solves, which candidate decks cannot keep apart.
-    bool solvesSeveralConfigurations_{};
+    // Why the optimizer's own requests cannot replace this deck's (requestRewriteReason).
+    QString requestRewriteBlocker_;
     bool externalRunActive_{};
     bool cancelRequested_{};
     bool historicalSession_{};

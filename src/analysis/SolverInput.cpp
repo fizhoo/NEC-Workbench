@@ -70,9 +70,7 @@ auto replaceRequests(const nec::NecDocument& document, std::span<const std::stri
     lines.reserve(document.cards().size() + requests.size());
     auto insertedRequests = false;
     for (const auto& card : document.cards()) {
-        if (card.kind == nec::NecCardKind::Frequency
-            || card.kind == nec::NecCardKind::RadiationPattern
-            || card.kind == nec::NecCardKind::Execute) continue;
+        if (isReplacedRequestCard(card.kind)) continue;
         if (!insertedRequests && card.kind == nec::NecCardKind::End) {
             lines.insert(lines.end(), requests.begin(), requests.end());
             insertedRequests = true;
@@ -186,7 +184,7 @@ auto prepareSolverInput(std::string_view source, const model::ModelSetup& setup,
     const auto compatibleSource = normalizeSolverDeck(source);
     if (setup.radiationPatterns.empty()
         || radiationFrequencies.mode == FrequencyPlanMode::ModelSweep
-        || changesModelBetweenSolves(compatibleSource)) {
+        || checkRequestRewrite(compatibleSource).block != RequestRewriteBlock::None) {
         return compatibleSource;
     }
     const auto frequencies = frequencyPlanPoints(radiationFrequencies);

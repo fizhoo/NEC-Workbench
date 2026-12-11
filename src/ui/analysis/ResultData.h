@@ -1,9 +1,11 @@
 #pragma once
 
 #include "analysis/AnalysisResult.h"
+#include "analysis/OptimizationBaseline.h"
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -44,6 +46,13 @@ public:
     // Keyed by RP dataset index.
     [[nodiscard]] auto patternDatasetsAt(double frequencyMHz) const
         -> const std::map<int, PatternDatasetStats>&;
+    // The frequency, RP index and directions of each radiation pattern, worked out on first
+    // use (optimizationResultCoverage); a historical overlay matches patterns by these.
+    [[nodiscard]] auto radiationCoverage() const -> const std::vector<analysis::RadiationCoverage>&;
+    // The pattern of `reference` that overlays this run's pattern `patternIndex` at
+    // `frequencyMHz` (matchingReferencePattern); nothing when none does.
+    [[nodiscard]] auto overlayPattern(const ResultData& reference, double frequencyMHz,
+        int patternIndex) const -> std::optional<int>;
 
 private:
     struct FrequencyGroup {
@@ -57,6 +66,7 @@ private:
     std::vector<double> radiationFrequencies_;
     std::vector<double> currentFrequencies_;
     std::vector<FrequencyGroup> radiationGroups_;
+    mutable std::optional<std::vector<analysis::RadiationCoverage>> radiationCoverage_;
 };
 
 }

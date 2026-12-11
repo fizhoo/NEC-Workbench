@@ -375,13 +375,17 @@ convergence studies and live points use.
 `changesModelBetweenSolves` finds such decks before a run from the same card list: a
 model-changing card between two execution cards (`XQ`, `RP`, `NE`, `NH`). One before the
 first or after the last does not count (`EN` only ends the run). nec2c starts a new group of
-`LD`, `EX` or `NT`/`TL` cards after any other card, so a workflow that strips the deck's
-`FR`/`XQ`/`RP` cards and inserts its own would merge two groups into a model the deck never
-solves. Quick Sweep, Live, the Average Gain Test and the optimizer (baseline, candidates and
-Find Sampled Peak) therefore refuse these decks with the reason
-(`ui/analysis/AnalysisReadiness`, which also holds the Run, Quick Sweep and AGT readiness
-lists); a pattern-frequency plan runs them as written (`prepareSolverInput`). Convergence
-keeps the execution cards in place and is unaffected. Archived runs are parsed again from their
+`LD`, `EX` or `NT`/`TL` cards after any other card and drops the cards before it, so a
+workflow that strips the deck's `FR`/`XQ`/`RP` cards (`isReplacedRequestCard`, the list
+every request builder uses) and inserts its own would merge two groups into a model the deck
+never solves: two configurations, or, in a deck that solves once, an `FR` between two groups
+(`groupJoinedByRemovingRequests`; the Average Gain Test also replaces `GN`).
+`checkRequestRewrite` combines the two. Quick Sweep, Live, the Average Gain Test and the
+optimizer (baseline, candidates and Find Sampled Peak) refuse these decks with the reason
+(`requestRewriteReason` in `ui/analysis/AnalysisReadiness`, which also holds the Run, Quick
+Sweep and AGT readiness lists); a pattern-frequency plan runs them as written
+(`prepareSolverInput`). Run without a plan and convergence keep the request cards in place and
+are unaffected. Archived runs are parsed again from their
 output, so older runs gain solves without a format change.
 A solve that exits cleanly with none of them (`analysis::hasUsableResults`) reports that
 the solver produced no readable results: a live solve adds no live point, and a full run is
