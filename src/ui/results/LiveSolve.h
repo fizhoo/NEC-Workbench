@@ -15,6 +15,8 @@ class QTimer;
 
 namespace necwb::ui {
 
+struct SolverRunResult;
+
 // Solves the model at one frequency after a variable changes. It works on a copy of the solver
 // deck with FR reduced to that frequency and RP kept, in a temporary folder: the user's deck
 // and the Runs history are never touched. Only the latest solve counts; starting one cancels
@@ -50,7 +52,7 @@ public:
 
 private:
     struct Job;
-    void finish(Job& job, int status, const QString& detail);
+    void finish(Job& job, const SolverRunResult& result);
 
     std::shared_ptr<Job> job_;
     QTimer* slow_{};
