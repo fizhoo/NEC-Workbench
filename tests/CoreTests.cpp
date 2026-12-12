@@ -153,6 +153,37 @@ void testHistoricalOverlayCompatibility()
     expect(compatibility.impedance == HistoricalOverlayStatus::NoMatchingData
             && compatibility.radiation == HistoricalOverlayStatus::NoMatchingData,
         "historical overlay rejects unrelated result grids");
+
+    // One rule for the status and the plots: the same frequency and directions, the same RP
+    // index preferred, any index otherwise.
+    historical = current;
+    for (auto& sample : historical.radiation) sample.patternIndex = 0;
+    compatibility = necwb::analysis::evaluateHistoricalOverlayCompatibility(
+        current, historical);
+    expect(compatibility.radiation == HistoricalOverlayStatus::Compatible,
+        "historical overlay matches a pattern with the same directions under another RP index");
+    const auto coverage = [](const AnalysisResult& result) {
+        return necwb::analysis::optimizationResultCoverage(result).radiation;
+    };
+    const auto currentPatterns = coverage(current);
+    auto twoPatterns = current;
+    for (auto sample : current.radiation) {
+        sample.patternIndex = 3;
+        twoPatterns.radiation.push_back(sample);
+    }
+    const auto twoPatternCoverage = coverage(twoPatterns);
+    expect(necwb::analysis::matchingReferencePattern(currentPatterns[0], twoPatternCoverage) == 1
+            && necwb::analysis::matchingReferencePattern(currentPatterns[1], twoPatternCoverage) == 2,
+        "an overlay keeps the same RP index when several patterns share the directions");
+    expect(necwb::analysis::matchingReferencePattern(currentPatterns[0], coverage(historical)) == 0,
+        "an overlay falls back to a pattern with the same directions under another index");
+    auto otherGrid = current;
+    otherGrid.radiation.push_back(RadiationSample{14.0, 80.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0,
+        necwb::analysis::PolarizationSense::Unknown, 1});
+    expect(!necwb::analysis::matchingReferencePattern(currentPatterns[0], coverage(otherGrid))
+            && necwb::analysis::evaluateHistoricalOverlayCompatibility(current, otherGrid).radiation
+                == HistoricalOverlayStatus::Partial,
+        "a pattern over other directions is no overlay, in the status and the plots alike");
 }
 
 void testModelBounds()
@@ -2292,6 +2323,57 @@ void testMultiSolveDeckCheck()
     expect(necwb::analysis::prepareSolverInput(multiSolve, setup, single)
             == necwb::analysis::normalizeSolverDeck(multiSolve),
         "a pattern-frequency plan on a multi-solve deck runs the deck as written");
+}
+
+// Issue #27: an FR between two LD, EX or NT/TL groups makes the solver drop the first group;
+// a workflow that removes the FR would solve both.
+void testRequestRewriteCheck()
+{
+    using necwb::analysis::checkRequestRewrite;
+    using necwb::analysis::groupJoinedByRemovingRequests;
+    using necwb::analysis::RequestRewriteBlock;
+    const std::string geometry = "CM t\nCE\nGW 1 11 0 0 0 1 0 0 .001\nGE 0\n";
+    const auto splitLoads = geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\nFR 0 1 0 0 14 0\n"
+        "LD 4 1 9 9 25 0\nXQ\nEN\n";
+    expect(groupJoinedByRemovingRequests(splitLoads) == "LD"
+            && groupJoinedByRemovingRequests(geometry + "EX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\n"
+                "EX 0 1 9 0 1 0\nXQ\nEN\n") == "EX"
+            && groupJoinedByRemovingRequests(geometry + "EX 0 1 6 0 1 0\nTL 1 1 1 2 50 1\n"
+                "FR 0 1 0 0 14 0\nNT 1 1 1 3 0 0.02 0 0 0 0.02\nXQ\nEN\n") == "NT/TL"
+            && groupJoinedByRemovingRequests(geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\n"
+                "FR 0 1 0 0 14 0\n\nCM between\nLD 4 1 9 9 25 0\nXQ\nEN\n") == "LD",
+        "an FR between two groups of LD, EX or NT/TL cards is found");
+    const auto check = checkRequestRewrite(splitLoads);
+    expect(check.block == RequestRewriteBlock::JoinsCardGroup && check.group == "LD",
+        "the request-rewrite check names the group an FR separates");
+    expect(groupJoinedByRemovingRequests(geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\n"
+               "LD 4 1 9 9 25 0\nFR 0 1 0 0 14 0\nXQ\nEN\n").empty()
+            && groupJoinedByRemovingRequests(geometry + "FR 0 1 0 0 14 0\nEX 0 1 6 0 1 0\n"
+                "LD 4 1 3 3 50 0\nLD 4 1 9 9 25 0\nXQ\nEN\n").empty()
+            && groupJoinedByRemovingRequests(geometry + "LD 4 1 3 3 50 0\nFR 0 1 0 0 14 0\n"
+                "EX 0 1 6 0 1 0\nXQ\nEN\n").empty()
+            && checkRequestRewrite(geometry + "EX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nXQ\nEN\n").block
+                == RequestRewriteBlock::None,
+        "one group, groups of different cards, and an FR outside a group are fine");
+    const auto groundBetween = geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\nGN 1\n"
+        "FR 0 1 0 0 14 0\nLD 4 1 9 9 25 0\nXQ\nEN\n";
+    expect(groupJoinedByRemovingRequests(groundBetween).empty()
+            && groupJoinedByRemovingRequests(groundBetween, true) == "LD",
+        "a GN between two groups joins them only for a workflow that replaces the ground");
+    expect(checkRequestRewrite(geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\nFR 0 1 0 0 14 0\nXQ\n"
+               "LD 4 1 9 9 25 0\nXQ\nEN\n").block == RequestRewriteBlock::SeveralConfigurations,
+        "a deck that solves several configurations is reported as such first");
+
+    // A pattern plan on such a deck runs it as written, keeping its FR where it is.
+    const auto withPattern = geometry + "EX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\nFR 0 3 0 0 14 0.25\n"
+        "LD 4 1 9 9 25 0\nRP 0 1 1 1000 90 0 0 0\nEN\n";
+    const auto setup = necwb::nec::NecSetupConverter{}.convert(
+        necwb::nec::NecParser{}.parse(withPattern));
+    const necwb::analysis::FrequencyPlan single{
+        necwb::analysis::FrequencyPlanMode::Explicit, {14.25}, {}};
+    expect(necwb::analysis::prepareSolverInput(withPattern, setup, single)
+            == necwb::analysis::normalizeSolverDeck(withPattern),
+        "a pattern-frequency plan on a deck whose FR separates two load groups runs it as written");
 }
 
 void testRepeatedSolveParsing()
@@ -5042,6 +5124,7 @@ auto main() -> int
     testNecOutputParsing();
     testRepeatedSolveParsing();
     testMultiSolveDeckCheck();
+    testRequestRewriteCheck();
     testOptimizationObjectives();
     testAdaptiveSearch();
     testNelderMeadSearch();

@@ -166,9 +166,12 @@ auto checkQuickSweepNeedsOneConfiguration() -> int
         if (deck == nullptr) deck = widget->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
     auto* sweep = window.findChild<QAction*>(QStringLiteral("quickFrequencySweepAction"));
     QAction* check = nullptr;
-    for (auto* action : window.findChildren<QAction*>())
+    QAction* averageGain = nullptr;
+    for (auto* action : window.findChildren<QAction*>()) {
         if (action->text() == QStringLiteral("&Check Model")) check = action;
-    if (deck == nullptr || sweep == nullptr || check == nullptr)
+        if (action->text() == QStringLiteral("Run &Average Gain Test…")) averageGain = action;
+    }
+    if (deck == nullptr || sweep == nullptr || check == nullptr || averageGain == nullptr)
         return NECWB_SMOKE_FAILURE("quick sweep controls");
     const auto load = [&](const QString& text) {
         deck->setPlainText(text);
@@ -181,6 +184,22 @@ auto checkQuickSweepNeedsOneConfiguration() -> int
                         "LD 4 1 6 6 50 0\nFR 0 1 0 0 14 0\nXQ\nEN\n"));
     const auto refused = !sweep->isEnabled() && sweep->toolTip() == reason
         && sweep->statusTip() == reason;
+    // Issue #27: the FR between the two loads makes the solver drop the first; moving the FR
+    // would solve both, so Quick Sweep and the AGT refuse and say why.
+    load(QStringLiteral("GW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 6 0 1 0\nLD 4 1 3 3 50 0\n"
+                        "FR 0 1 0 0 14 0\nLD 4 1 9 9 25 0\nXQ\nEN\n"));
+    const auto problem = QStringLiteral(
+        "this deck's FR card separates two LD groups, and the solver uses only the second.");
+    const auto splitGroupRefused = !sweep->isEnabled()
+        && sweep->toolTip() == QStringLiteral("Quick Sweep cannot replace the deck's FR card: ")
+            + problem
+        && !averageGain->isEnabled()
+        && averageGain->toolTip().contains(
+            QStringLiteral("The Average Gain Test cannot replace the deck's FR card: ") + problem);
+    if (!splitGroupRefused) {
+        qWarning() << "split load group" << sweep->toolTip() << averageGain->toolTip();
+        return NECWB_SMOKE_FAILURE("quick sweep and the AGT refuse an FR between two load groups");
+    }
     QFile example(QStringLiteral(NECWB_SOURCE_DIR "/examples/20m-whip-with-l-network.nec"));
     if (!example.open(QIODevice::ReadOnly | QIODevice::Text))
         return NECWB_SMOKE_FAILURE("quick sweep example");
@@ -557,6 +576,77 @@ auto patternCentredOnAntenna(QApplication& application) -> int
             qWarning() << "pattern on antenna" << placementFollows << patternOnly << seen;
             return NECWB_SMOKE_FAILURE("3D pattern centred on and sized by the antenna");
         }
+    }
+    return 0;
+}
+
+// One overlay rule for the status and the plots: a reference pattern at the same frequency
+// over the same directions overlays, whatever its RP index; one over other directions does not.
+auto overlayPatternMatching(QApplication& application) -> int
+{
+    using necwb::analysis::HistoricalOverlayStatus;
+    necwb::analysis::AnalysisResult current;
+    current.feedpoints = {{14.2, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {50.0, 0.0}, 0.005}};
+    for (auto phi = 0; phi < 360; phi += 30) {
+        for (auto theta = 0; theta <= 180; theta += 15) {
+            const auto gain = 2.0 - std::abs(theta - 90) / 30.0;
+            current.radiation.push_back({14.2, static_cast<double>(theta),
+                static_cast<double>(phi), gain, -999.99, gain});
+        }
+    }
+    const auto azimuthCut = [](int patternIndex) {
+        std::vector<necwb::analysis::RadiationSample> samples;
+        for (auto phi = 0; phi < 360; phi += 10) {
+            auto sample = necwb::analysis::RadiationSample{
+                14.2, 62.0, static_cast<double>(phi), -3.0, -999.99, -3.0};
+            sample.patternIndex = patternIndex;
+            samples.push_back(sample);
+        }
+        return samples;
+    };
+    // The same grid as RP 2, after an azimuth cut as RP 1; and only the azimuth cut.
+    auto renumbered = current;
+    for (auto& sample : renumbered.radiation) {
+        sample.patternIndex = 1;
+        sample.totalGainDb -= 1.0;
+    }
+    std::ranges::copy(azimuthCut(0), std::back_inserter(renumbered.radiation));
+    auto otherGrid = current;
+    otherGrid.radiation = azimuthCut(0);
+
+    const auto overlays = [&](const necwb::analysis::AnalysisResult& reference) {
+        necwb::ui::RadiationPatternView radiation2D;
+        necwb::ui::Radiation3DView radiation3D;
+        for (auto* view : std::vector<QWidget*>{&radiation2D, &radiation3D}) view->resize(700, 600);
+        radiation2D.setResults(necwb::ui::ResultData::make(current), QStringLiteral("current"));
+        radiation3D.setResults(necwb::ui::ResultData::make(current), QStringLiteral("current"));
+        radiation2D.setReferenceResults(necwb::ui::ResultData::make(reference),
+            QStringLiteral("reference"));
+        radiation3D.setReferenceResults(necwb::ui::ResultData::make(reference),
+            QStringLiteral("reference"));
+        radiation2D.setReferenceVisible(true);
+        radiation3D.setReferenceVisible(true);
+        radiation2D.show();
+        radiation3D.show();
+        application.processEvents();
+        auto* polar = radiation2D.findChild<QWidget*>(QStringLiteral("radiationPolarPlot"));
+        auto* surface = radiation3D.findChild<QWidget*>(QStringLiteral("radiation3DSurface"));
+        return std::pair{polar != nullptr && polar->property("referenceVisible").toBool(),
+            surface != nullptr && surface->property("referenceVisible").toBool()};
+    };
+    const auto renumberedStatus = necwb::analysis::evaluateHistoricalOverlayCompatibility(
+        current, renumbered).radiation;
+    const auto otherGridStatus = necwb::analysis::evaluateHistoricalOverlayCompatibility(
+        current, otherGrid).radiation;
+    const auto [renumbered2D, renumbered3D] = overlays(renumbered);
+    const auto [otherGrid2D, otherGrid3D] = overlays(otherGrid);
+    if (renumberedStatus != HistoricalOverlayStatus::Compatible || !renumbered2D || !renumbered3D
+        || otherGridStatus != HistoricalOverlayStatus::NoMatchingData || otherGrid2D
+        || otherGrid3D) {
+        qWarning() << "overlay rule" << static_cast<int>(renumberedStatus) << renumbered2D
+                   << renumbered3D << static_cast<int>(otherGridStatus) << otherGrid2D
+                   << otherGrid3D;
+        return NECWB_SMOKE_FAILURE("the overlay status and the 2D and 3D plots share one rule");
     }
     return 0;
 }
@@ -1617,6 +1707,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"sweep plots", &sweepPlots},
         {"currents antenna view", &currentsAntennaView},
         {"3D pattern centred on the antenna", &patternCentredOnAntenna},
+        {"overlay pattern matching", &overlayPatternMatching},
         {"current paths and radiation views", &currentsAndRadiation},
         {"results column", &resultsColumn},
         {"solve selector", &solveSelector},

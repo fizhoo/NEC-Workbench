@@ -239,7 +239,7 @@ void OptimizationWorkspace::updateLatestPatternPeakControls()
             : usable || maximumGainDirectionStale_
                 ? tr("Update Sampled Peak…") : tr("Find Sampled Peak (5° grid)…"));
     findMaximumGainButton_->setEnabled(editable && !externalRunActive_
-        && modelValid_ && !solvesSeveralConfigurations_
+        && modelValid_ && requestRewriteBlocker_.isEmpty()
         && static_cast<bool>(findMaximumGainCallback_)
         && !maximumGainSearchRequested_);
     useLatestPatternPeakButton_->setEnabled(editable && usable);

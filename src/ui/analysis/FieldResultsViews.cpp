@@ -126,20 +126,6 @@ auto patternDatasetLabel(int index, const PatternDatasetStats& stats) -> QString
         .arg(stats.theta.size()).arg(stats.phi.size());
 }
 
-auto samePatternGrid(const PatternDatasetStats& first,
-    const PatternDatasetStats& second) -> bool
-{
-    const auto sameValues = [](const auto& left, const auto& right) {
-        return left.size() == right.size()
-            && std::ranges::all_of(left, [&right](double value) {
-                return std::ranges::any_of(right, [value](double candidate) {
-                    return nearlyEqual(value, candidate);
-                });
-            });
-    };
-    return sameValues(first.theta, second.theta) && sameValues(first.phi, second.phi);
-}
-
 void populatePatternDatasets(QComboBox* control, const ResultData& data,
     double frequencyMHz, bool preferSurface)
 {
@@ -339,14 +325,6 @@ auto plotPoints(const std::vector<analysis::RadiationCutPoint>& samples) -> std:
     for (const auto& sample : samples) values.emplace_back(sample.angleDegrees, sample.gainDb);
     std::ranges::sort(values, {}, [](const QPointF& point) { return point.x(); });
     return values;
-}
-
-auto sameAngularGrid(const std::vector<QPointF>& first, const std::vector<QPointF>& second) -> bool
-{
-    return first.size() == second.size()
-        && std::ranges::equal(first, second, [](const auto& left, const auto& right) {
-            return nearlyEqual(left.x(), right.x());
-        });
 }
 
 auto connectedCurrentPaths(const std::vector<analysis::SegmentCurrentResult>& samples,
@@ -1858,21 +1836,17 @@ void RadiationPatternView::refresh()
     const auto values = plotPoints(cutSamples);
     std::vector<QPointF> referenceValues;
     if (referenceData_ && referenceControl_->isChecked() && !values.empty()) {
-        const auto referenceSamples = referenceData_->radiationAt(settings.frequencyMHz);
-        for (const auto& [patternIndex, stats] : referenceData_->patternDatasetsAt(
-                 settings.frequencyMHz)) {
-            Q_UNUSED(stats);
-            auto candidate = plotPoints(radiationCutSamples(referenceSamples,
-                patternIndex, vertical, angle, settings.component));
-            if (!sameAngularGrid(values, candidate)) continue;
-            referenceValues = std::move(candidate);
-            break;
+        if (const auto referenceIndex = data_->overlayPattern(*referenceData_,
+                settings.frequencyMHz, selectedPatternIndex(dataset_))) {
+            referenceValues = plotPoints(radiationCutSamples(
+                referenceData_->radiationAt(settings.frequencyMHz), *referenceIndex, vertical,
+                angle, settings.component));
         }
     }
     const auto referenceText = !referenceData_ || !referenceControl_->isChecked() ? QString{}
         : !referenceValues.empty()
             ? tr(" · Historical overlay %1 shown dashed").arg(referenceLabel_)
-            : tr(" · Historical overlay %1 unavailable: exact frequency/cut grid differs")
+            : tr(" · Historical overlay %1 unavailable: exact frequency/grid differs")
                 .arg(referenceLabel_);
     plot_->setCut(vertical, angle);
     const auto cutName = plot_->cutName();
@@ -2248,17 +2222,10 @@ void Radiation3DView::refresh()
     for (const auto& value : data_->radiationAt(settings.frequencyMHz))
         if (value.patternIndex == selectedPatternIndex(dataset_)) radiation.push_back(value);
     if (referenceData_ && referenceControl_->isChecked()) {
-        const auto& activeDatasets = data_->patternDatasetsAt(settings.frequencyMHz);
-        const auto activeDataset = activeDatasets.find(selectedPatternIndex(dataset_));
-        if (activeDataset != activeDatasets.end()) {
-            for (const auto& [referenceIndex, stats] : referenceData_->patternDatasetsAt(
-                     settings.frequencyMHz)) {
-                if (!samePatternGrid(activeDataset->second, stats)) continue;
-                for (const auto& value : referenceData_->radiationAt(settings.frequencyMHz)) {
-                    if (value.patternIndex == referenceIndex) referenceRadiation.push_back(value);
-                }
-                break;
-            }
+        if (const auto referenceIndex = data_->overlayPattern(*referenceData_,
+                settings.frequencyMHz, selectedPatternIndex(dataset_))) {
+            for (const auto& value : referenceData_->radiationAt(settings.frequencyMHz))
+                if (value.patternIndex == *referenceIndex) referenceRadiation.push_back(value);
         }
     }
     for (const auto& value : data_->result().currents)

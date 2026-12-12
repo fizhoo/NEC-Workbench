@@ -1,6 +1,7 @@
 #include "ui/analysis/ResultData.h"
 
 #include "analysis/FrequencyComparison.h"
+#include "analysis/HistoricalOverlayCompatibility.h"
 
 #include <algorithm>
 #include <numeric>
@@ -71,6 +72,26 @@ auto ResultData::patternDatasetsAt(double frequencyMHz) const
     static const std::map<int, PatternDatasetStats> none;
     const auto* group = groupAt(frequencyMHz);
     return group != nullptr ? group->datasets : none;
+}
+
+
+auto ResultData::radiationCoverage() const -> const std::vector<analysis::RadiationCoverage>&
+{
+    if (!radiationCoverage_)
+        radiationCoverage_ = analysis::optimizationResultCoverage(result_).radiation;
+    return *radiationCoverage_;
+}
+
+auto ResultData::overlayPattern(const ResultData& reference, double frequencyMHz,
+    int patternIndex) const -> std::optional<int>
+{
+    const auto& coverage = radiationCoverage();
+    const auto current = std::ranges::find_if(coverage, [&](const auto& pattern) {
+        return pattern.patternIndex == patternIndex
+            && nearlyEqual(pattern.frequencyMHz, frequencyMHz);
+    });
+    if (current == coverage.end()) return std::nullopt;
+    return analysis::matchingReferencePattern(*current, reference.radiationCoverage());
 }
 
 }

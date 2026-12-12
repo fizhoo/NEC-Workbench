@@ -16,6 +16,20 @@ auto tr(const char* text) -> QString
     return QCoreApplication::translate("AnalysisReadiness", text);
 }
 
+auto problemText(const analysis::RequestRewriteCheck& check) -> QString
+{
+    switch (check.block) {
+    case analysis::RequestRewriteBlock::None:
+        return {};
+    case analysis::RequestRewriteBlock::SeveralConfigurations:
+        return tr("this deck changes the model after its first solve");
+    case analysis::RequestRewriteBlock::JoinsCardGroup:
+        return tr("this deck's FR card separates two %1 groups, and the solver uses only the "
+                  "second").arg(QString::fromStdString(check.group));
+    }
+    return {};
+}
+
 }
 
 auto analysisReadiness(const AnalysisReadinessInput& input) -> AnalysisReadiness
@@ -69,26 +83,40 @@ auto analysisReadiness(const AnalysisReadinessInput& input) -> AnalysisReadiness
     readiness.averageGain.append(busy);
     readiness.averageGain.append(solver);
 
-    if (analysis::changesModelBetweenSolves(input.source)) {
-        readiness.quickSweep.append(singleConfigurationReason(tr("Quick Sweep")));
-        readiness.averageGain.append(singleConfigurationReason(tr("The Average Gain Test")));
-    }
+    if (const auto reason = requestRewriteReason(tr("Quick Sweep"), input.source);
+        !reason.isEmpty())
+        readiness.quickSweep.append(reason);
+    if (const auto reason = requestRewriteReason(tr("The Average Gain Test"), input.source, true);
+        !reason.isEmpty())
+        readiness.averageGain.append(reason);
     return readiness;
 }
 
-auto singleConfigurationReason(const QString& workflow) -> QString
+auto requestRewriteProblem(std::string_view source, bool removesGround) -> QString
 {
-    return tr("%1 needs a deck that solves one configuration; "
-              "this deck changes the model after its first solve.").arg(workflow);
+    return problemText(analysis::checkRequestRewrite(source, removesGround));
+}
+
+auto requestRewriteReason(const QString& workflow, std::string_view source, bool removesGround)
+    -> QString
+{
+    const auto check = analysis::checkRequestRewrite(source, removesGround);
+    if (check.block == analysis::RequestRewriteBlock::SeveralConfigurations)
+        return tr("%1 needs a deck that solves one configuration; %2.")
+            .arg(workflow, problemText(check));
+    if (check.block == analysis::RequestRewriteBlock::JoinsCardGroup)
+        return tr("%1 cannot replace the deck's FR card: %2.").arg(workflow, problemText(check));
+    return {};
 }
 
 auto patternPlanNote(std::string_view source, const model::ModelSetup& setup,
     const analysis::FrequencyPlan& plan) -> QString
 {
-    if (setup.radiationPatterns.empty() || plan.mode == analysis::FrequencyPlanMode::ModelSweep
-        || !analysis::changesModelBetweenSolves(source)) return {};
-    return tr("Pattern frequencies not applied: this deck changes the model after its first "
-              "solve, so it ran as written.");
+    if (setup.radiationPatterns.empty() || plan.mode == analysis::FrequencyPlanMode::ModelSweep)
+        return {};
+    const auto problem = requestRewriteProblem(source);
+    if (problem.isEmpty()) return {};
+    return tr("Pattern frequencies not applied: %1, so it ran as written.").arg(problem);
 }
 
 void applyReadiness(QAction& action, const QStringList& blockers, bool busy)

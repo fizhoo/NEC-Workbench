@@ -723,8 +723,10 @@ windows open. From top to bottom it shows:
   Segmentation Convergence use the last solve. Quick Frequency Sweep, the Average Gain
   Test, Optimize and Live need a deck that solves one configuration: they replace the
   deck's `FR` and `XQ` cards, which would merge its states into one it never solves, so
-  they are unavailable and say why. Run with explicit pattern frequencies runs such a deck
-  as written.
+  they are unavailable and say why. The same goes for a deck whose `FR` card sits between
+  two groups of `LD`, `EX` or `NT`/`TL` cards: the solver uses only the second group, and
+  removing the `FR` would solve both. Run with explicit pattern frequencies runs such a
+  deck as written.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
   at the selected frequency, then the band's minimum SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more
@@ -759,7 +761,9 @@ impedance plots and the 2D, 3D, and performance views, and a **Choose Overlay…
 The line beneath says whether the overlay is **Compatible**, **Partial**, or has **No
 matching data** for the impedance and pattern data. Manual choices
 may come from another antenna; Workbench only draws genuinely matching frequencies,
-feedpoints, cuts, and sample grids. Use **Clear Historical Overlay** to remove the selection.
+feedpoints, and patterns. A pattern matches one at the same frequency over the same
+directions, the one with the same RP number when there are several; the line beneath and
+the 2D and 3D views use the same rule. Use **Clear Historical Overlay** to remove the selection.
 
 ### Currents
 
@@ -828,8 +832,8 @@ The radiation frequency selector includes only frequencies with pattern data.
   when the pattern has nothing below the horizon (a model over ground) the plot is the
   upper semicircle. Azimuth cuts are seen from above, with Az 0° (+X) on the right and
   azimuth increasing counterclockwise toward +Y, as in EZNEC. A compatible historical overlay is drawn as a muted dashed
-  trace. Workbench requires the same frequency, cut orientation/plane, and angular
-  sample grid; it reports the historical overlay as unavailable rather than interpolating.
+  trace from the overlay's matching pattern: the same frequency and the same directions.
+  Workbench reports the historical overlay as unavailable rather than interpolating.
   Normalized mode normalizes each trace to its own peak for shape comparison;
   Absolute mode places both traces on the same dBi scale.
 - **3D Pattern** renders the available theta/phi mesh as a lit surface colored by

@@ -37,12 +37,18 @@ struct AnalysisReadiness {
 
 [[nodiscard]] auto analysisReadiness(const AnalysisReadinessInput& input) -> AnalysisReadiness;
 
-// "<workflow> needs a deck that solves one configuration; …": the reason a workflow that
-// rewrites the deck's FR/XQ/RP cards gives for a deck that changes the model between solves.
-[[nodiscard]] auto singleConfigurationReason(const QString& workflow) -> QString;
+// What keeps a workflow from replacing the deck's FR/XQ/RP cards (checkRequestRewrite), as a
+// clause: "this deck changes the model after its first solve" or "this deck's FR card
+// separates two LD groups, and the solver uses only the second"; empty when nothing does.
+[[nodiscard]] auto requestRewriteProblem(std::string_view source, bool removesGround = false)
+    -> QString;
+// The reason a workflow that replaces the deck's FR/XQ/RP cards cannot start, naming the
+// workflow; empty when it can. `removesGround`: the workflow also replaces GN (the AGT).
+[[nodiscard]] auto requestRewriteReason(const QString& workflow, std::string_view source,
+    bool removesGround = false) -> QString;
 
-// The status line for a Run whose pattern-frequency plan was not applied because the deck
-// solves more than one configuration and runs as written; empty otherwise.
+// The status line for a Run whose pattern-frequency plan was not applied because the deck's
+// requests cannot be replaced, so it ran as written; empty otherwise.
 [[nodiscard]] auto patternPlanNote(std::string_view source, const model::ModelSetup& setup,
     const analysis::FrequencyPlan& plan) -> QString;
 

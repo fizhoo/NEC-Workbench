@@ -33,9 +33,13 @@ auto isModelChangingCard(std::string_view mnemonic) -> bool
 
 auto changesModelBetweenSolves(std::string_view source) -> bool
 {
+    return changesModelBetweenSolves(nec::NecParser{}.parse(source));
+}
+
+auto changesModelBetweenSolves(const nec::NecDocument& document) -> bool
+{
     auto solved = false;
     auto changed = false;
-    const auto document = nec::NecParser{}.parse(source);
     for (const auto& card : document.cards()) {
         if (card.mnemonic == "XQ" || card.mnemonic == "RP" || card.mnemonic == "NE"
             || card.mnemonic == "NH") {
@@ -46,6 +50,60 @@ auto changesModelBetweenSolves(std::string_view source) -> bool
         }
     }
     return false;
+}
+
+auto isReplacedRequestCard(nec::NecCardKind kind) -> bool
+{
+    return kind == nec::NecCardKind::Frequency || kind == nec::NecCardKind::RadiationPattern
+        || kind == nec::NecCardKind::Execute;
+}
+
+auto groupJoinedByRemovingRequests(std::string_view source, bool removesGround) -> std::string
+{
+    return groupJoinedByRemovingRequests(nec::NecParser{}.parse(source), removesGround);
+}
+
+auto groupJoinedByRemovingRequests(const nec::NecDocument& document, bool removesGround)
+    -> std::string
+{
+    const auto groupOf = [](nec::NecCardKind kind) -> std::string_view {
+        switch (kind) {
+        case nec::NecCardKind::Load: return "LD";
+        case nec::NecCardKind::Excitation: return "EX";
+        case nec::NecCardKind::TransmissionLine:
+        case nec::NecCardKind::Network: return "NT/TL";
+        default: return {};
+        }
+    };
+    // The group of the last card the solver would still read, and whether a removed card
+    // has come since.
+    std::string_view previous;
+    auto removedSince = false;
+    for (const auto& card : document.cards()) {
+        // Lines the solver never sees.
+        if (card.kind == nec::NecCardKind::Blank || card.kind == nec::NecCardKind::Comment
+            || card.kind == nec::NecCardKind::Symbol
+            || card.kind == nec::NecCardKind::ReferenceImpedance) continue;
+        if (isReplacedRequestCard(card.kind)
+            || (removesGround && card.kind == nec::NecCardKind::Ground)) {
+            removedSince = true;
+            continue;
+        }
+        const auto group = groupOf(card.kind);
+        if (!group.empty() && group == previous && removedSince) return std::string(group);
+        previous = group;
+        removedSince = false;
+    }
+    return {};
+}
+
+auto checkRequestRewrite(std::string_view source, bool removesGround) -> RequestRewriteCheck
+{
+    const auto document = nec::NecParser{}.parse(source);
+    if (changesModelBetweenSolves(document)) return {RequestRewriteBlock::SeveralConfigurations, {}};
+    if (auto group = groupJoinedByRemovingRequests(document, removesGround); !group.empty())
+        return {RequestRewriteBlock::JoinsCardGroup, std::move(group)};
+    return {};
 }
 
 auto solveCount(const AnalysisResult& result) -> int

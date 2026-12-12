@@ -7,6 +7,7 @@
 #include "analysis/SolveGroups.h"
 #include "analysis/AnalysisResult.h"
 #include "analysis/FrequencyComparison.h"
+#include "analysis/HistoricalOverlayCompatibility.h"
 #include "ui/DisplayFormat.h"
 #include "ui/FileIo.h"
 #include "ui/MainWindow.h"
@@ -130,6 +131,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <cstdio>
 #include <memory>
 #include <numbers>
