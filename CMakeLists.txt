@@ -58,6 +58,8 @@ add_library(necwb_core
     src/analysis/SegmentationConvergence.cpp
     src/analysis/SolveGroups.cpp
     src/analysis/SolveGroups.h
+    src/analysis/SolveOutcome.cpp
+    src/analysis/SolveOutcome.h
     src/analysis/SolverCommand.cpp
     src/analysis/SolverInput.cpp
     src/geometry/OrthographicProjection.cpp
@@ -209,6 +211,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/RunReviewWindow.h
         src/ui/analysis/SolverProcessRunner.cpp
         src/ui/analysis/SolverProcessRunner.h
+        src/ui/analysis/SolverRun.cpp
+        src/ui/analysis/SolverRun.h
         src/ui/analysis/SweepPlotsView.cpp
         src/ui/analysis/SweepPlotsView.h
         src/ui/analysis/CurrentAntennaView.cpp

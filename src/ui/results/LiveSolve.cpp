@@ -1,20 +1,16 @@
 #include "ui/results/LiveSolve.h"
 
-#include "analysis/NecOutputParser.h"
-#include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
 #include "ui/DisplayFormat.h"
 #include "ui/analysis/AnalysisReadiness.h"
-#include "ui/analysis/SolverProcessRunner.h"
+#include "ui/analysis/SolverRun.h"
 
-#include <QDir>
-#include <QFile>
 #include <QSignalBlocker>
 #include <QTemporaryDir>
 #include <QTimer>
 
 #include <cmath>
-#include <exception>
+#include <optional>
 
 namespace necwb::ui {
 namespace {
@@ -25,7 +21,7 @@ constexpr auto SlowAfterMs = 2000;
 
 struct LiveSolve::Job {
     QTemporaryDir directory;
-    SolverProcessRunner* runner{};
+    SolverRun* run{};
     double frequencyMHz{};
 };
 
@@ -55,36 +51,33 @@ void LiveSolve::start(const std::string& generatedDeck, double frequencyMHz, con
     }
     auto job = std::make_shared<Job>();
     job->frequencyMHz = frequencyMHz;
-    model::FrequencyDefinition point;
-    point.startMHz = frequencyMHz;
-    point.count = 1;
-    const auto input = analysis::formatSolverInputForBackend(
-        analysis::prepareFrequencySweepInput(generatedDeck, point, true),
-        solver.backendId.toStdString());
-    QFile file(QDir(job->directory.path()).filePath(QStringLiteral("model.nec")));
-    analysis::SolverCommand command;
-    try {
-        command = analysis::buildSolverCommand(solver.backendId.toStdString(),
-            solver.executable.toStdString(), "model.nec", "model.out");
-    } catch (const std::exception& error) {
-        if (status_) status_(tr("Live run skipped: %1").arg(QString::fromLocal8Bit(error.what())));
-        return;
-    }
-    if (!job->directory.isValid() || !file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!job->directory.isValid()) {
         if (status_) status_(tr("Live run skipped: no temporary folder"));
         return;
     }
-    file.write(QByteArray::fromStdString(input));
-    file.close();
-    job->runner = new SolverProcessRunner(this);
-    connect(job->runner, &SolverProcessRunner::finished, this,
-        [this, raw = job.get()](const SolverProcessResult& result) {
-            finish(*raw, static_cast<int>(result.status), result.detail);
-        });
+    model::FrequencyDefinition point;
+    point.startMHz = frequencyMHz;
+    point.count = 1;
+    job->run = new SolverRun(this);
+    const auto prepared = job->run->prepare({job->directory.path(), solver.backendId,
+        solver.executable, solver.timeoutSeconds,
+        analysis::prepareFrequencySweepInput(generatedDeck, point, true), std::nullopt,
+        {.need = analysis::SolveNeed::UsableResults}});
+    if (!prepared.ready()) {
+        job->run->deleteLater();
+        if (status_) {
+            status_(prepared.status == SolverRunPreparation::CommandError
+                    ? tr("Live run skipped: %1").arg(prepared.detail)
+                    : tr("Live run skipped: no temporary folder"));
+        }
+        return;
+    }
+    connect(job->run, &SolverRun::finished, this,
+        [this, raw = job.get()](const SolverRunResult& result) { finish(*raw, result); });
     job_ = job;
     elapsed_.start();
     slow_->start();
-    job->runner->start(command, job->directory.path(), solver.timeoutSeconds);
+    job->run->start();
 }
 
 void LiveSolve::cancel()
@@ -93,12 +86,12 @@ void LiveSolve::cancel()
     if (!job_) return;
     // The canceled solve finishes on its own; keep its folder until then.
     auto job = std::move(job_);
-    disconnect(job->runner, nullptr, this, nullptr);
-    connect(job->runner, &SolverProcessRunner::finished, this, [job]() mutable {
-        job->runner->deleteLater();
+    disconnect(job->run, nullptr, this, nullptr);
+    connect(job->run, &SolverRun::finished, this, [job]() mutable {
+        job->run->deleteLater();
         job.reset();
     });
-    job->runner->cancel();
+    job->run->cancel();
 }
 
 void LiveSolve::shutdown()
@@ -108,19 +101,19 @@ void LiveSolve::shutdown()
     slow_->stop();
     // The latest solve and any canceled ones still finishing: each solver is stopped without
     // reporting, then disconnected, which lets its folder go.
-    for (auto* runner : findChildren<SolverProcessRunner*>(Qt::FindDirectChildrenOnly)) {
+    for (auto* run : findChildren<SolverRun*>(Qt::FindDirectChildrenOnly)) {
         {
-            const QSignalBlocker quiet(runner);
-            runner->cancelAndWait();
+            const QSignalBlocker quiet(run);
+            run->cancelAndWait();
         }
-        disconnect(runner, nullptr, this, nullptr);
+        disconnect(run, nullptr, this, nullptr);
     }
     job_.reset();
 }
 
 auto LiveSolve::isRunning() const -> bool
 {
-    return job_ && job_->runner->isRunning();
+    return job_ && job_->run->isRunning();
 }
 
 void LiveSolve::setFinishedCallback(
@@ -134,32 +127,28 @@ void LiveSolve::setStatusCallback(std::function<void(const QString&)> callback)
     status_ = std::move(callback);
 }
 
-void LiveSolve::finish(Job& job, int status, const QString& detail)
+void LiveSolve::finish(Job& job, const SolverRunResult& result)
 {
     if (job_.get() != &job) return;
     slow_->stop();
     const auto keep = job_;
     job_.reset();
-    job.runner->deleteLater();
+    job.run->deleteLater();
     lastSeconds_ = static_cast<double>(elapsed_.elapsed()) / 1000.0;
-    QFile output(QDir(job.directory.path()).filePath(QStringLiteral("model.out")));
-    if (status != static_cast<int>(SolverProcessStatus::Succeeded)
-        || !output.open(QIODevice::ReadOnly)) {
+    if (result.process.status != SolverProcessStatus::Succeeded || !result.outputRead) {
+        const auto& detail = result.process.detail;
         if (status_) status_(tr("Live run at %1 MHz failed%2").arg(formatDecimal(job.frequencyMHz),
             detail.isEmpty() ? QString{} : tr(": %1").arg(detail)));
         return;
     }
-    const auto bytes = output.readAll();
-    const auto result = analysis::NecOutputParser{}.parse(
-        std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
-    if (!analysis::hasUsableResults(result)) {
+    if (!result.outcome.met()) {
         if (status_) status_(tr("Live run at %1 MHz: solver finished but produced no readable "
             "results").arg(formatDecimal(job.frequencyMHz)));
         return;
     }
     if (status_) status_(tr("Live: %1 MHz solved in %2 s").arg(formatDecimal(job.frequencyMHz))
         .arg(lastSeconds_, 0, 'f', 2));
-    if (finished_) finished_(result, job.frequencyMHz);
+    if (finished_) finished_(result.outcome.result, job.frequencyMHz);
 }
 
 auto LiveSolve::bandCentreMHz(const model::FrequencyDefinition& frequency) -> double
