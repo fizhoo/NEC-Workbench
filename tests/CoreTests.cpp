@@ -16,6 +16,7 @@
 #include "analysis/ResultSummary.h"
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SmithChart.h"
+#include "analysis/Touchstone.h"
 #include "analysis/SolverInput.h"
 #include "analysis/SolveGroups.h"
 #include "analysis/SolveOutcome.h"
@@ -283,6 +284,94 @@ void testSmithChartMath()
                 && onCircle(*reflectionCoefficient({2.0, x}, 1.0)) && onCircle({1.0, 0.0}),
             "Smith: a constant-reactance circle");
     }
+}
+
+void testTouchstoneParsing()
+{
+    using namespace necwb::analysis;
+    const auto close = [](double first, double second, double tolerance = 1.0e-9) {
+        return std::abs(first - second) <= tolerance;
+    };
+    const auto closeComplex = [&close](std::complex<double> first, std::complex<double> second) {
+        return close(first.real(), second.real()) && close(first.imag(), second.imag());
+    };
+
+    // Real and imaginary, in MHz, with comments on their own lines and after data.
+    const auto ri = parseTouchstoneS1p("! NanoVNA export\n# MHz S RI R 50\n"
+                                       "14.0 0.2 -0.1 ! first\n\n14.35  -0.05 0.3\r\n");
+    expect(ri.file && ri.error.empty() && ri.file->points.size() == 2
+            && close(ri.file->points[0].frequencyMHz, 14.0)
+            && closeComplex(ri.file->points[0].reflection, {0.2, -0.1})
+            && closeComplex(ri.file->points[1].reflection, {-0.05, 0.3}),
+        "Touchstone: RI in MHz with comments and CRLF");
+    // Magnitude and angle in degrees, in Hz; the options in any order and any case.
+    const auto ma = parseTouchstoneS1p("# r 50 ma s hz\n14000000 0.5 90\n");
+    expect(ma.file && close(ma.file->points[0].frequencyMHz, 14.0)
+            && closeComplex(ma.file->points[0].reflection, {0.0, 0.5}),
+        "Touchstone: MA in Hz, options in any order");
+    // Decibels and angle, in kHz: −6.0206 dB is |Γ| 0.5.
+    const auto db = parseTouchstoneS1p("#kHz S DB R 50\n7100 -6.020599913279624 180\n");
+    expect(db.file && close(db.file->points[0].frequencyMHz, 7.1)
+            && closeComplex(db.file->points[0].reflection, {-0.5, 0.0}),
+        "Touchstone: DB in kHz");
+    // No units, format or reference given: GHz, MA and 50 Ω.
+    const auto defaults = parseTouchstoneS1p("#\n0.144 0 0\n");
+    expect(defaults.file && close(defaults.file->points[0].frequencyMHz, 144.0)
+            && defaults.file->referenceImpedanceOhms == 50.0,
+        "Touchstone: GHz, MA and 50 Ω by default");
+    // Only the first option line counts.
+    const auto twice = parseTouchstoneS1p("# MHz S RI R 50\n# GHz S MA R 75\n1 0 0\n2 0.1 0\n");
+    expect(twice.file && twice.file->referenceImpedanceOhms == 50.0
+            && close(twice.file->points[1].frequencyMHz, 2.0),
+        "Touchstone: later option lines are ignored");
+
+    // A 75 Ω file: Γ 0 there is 75 Ω, which sits at Γ 0.2 on a 50 Ω chart.
+    const auto seventyFive = parseTouchstoneS1p("# MHz S RI R 75\n14 0 0\n");
+    const auto impedances = seventyFive.file ? measuredImpedances(*seventyFive.file)
+                                             : std::vector<MeasuredImpedance>{};
+    const auto onFifty = impedances.empty() ? std::nullopt
+                                            : reflectionCoefficient(impedances[0].impedance, 50.0);
+    expect(seventyFive.file && seventyFive.file->referenceImpedanceOhms == 75.0
+            && impedances.size() == 1 && closeComplex(impedances[0].impedance, {75.0, 0.0})
+            && onFifty && closeComplex(*onFifty, {0.2, 0.0}),
+        "Touchstone: a 75 Ω file is renormalized to the chart's Z0 through its impedance");
+    // An ideal open has no impedance and is left out; a short and |Γ| > 1 are kept.
+    const auto ends = parseTouchstoneS1p("# MHz S RI R 50\n1 1 0\n2 -1 0\n3 2 0\n");
+    const auto endImpedances = ends.file ? measuredImpedances(*ends.file)
+                                         : std::vector<MeasuredImpedance>{};
+    expect(endImpedances.size() == 2 && closeComplex(endImpedances[0].impedance, {})
+            && endImpedances[1].impedance.real() < 0.0,
+        "Touchstone: an ideal open is left out, a short and a negative resistance kept");
+
+    // Refused with the reason.
+    const auto refused = [](std::string_view text, std::string_view part) {
+        const auto parse = parseTouchstoneS1p(text);
+        return !parse.file && parse.error.find(part) != std::string::npos;
+    };
+    expect(refused("# MHz Z RI R 50\n14 50 0\n", "Z-parameters"),
+        "Touchstone: Z-parameter files are refused");
+    expect(refused("# MHz Y RI R 50\n14 0.02 0\n", "Y-parameters"),
+        "Touchstone: Y-parameter files are refused");
+    expect(refused("[Version] 2.0\n# MHz S RI R 50\n", "Touchstone 2"),
+        "Touchstone: Touchstone 2 files are refused");
+    expect(refused("# MHz S RI R 50\n14 0.1 0.2 0.3 0.4\n", "Line 2: expected a frequency"),
+        "Touchstone: a two-port line is refused with its line number");
+    expect(refused("# MHz S RI R 50\n14 0.1\n", "Line 2"),
+        "Touchstone: a short line is refused");
+    expect(refused("# MHz S RI R 50\n14 0.1 abc\n", "\"abc\" is not a number"),
+        "Touchstone: a value that is not a number is refused");
+    expect(refused("# MHz S RI R 50\n14 0 0\n13 0 0\n", "Line 3: frequencies must increase"),
+        "Touchstone: falling frequencies are refused");
+    expect(refused("# MHz S RI R 0\n14 0 0\n", "positive reference"),
+        "Touchstone: a reference that is not positive is refused");
+    expect(refused("# MHz S RI R\n14 0 0\n", "positive reference"),
+        "Touchstone: R without a value is refused");
+    expect(refused("# MHz S XY R 50\n", "unknown option"),
+        "Touchstone: an unknown option is refused");
+    expect(refused("14 0 0\n# MHz S RI R 50\n", "must come before"),
+        "Touchstone: an option line after the data is refused");
+    expect(refused("! only comments\n# MHz S RI R 50\n", "no data points"),
+        "Touchstone: a file without data is refused");
 }
 
 void testOverlayFeedpointMatching()
@@ -5345,6 +5434,7 @@ auto main() -> int
     testSourceChanges();
     testSmithChartMath();
     testOverlayFeedpointMatching();
+    testTouchstoneParsing();
 
     if (failures != 0) {
         std::cerr << failures << " test assertion(s) failed\n";

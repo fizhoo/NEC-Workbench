@@ -51,6 +51,17 @@ public:
     void setFrequency(double frequencyMHz);
     void showView(ResultView view);
 
+    // Shows a measured .s1p file on the Smith chart and the SWR plots, remembered for the
+    // model when it is saved. Returns why the file was refused, empty when it shows.
+    auto loadMeasured(const QString& path) -> QString;
+    void removeMeasured();
+    [[nodiscard]] auto measured() const -> const MeasuredData::Pointer& { return state_.measured; }
+    // A model was opened or started, its path empty when unsaved or an example: shows the
+    // measured file remembered for it, or forgets one that is no longer there.
+    void openModel(const QString& modelPath);
+    // The model was saved, perhaps under a new name, which then remembers its measured file.
+    void modelSavedAs(const QString& modelPath);
+
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
         const LiveSolve::Solver& solver);
@@ -82,6 +93,9 @@ public:
 
 private:
     void showSelectedSolve();
+    void setMeasured(MeasuredData::Pointer measured);
+    // Measured… on the Smith chart: picks a file and shows it, or says why it cannot.
+    void chooseMeasured();
     // Gives the center views the live feedpoints, while the last solve is shown.
     void showLiveFeedpoints();
     void keepOrPickFrequency();
@@ -104,6 +118,7 @@ private:
     std::vector<analysis::FeedpointResult> liveFeedpoints_;
     int columnVersion_{};
     std::vector<double> frequencies_;
+    QString modelPath_;
     ResultsColumn* column_{};
     ResultFullView* fullView_{};
     std::function<void(const std::vector<double>&, std::optional<double>)> frequenciesChanged_;

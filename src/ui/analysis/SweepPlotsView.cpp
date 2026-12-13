@@ -23,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -89,6 +90,8 @@ struct PlotSeries {
     Qt::PenStyle lineStyle{Qt::SolidLine};
     bool showMarkers{true};
     bool reference{};
+    // A measured file's: its frequencies are not the model's, so a double-click never picks one.
+    bool measured{};
 };
 
 struct AxisTick {
@@ -468,6 +471,7 @@ protected:
         auto nearestDistance = 12.0;
         std::optional<double> nearestX;
         for (const auto& series : series_) {
+            if (series.measured) continue;
             const auto& axis = series.axis == AxisSide::Left ? leftAxis_ : rightAxis_;
             for (const auto& point : series.points) {
                 const auto screenPoint = mapPoint(point, axis);
@@ -504,6 +508,9 @@ private:
         setProperty("seriesCount", static_cast<int>(series_.size()));
         setProperty("referenceSeriesCount", static_cast<int>(std::ranges::count_if(
             series_, [](const auto& series) { return series.reference; })));
+        const auto measured = std::ranges::find_if(series_, &PlotSeries::measured);
+        setProperty("measuredPointCount", measured == series_.end()
+            ? 0 : static_cast<int>(measured->points.size()));
         setProperty("referenceSeriesAreGhosted", std::ranges::all_of(series_, [](const auto& series) {
             return !series.reference
                 || (series.lineStyle == Qt::DashLine && !series.showMarkers
@@ -987,6 +994,12 @@ void SweepPlotsView::setReferenceVisible(bool visible)
     referenceControl_->setChecked(visible);
 }
 
+void SweepPlotsView::setMeasured(MeasuredData::Pointer measured)
+{
+    measured_ = std::move(measured);
+    if (data_) refreshPlots();
+}
+
 void SweepPlotsView::setReferenceControlVisible(bool visible)
 {
     referenceControl_->setVisible(visible);
@@ -1103,6 +1116,23 @@ void SweepPlotsView::refreshPlots()
         swrSeries.push_back(std::move(swr));
         ++colorIndex;
     }
+    // The measured SWR within the model's frequencies: a wide analyzer sweep would squash the
+    // model's curve. The Smith chart shows the whole file.
+    if (measured_ && !result.feedpoints.empty()) {
+        const auto [lowest, highest] = std::ranges::minmax(result.feedpoints | std::views::transform(
+            &analysis::FeedpointResult::frequencyMHz));
+        PlotSeries measuredSwr{tr("Measured %1").arg(measured_->name),
+            tr("(Z0 %1)").arg(formatReferenceImpedance(referenceImpedanceOhms_)),
+            measuredTraceColor(), AxisSide::Left, {}, Qt::DashDotLine, false, false, true};
+        for (const auto& point : measured_->points) {
+            if ((point.frequencyMHz < lowest && !nearlyEqual(point.frequencyMHz, lowest))
+                || (point.frequencyMHz > highest && !nearlyEqual(point.frequencyMHz, highest)))
+                continue;
+            measuredSwr.points.emplace_back(point.frequencyMHz,
+                analysis::standingWaveRatio(point.impedance, referenceImpedanceOhms_));
+        }
+        if (!measuredSwr.points.empty()) swrSeries.insert(swrSeries.begin(), std::move(measuredSwr));
+    }
     std::ranges::stable_partition(impedanceSeries,
         [](const auto& series) { return series.reference; });
     std::ranges::stable_partition(swrSeries,
@@ -1119,12 +1149,15 @@ void SweepPlotsView::refreshPlots()
                  "(run used %3).").arg(referenceLabel_, referenceImpedance,
                     formatReferenceImpedance(referenceData_->result().referenceImpedanceOhms))
         : QString{};
+    const auto measuredNote = measured_
+        ? tr(" Measured %1 is shown dash-dot within the model's frequencies.").arg(measured_->name)
+        : QString{};
     summary_->setText(result.feedpoints.empty()
             ? tr("No supported feedpoint results were found in %1.").arg(runDirectory_)
             : tr("%1 result point(s) from %2. SWR reference Z0 %3. Hover a marker for exact "
                  "engineering values.")
                 .arg(result.feedpoints.size()).arg(runDirectory_).arg(referenceImpedance)
-                + referenceNote);
+                + referenceNote + measuredNote);
 }
 
 void SweepPlotsView::setSelectedFrequency(double frequencyMHz)

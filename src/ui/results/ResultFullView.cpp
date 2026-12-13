@@ -187,6 +187,12 @@ void ResultFullView::setBackCallback(std::function<void()> callback)
     header_->setBackCallback(std::move(callback));
 }
 
+void ResultFullView::setMeasuredCallbacks(std::function<void()> load,
+    std::function<void()> remove)
+{
+    smith_->setMeasuredCallbacks(std::move(load), std::move(remove));
+}
+
 void ResultFullView::setFrequencyActivatedCallback(std::function<void(double)> callback)
 {
     sweep_->setFrequencyActivatedCallback(callback);

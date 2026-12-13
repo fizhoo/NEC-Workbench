@@ -206,7 +206,8 @@ the slider's range; a variable written as a formula shows its value. While you d
 slider, type a value, or step with the arrow keys, the wires in every geometry view follow
 the new value; the deck is not changed until you let go or commit the value, and then the
 `SY` card changes once, as one undoable step. The model is checked again and results are
-marked stale. The geometry keeps its zoom; only opening a model, New, Revert to Saved and
+marked stale. A result view in the center, such as the Smith chart, stays there, so you can
+watch live values on it; from any other view the center returns to the geometry. The geometry keeps its zoom; only opening a model, New, Revert to Saved and
 **Fit** fit it.
 
 **Live** (on by default, remembered) also solves each committed value at the selected
@@ -216,7 +217,8 @@ minimum and peak, and other frequencies stay as the last full run and are marked
 Picking a stale frequency in the strip with Live on solves that one too. A live solve works
 on a temporary copy of the deck with one frequency and the RP cards kept: it never changes
 your deck, never appears in Runs, and is display-only, so the full result views, their CSV
-and image exports, Run Review and overlays always use the last full run. A new value
+and image exports, Run Review and overlays always use the last full run; only the Smith chart
+marks live points over it. A new value
 cancels a live solve still running; one taking over 2 s shows in the status bar. `F5`
 always runs the whole sweep. With Live off, a committed value is only written and checked.
 
@@ -789,13 +791,42 @@ none), and Workbench remembers the choice.
   its values when it is at the selected frequency. The trace itself stays the full
   run's.
 - A shown historical overlay is drawn dashed in the trace's colour, and the readout adds
-  its values at the selected frequency.
+  its values at the selected frequency. An overlay of a single matching frequency is a
+  hollow diamond.
 - A negative resistance reflects more than it receives (|Γ| > 1), which is outside the
   chart: such a point is drawn on the rim with an open triangle pointing out, and a note
   under the chart counts them. Its SWR reads ∞ and its return loss is negative.
 
-**Image…** saves the chart as PNG or JPEG; **CSV…** saves every feedpoint of the full run
-with R, X, Z0, |Γ|, its angle, SWR and return loss.
+**Image…** saves the chart as PNG or JPEG, as the last full run: without live markers or
+their readout. **CSV…** saves every feedpoint of the full run with R, X, Z0, |Γ|, its angle,
+SWR and return loss.
+
+#### Measured Data
+
+**Measured…** shows a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer
+over the model. The option line may give the frequency in Hz, kHz, MHz or GHz, the values
+as RI, MA or DB, and any reference `R`; lines starting with `!` are comments. A file of Y,
+Z, H or G parameters, a Touchstone 2 file, or a line Workbench cannot read is refused, and
+the message says which line and why.
+
+- The measured S11 becomes an impedance using the file's own reference, then is drawn
+  against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.
+- On the Smith chart it is a dash-dot trace of its own colour across the whole file, even
+  outside the model's frequencies, named in the legend by its file name. A diamond marks
+  the measured point nearest **At:**, and the readout adds its values and frequency. A file
+  of one point is a single diamond. Clicking it selects nothing, since its frequencies are
+  not the model's.
+- The SWR thumbnail and the full SWR plot draw its SWR, for the current Z0, in the same
+  style, within the model's frequency range only, so a wide analyzer sweep never squashes
+  the model's curve.
+- **✕** beside **Measured…** removes it. Workbench remembers the file for a saved model
+  and shows it again when the model opens; if the file has gone, it is forgotten with a
+  note in the status bar. An unsaved model or an example keeps it until it closes, and
+  saving the model remembers it.
+
+The data is shown at the plane where it was measured, usually the analyzer's end of the
+feedline, while the model's trace is at the feedpoint. Moving the measurement through the
+feedline to the feedpoint is part of the planned matching work.
 
 ### Currents
 

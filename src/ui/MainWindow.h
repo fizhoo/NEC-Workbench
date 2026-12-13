@@ -81,6 +81,8 @@ private:
         RawSource,
         Frequency,
         Parameters,
+        // A variable's slider: a result view stays on screen, so live tuning shows on it.
+        Variables,
         Sources,
         Loads,
         Environment,
@@ -177,7 +179,8 @@ private:
     void changeFrequency(const model::FrequencyDefinition& frequency);
     void deleteFrequency(std::size_t sourceLine);
     void changeParameter(std::size_t sourceLine, const QString& originalName,
-        const QString& name, const QString& expression);
+        const QString& name, const QString& expression,
+        std::optional<EditorDestination> destination = {});
     void deleteParameter(std::size_t sourceLine, const QString& name);
     auto applyOptimizedParameters(
         const std::vector<std::pair<QString, double>>& values) -> bool;
@@ -233,7 +236,9 @@ private:
     void setDisplayedResults(const analysis::AnalysisResult& result);
     void clearDisplayedResults();
     void applyReferenceImpedance(double ohms);
-    void pushGeometrySourceEdit(const QString& description, QString updatedSource);
+    // Shows the edit where it was made: the destination given, or where the focus is.
+    void pushGeometrySourceEdit(const QString& description, QString updatedSource,
+        std::optional<EditorDestination> destination = {});
     void applyGeometrySource(const QString& description, const QString& source,
         EditorDestination destination, int geometryTab);
     [[nodiscard]] auto nextWireTag() const -> int;

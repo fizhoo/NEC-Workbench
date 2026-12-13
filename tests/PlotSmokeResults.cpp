@@ -1,6 +1,6 @@
 // Plot smoke tests, group results (necwb_plot_tests --group results): frequency pickers, Quick
-// Sweep, Live, sweep plots, currents, radiation, the results column, the Smith chart, the solve
-// selector, status messages.
+// Sweep, Live, sweep plots, currents, radiation, the results column, the Smith chart and a
+// measured .s1p file on it, the solve selector, status messages.
 #include "PlotSmokeSupport.h"
 
 namespace {
@@ -1631,7 +1631,12 @@ auto smithChart(QApplication& application) -> int
         && property("pointCount").toInt() == 3
         && property("readout").toString().contains(QStringLiteral("live"))
         && property("readout").toString().contains(QStringLiteral("SWR 2.00"));
+    // Image… saves the last full run: no live markers and no live readout.
+    const auto onScreen = chart->grab().toImage();
+    const auto exported = view.exportedImage().toImage();
     view.setLivePoints({});
+    const auto exportOmitsLive = !exported.isNull() && exported != onScreen
+        && exported == chart->grab().toImage();
     // The SWR circle is a remembered choice.
     swrCircle->setCurrentIndex(swrCircle->findData(3.0));
     const auto circleRemembered = property("swrCircle").toDouble() == 3.0
@@ -1667,6 +1672,16 @@ auto smithChart(QApplication& application) -> int
         && std::abs(QLineF(rimPoint, QPointF(chart->width() / 2.0, chart->height() / 2.0)).length()
                - property("chartRadius").toDouble()) < 1.0
         && property("readout").toString().contains(QString::fromUtf8("SWR ∞"));
+    // An overlay of one point gets a marker of its own, as the run's lone point does.
+    necwb::analysis::AnalysisResult loneReference;
+    loneReference.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {60.0, 10.0}, 0.005}};
+    view.setReferenceResults(necwb::ui::ResultData::make(loneReference), QStringLiteral("run 2"));
+    view.setReferenceVisible(true);
+    paint(view);
+    const auto loneOverlay = property("referenceTraceCount").toInt() == 1
+        && property("loneReferenceMarkerCount").toInt() == 1
+        && property("loneMarkerCount").toInt() == 1;
+    view.setReferenceVisible(false);
     // The chart opens from More Views and follows the controller's live points.
     auto liveFollowed = false;
     auto opened = false;
@@ -1714,6 +1729,7 @@ auto smithChart(QApplication& application) -> int
         std::pair{"marker moved", markerMoved}, std::pair{"hover reads out", hoverReads},
         std::pair{"Z0 followed", z0Followed}, std::pair{"overlay shown", overlayShown},
         std::pair{"overlay hidden", overlayHidden}, std::pair{"live marked", liveMarked},
+        std::pair{"export omits live", exportOmitsLive}, std::pair{"lone overlay", loneOverlay},
         std::pair{"circle remembered", circleRemembered}, std::pair{"circle off", circleOff},
         std::pair{"two traces", twoTraces}, std::pair{"source picked", picked},
         std::pair{"lone point", lonePoint}, std::pair{"opened from More Views", opened},
@@ -1724,6 +1740,136 @@ auto smithChart(QApplication& application) -> int
             qUtf8Printable(property("readout").toString()),
             qUtf8Printable(property("note").toString()));
         return NECWB_SMOKE_FAILURE("Smith chart");
+    }
+    return 0;
+}
+
+// A measured .s1p file: drawn whole on the Smith chart and as SWR within the model's
+// frequencies on both SWR plots, following At:, remembered for its model and removable.
+auto measuredFile(QApplication& application) -> int
+{
+    const auto key = QStringLiteral("results/measuredFiles");
+    QSettings{}.remove(key);
+    const auto cleanup = qScopeGuard([&key] { QSettings{}.remove(key); });
+    const auto rememberedFor = [&key](const QString& model) {
+        return QSettings{}.value(key).toMap().value(model).toString();
+    };
+    QTemporaryDir folder;
+    const auto write = [&folder](const char* name, const char* text) {
+        const auto path = folder.filePath(QString::fromUtf8(name));
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) file.write(text);
+        return path;
+    };
+    // Measured against 75 Ω, so Γ 0 there is SWR 1.5 on the chart's 50 Ω; it reaches past
+    // the model's 14.0–14.2 MHz on both sides.
+    const auto measuredPath = write("dipole.s1p", "! analyzer export\n# MHz S RI R 75\n"
+        "13.9 0.1 0\n14.0 0.05 0\n14.05 0 0.02\n14.11 0 0\n14.15 0.02 0\n14.2 0.05 0.05\n"
+        "14.3 0.1 0.1\n");
+    const auto impedancePath = write("dipole-z.s1p", "# MHz Z RI R 50\n14.1 50 0\n");
+    const auto onePath = write("one.s1p", "# MHz S RI R 50\n14.1 0.2 0\n");
+    const auto modelPath = folder.filePath(QStringLiteral("dipole.nec"));
+    const auto paint = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        widget.render(&painter);
+    };
+
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    QString status;
+    results.setStatusCallback([&status](const QString& message) { status = message; });
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.openModel(modelPath);
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("measured"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* remove = results.fullView()->findChild<QToolButton*>(QStringLiteral("smithRemoveMeasured"));
+    auto* thumbnail = results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    if (chart == nullptr || remove == nullptr || thumbnail == nullptr
+        || results.fullView()->findChild<QPushButton*>(QStringLiteral("smithLoadMeasured")) == nullptr)
+        return NECWB_SMOKE_FAILURE("measured file controls");
+    const auto property = [chart](const char* name) { return chart->property(name); };
+
+    const auto error = results.loadMeasured(measuredPath);
+    paint(*chart);
+    const auto drawnWhole = error.isEmpty() && property("measuredPointCount").toInt() == 7
+        && property("traceCount").toInt() == 1
+        && property("legendLabels").toStringList().contains(QStringLiteral("dipole.s1p"))
+        && status.contains(QStringLiteral("dipole.s1p")) && remove->isVisible();
+    // At 14.1 MHz the nearest measured point is 14.11 MHz: the readout has both values.
+    const auto followsAt = std::abs(property("measuredMarkerFrequencyMHz").toDouble() - 14.11) < 1e-9
+        && property("readout").toString().contains(QStringLiteral("dipole.s1p · 14.110 MHz"))
+        && property("readout").toString().contains(QStringLiteral("SWR 1.50"))
+        && property("readout").toString().contains(QStringLiteral("SWR 1.00"));
+    results.setFrequency(14.2);
+    paint(*chart);
+    const auto markerMoved = std::abs(property("measuredMarkerFrequencyMHz").toDouble() - 14.2) < 1e-9;
+    // The SWR plots, thumbnail and full view, show the five points within 14.0–14.2 MHz.
+    const auto thumbnailSwr = thumbnail->property("measuredPointCount").toInt() == 5;
+    results.showView(necwb::ui::ResultView::Swr);
+    application.processEvents();
+    auto* fullSwr = results.fullView()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    const auto fullSwrShown = fullSwr != nullptr && fullSwr->property("measuredPointCount").toInt() == 5;
+    // Remembered for the model: opening it again reloads the file quietly.
+    auto reloaded = false;
+    {
+        QWidget otherHost;
+        necwb::ui::ResultsController again(&otherHost);
+        again.openModel(modelPath);
+        reloaded = rememberedFor(modelPath) == measuredPath && again.measured()
+            && again.measured()->path == measuredPath;
+    }
+    // A Z-parameter file is refused with the reason, and the shown file stays.
+    const auto refusal = results.loadMeasured(impedancePath);
+    const auto refused = refusal.contains(QStringLiteral("Z-parameters")) && results.measured()
+        && results.measured()->path == measuredPath;
+    // A file of one point gets a marker of its own.
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    results.loadMeasured(onePath);
+    paint(*chart);
+    const auto lonePoint = property("measuredPointCount").toInt() == 1
+        && property("loneMeasuredMarkerCount").toInt() == 1;
+    // ✕ removes it from every view and forgets it for the model.
+    remove->click();
+    application.processEvents();
+    paint(*chart);
+    const auto removed = !results.measured() && property("measuredPointCount").toInt() == 0
+        && thumbnail->property("measuredPointCount").toInt() == 0 && remove->isHidden()
+        && rememberedFor(modelPath).isEmpty();
+    // A remembered file that has gone is forgotten, with one status line.
+    results.loadMeasured(measuredPath);
+    QFile::remove(measuredPath);
+    status.clear();
+    results.openModel(modelPath);
+    const auto goneForgotten = !results.measured() && rememberedFor(modelPath).isEmpty()
+        && status.contains(QStringLiteral("Forgot the measured file dipole.s1p"));
+    // An unsaved model keeps its file for the session; saving it remembers the file.
+    results.openModel({});
+    results.loadMeasured(onePath);
+    const auto sessionOnly = results.measured() && QSettings{}.value(key).toMap().isEmpty();
+    results.modelSavedAs(modelPath);
+    const auto savedRemembers = rememberedFor(modelPath) == onePath;
+
+    const std::array checks{std::pair{"drawn whole", drawnWhole}, std::pair{"follows At:", followsAt},
+        std::pair{"marker moved", markerMoved}, std::pair{"thumbnail SWR", thumbnailSwr},
+        std::pair{"full SWR", fullSwrShown}, std::pair{"reloaded", reloaded},
+        std::pair{"refused", refused}, std::pair{"lone point", lonePoint},
+        std::pair{"removed", removed}, std::pair{"gone forgotten", goneForgotten},
+        std::pair{"session only", sessionOnly}, std::pair{"saved remembers", savedRemembers}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "measured file %s failed: readout \"%s\" status \"%s\" error \"%s\"\n",
+            name, qUtf8Printable(property("readout").toString()), qUtf8Printable(status),
+            qUtf8Printable(error + refusal));
+        return NECWB_SMOKE_FAILURE("measured file");
     }
     return 0;
 }
@@ -1892,6 +2038,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"current paths and radiation views", &currentsAndRadiation},
         {"results column", &resultsColumn},
         {"Smith chart", &smithChart},
+        {"measured file", &measuredFile},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };

@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTextStream>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -40,6 +41,9 @@ struct SmithTrace {
     QColor color;
     std::vector<SmithPoint> points;
     bool reference{};
+    // The measured .s1p file: read out on hover and at the nearest point to At:, never
+    // selected, since its frequencies are not the model's.
+    bool measured{};
 };
 
 struct SmithLivePoint {
@@ -126,6 +130,18 @@ public:
         activated_ = std::move(callback);
     }
 
+    // The chart as exported: the last full run, without the live points or the pointer.
+    [[nodiscard]] auto exportImage() -> QPixmap
+    {
+        auto live = std::exchange(live_, {});
+        auto hovered = std::exchange(hovered_, std::nullopt);
+        const auto image = grab();
+        live_ = std::move(live);
+        hovered_ = hovered;
+        update();
+        return image;
+    }
+
 protected:
     void paintEvent(QPaintEvent*) override
     {
@@ -136,14 +152,19 @@ protected:
         drawGrid(painter);
         if (swrCircle_ > 1.0) drawSwrCircle(painter);
         auto clipped = 0;
+        // The overlay underneath, then the measured file, then the model on top.
         for (const auto& trace : traces_) {
             if (trace.reference) clipped += drawTrace(painter, trace);
         }
         for (const auto& trace : traces_) {
-            if (!trace.reference) clipped += drawTrace(painter, trace);
+            if (trace.measured) clipped += drawTrace(painter, trace);
+        }
+        for (const auto& trace : traces_) {
+            if (!trace.reference && !trace.measured) clipped += drawTrace(painter, trace);
         }
         drawLonePoints(painter);
         drawSelectedMarkers(painter);
+        drawMeasuredMarker(painter);
         drawLivePoints(painter);
         drawHovered(painter);
         drawTitleAndLegend(painter);
@@ -154,7 +175,7 @@ protected:
 
     void mouseMoveEvent(QMouseEvent* event) override
     {
-        const auto hit = nearestPoint(event->position());
+        const auto hit = nearestPoint(event->position(), true);
         if (hit.has_value() != hovered_.has_value()
             || (hit && (hit->frequencyMHz != hovered_->frequencyMHz
                 || hit->impedance != hovered_->impedance))) {
@@ -174,7 +195,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override
     {
         if (event->button() != Qt::LeftButton) return;
-        if (const auto hit = nearestPoint(event->position()); hit && activated_)
+        if (const auto hit = nearestPoint(event->position(), false); hit && activated_)
             activated_(hit->frequencyMHz);
     }
 
@@ -318,11 +339,10 @@ private:
                     *at + unit * 3 - normal * 5});
             }
         }
-        painter.setPen(QPen(color, trace.reference ? 1.5 : 2.0,
-            trace.reference ? Qt::DashLine : Qt::SolidLine));
+        painter.setPen(QPen(color, trace.reference ? 1.5 : 2.0, lineStyle(trace)));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
-        if (trace.reference || placed.size() < 2) return clipped;
+        if (trace.reference || trace.measured || placed.size() < 2) return clipped;
         painter.setBrush(color);
         painter.setPen(QPen(color, 1));
         for (const auto& at : placed) painter.drawEllipse(at, 2.2, 2.2);
@@ -358,20 +378,78 @@ private:
         painter.setFont(font());
     }
 
-    // A trace of one point has no line: it gets a marker of its own.
+    [[nodiscard]] static auto lineStyle(const SmithTrace& trace) -> Qt::PenStyle
+    {
+        return trace.reference ? Qt::DashLine : trace.measured ? Qt::DashDotLine : Qt::SolidLine;
+    }
+
+    // A trace with one drawable point has no line: it gets a marker of its own, a dot for the
+    // model, a hollow diamond for the overlay and a filled one for the measured file.
     void drawLonePoints(QPainter& painter)
     {
-        auto count = 0;
+        auto model = 0;
+        auto reference = 0;
+        auto measured = 0;
         for (const auto& trace : traces_) {
-            if (trace.reference || trace.points.size() != 1) continue;
-            const auto at = place(trace.points.front());
-            if (!at) continue;
+            std::optional<QPointF> lone;
+            auto drawable = 0;
+            for (const auto& point : trace.points) {
+                if (const auto at = place(point)) {
+                    lone = at;
+                    if (++drawable > 1) break;
+                }
+            }
+            if (drawable != 1) continue;
+            const auto at = *lone;
+            if (trace.reference || trace.measured) {
+                auto color = trace.color;
+                if (trace.reference) color.setAlpha(170);
+                painter.setPen(trace.reference ? QPen(color, 2)
+                                               : QPen(palette().color(QPalette::Base), 1.5));
+                painter.setBrush(trace.reference ? QBrush(Qt::NoBrush) : QBrush(color));
+                painter.drawPolygon(QPolygonF{at + QPointF(0, -6.5), at + QPointF(6.5, 0),
+                    at + QPointF(0, 6.5), at + QPointF(-6.5, 0)});
+                ++(trace.reference ? reference : measured);
+                continue;
+            }
             painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
             painter.setBrush(trace.color);
-            painter.drawEllipse(*at, 5.0, 5.0);
-            ++count;
+            painter.drawEllipse(at, 5.0, 5.0);
+            ++model;
         }
-        setProperty("loneMarkerCount", count);
+        setProperty("loneMarkerCount", model);
+        setProperty("loneReferenceMarkerCount", reference);
+        setProperty("loneMeasuredMarkerCount", measured);
+    }
+
+    // The measured point nearest the selected frequency, which At: never lands on exactly.
+    [[nodiscard]] auto nearestMeasured(const SmithTrace& trace) const -> const SmithPoint*
+    {
+        if (!trace.measured || trace.points.empty() || !std::isfinite(selectedFrequencyMHz_))
+            return nullptr;
+        return &*std::ranges::min_element(trace.points, {}, [this](const auto& point) {
+            return std::abs(point.frequencyMHz - selectedFrequencyMHz_);
+        });
+    }
+
+    // A diamond ring at the measured point nearest At:.
+    void drawMeasuredMarker(QPainter& painter)
+    {
+        auto frequency = std::numeric_limits<double>::quiet_NaN();
+        for (const auto& trace : traces_) {
+            const auto* nearest = nearestMeasured(trace);
+            const auto at = nearest ? place(*nearest) : std::nullopt;
+            if (!at) continue;
+            const QPolygonF diamond{*at + QPointF(0, -9), *at + QPointF(9, 0),
+                *at + QPointF(0, 9), *at + QPointF(-9, 0)};
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(palette().color(QPalette::Base), 4));
+            painter.drawPolygon(diamond);
+            painter.setPen(QPen(trace.color, 2));
+            painter.drawPolygon(diamond);
+            frequency = nearest->frequencyMHz;
+        }
+        setProperty("measuredMarkerFrequencyMHz", frequency);
     }
 
     void drawSelectedMarkers(QPainter& painter)
@@ -379,7 +457,7 @@ private:
         auto count = 0;
         QPointF first;
         for (const auto& trace : traces_) {
-            if (trace.reference) continue;
+            if (trace.reference || trace.measured) continue;
             for (const auto& point : trace.points) {
                 if (!nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_)) continue;
                 const auto at = place(point);
@@ -441,7 +519,7 @@ private:
             if (!legend) break;
             auto color = trace.color;
             if (trace.reference) color.setAlpha(105);
-            painter.setPen(QPen(color, 2, trace.reference ? Qt::DashLine : Qt::SolidLine));
+            painter.setPen(QPen(color, 2, lineStyle(trace)));
             painter.drawLine(QPointF(8, y + smallHeight / 2.0), QPointF(24, y + smallHeight / 2.0));
             painter.setPen(palette().color(QPalette::Text));
             painter.drawText(QPointF(28, y + painter.fontMetrics().ascent()), trace.name);
@@ -466,15 +544,23 @@ private:
     [[nodiscard]] auto readoutEntries() const -> std::vector<ReadoutEntry>
     {
         const auto several = std::ranges::count_if(traces_,
-            [](const auto& trace) { return !trace.reference; }) > 1;
+            [](const auto& trace) { return !trace.reference && !trace.measured; }) > 1;
+        // The model's own trace goes unnamed while it is the only one.
+        const auto label = [several](const SmithTrace& trace) {
+            return several || trace.reference || trace.measured ? trace.name : QString{};
+        };
         std::vector<ReadoutEntry> entries;
         if (hovered_) {
-            const auto& trace = traces_[static_cast<std::size_t>(hoveredTrace_)];
-            entries.push_back({several || trace.reference ? trace.name : QString{}, *hovered_});
+            entries.push_back({label(traces_[static_cast<std::size_t>(hoveredTrace_)]), *hovered_});
             return entries;
         }
         for (auto index = 0; index < static_cast<int>(traces_.size()); ++index) {
             const auto& trace = traces_[static_cast<std::size_t>(index)];
+            if (trace.measured) {
+                if (const auto* nearest = nearestMeasured(trace))
+                    entries.push_back({label(trace), *nearest});
+                continue;
+            }
             const auto found = std::ranges::find_if(trace.points, [this](const auto& point) {
                 return nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_);
             });
@@ -486,7 +572,7 @@ private:
                 entries.push_back({(several ? trace.name + QStringLiteral(" ") : QString{})
                     + tr("live"), live->point});
             } else if (found != trace.points.end()) {
-                entries.push_back({several || trace.reference ? trace.name : QString{}, *found});
+                entries.push_back({label(trace), *found});
             }
         }
         return entries;
@@ -532,8 +618,9 @@ private:
     void drawNote(QPainter& painter, int clipped)
     {
         QString note;
-        const auto empty = std::ranges::none_of(traces_,
-            [](const auto& trace) { return !trace.reference && !trace.points.empty(); });
+        const auto empty = std::ranges::none_of(traces_, [](const auto& trace) {
+            return !trace.reference && !trace.measured && !trace.points.empty();
+        });
         if (empty && live_.empty()) note = tr("No feedpoint results to show.");
         else if (clipped > 0)
             note = tr("%n point(s) with |Γ| > 1 (negative R) drawn on the rim", nullptr, clipped);
@@ -548,9 +635,9 @@ private:
         painter.setFont(font());
     }
 
-    // The trace or live point nearest a position, within reach of the pointer; the overlay
-    // is read out on hover but never selects.
-    [[nodiscard]] auto nearestPoint(QPointF position) -> std::optional<SmithPoint>
+    // The model or live point nearest a position, within reach of the pointer, and on hover
+    // the measured file's too; the overlay is never picked.
+    [[nodiscard]] auto nearestPoint(QPointF position, bool hovering) -> std::optional<SmithPoint>
     {
         layoutChart();
         auto best = HitRadius * HitRadius;
@@ -566,9 +653,9 @@ private:
             hitTrace_ = trace;
         };
         for (auto index = 0; index < static_cast<int>(traces_.size()); ++index) {
-            if (traces_[static_cast<std::size_t>(index)].reference) continue;
-            for (const auto& point : traces_[static_cast<std::size_t>(index)].points)
-                consider(point, index);
+            const auto& trace = traces_[static_cast<std::size_t>(index)];
+            if (trace.reference || (trace.measured && !hovering)) continue;
+            for (const auto& point : trace.points) consider(point, index);
         }
         for (const auto& live : live_) consider(live.point, live.trace);
         return found;
@@ -579,11 +666,16 @@ private:
         auto traces = 0;
         auto references = 0;
         auto points = 0;
+        auto measured = 0;
         QVariantList positions;
         layoutChart();
         for (const auto& trace : traces_) {
             if (trace.reference) {
                 ++references;
+                continue;
+            }
+            if (trace.measured) {
+                measured += static_cast<int>(trace.points.size());
                 continue;
             }
             ++traces;
@@ -595,6 +687,7 @@ private:
         setProperty("traceCount", traces);
         setProperty("referenceTraceCount", references);
         setProperty("pointCount", points);
+        setProperty("measuredPointCount", measured);
         setProperty("pointPositions", positions);
         setProperty("chartRadius", radius_);
         setProperty("title", title_);
@@ -632,6 +725,14 @@ SmithChartView::SmithChartView(QWidget* parent)
     swrCircle_->addItem(tr("No SWR circle"), 0.0);
     for (const auto swr : {1.5, 2.0, 3.0})
         swrCircle_->addItem(tr("SWR %1 circle").arg(formatAxisTick(swr, 0.1)), swr);
+    auto* loadMeasured = new QPushButton(tr("Measured…"), this);
+    loadMeasured->setObjectName(QStringLiteral("smithLoadMeasured"));
+    loadMeasured->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
+    removeMeasured_ = new QToolButton(this);
+    removeMeasured_->setObjectName(QStringLiteral("smithRemoveMeasured"));
+    removeMeasured_->setText(QStringLiteral("✕"));
+    removeMeasured_->setAutoRaise(true);
+    removeMeasured_->setVisible(false);
     auto* exportImage = new QPushButton(tr("Image…"), this);
     exportImage->setObjectName(QStringLiteral("smithExportImage"));
     exportImage->setToolTip(tr("Export the Smith chart as an image"));
@@ -640,6 +741,8 @@ SmithChartView::SmithChartView(QWidget* parent)
     exportData->setToolTip(tr("Export the feedpoint impedance, Γ, SWR and return loss as CSV"));
     controls->addWidget(source_);
     controls->addWidget(swrCircle_);
+    controls->addWidget(loadMeasured);
+    controls->addWidget(removeMeasured_);
     controls->addStretch();
     controls->addWidget(exportImage);
     controls->addWidget(exportData);
@@ -658,6 +761,9 @@ SmithChartView::SmithChartView(QWidget* parent)
         chart_->setSwrCircle(swr);
     });
     connect(source_, &QComboBox::currentIndexChanged, this, [this] { refreshChart(); });
+    connect(loadMeasured, &QPushButton::clicked, this, [this] { if (loadMeasured_) loadMeasured_(); });
+    connect(removeMeasured_, &QToolButton::clicked, this,
+        [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
     connect(exportImage, &QPushButton::clicked, this, &SmithChartView::exportImage);
     connect(exportData, &QPushButton::clicked, this, &SmithChartView::exportData);
     refreshSources();
@@ -707,9 +813,28 @@ void SmithChartView::setLivePoints(std::vector<analysis::FeedpointResult> points
     refreshSources();
 }
 
+void SmithChartView::setMeasured(MeasuredData::Pointer measured)
+{
+    measured_ = std::move(measured);
+    removeMeasured_->setVisible(measured_ != nullptr);
+    removeMeasured_->setToolTip(measured_ ? tr("Remove %1").arg(measured_->name) : QString{});
+    refreshChart();
+}
+
 void SmithChartView::setFrequencyActivatedCallback(std::function<void(double)> callback)
 {
     chart_->setFrequencyActivatedCallback(std::move(callback));
+}
+
+void SmithChartView::setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove)
+{
+    loadMeasured_ = std::move(load);
+    removeMeasuredRequested_ = std::move(remove);
+}
+
+auto SmithChartView::exportedImage() const -> QPixmap
+{
+    return chart_->exportImage();
 }
 
 void SmithChartView::refreshSources()
@@ -776,6 +901,13 @@ void SmithChartView::refreshChart()
             overlay.points.push_back({point.frequencyMHz, point.impedance});
         if (!overlay.points.empty()) traces.push_back(std::move(overlay));
     }
+    // The whole file, whichever source is picked: it measured one port.
+    if (measured_) {
+        SmithTrace trace{measured_->name, measuredTraceColor(), {}, false, true};
+        for (const auto& point : measured_->points)
+            trace.points.push_back({point.frequencyMHz, point.impedance});
+        traces.push_back(std::move(trace));
+    }
     chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_);
 }
 
@@ -783,7 +915,7 @@ void SmithChartView::exportImage()
 {
     const auto path = QFileDialog::getSaveFileName(this, tr("Export Smith Chart"),
         QStringLiteral("smith-chart.png"), tr("PNG image (*.png);;JPEG image (*.jpg *.jpeg)"));
-    if (!path.isEmpty()) chart_->grab().save(path);
+    if (!path.isEmpty()) exportedImage().save(path);
 }
 
 void SmithChartView::exportData()

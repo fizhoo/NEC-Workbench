@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/AntennaModel.h"
+#include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
 
 #include <QString>
@@ -45,6 +46,9 @@ struct ResultState {
     // the full run; empty while an earlier solve is shown.
     std::vector<analysis::FeedpointResult> liveFeedpoints;
     int liveVersion{};
+    // A measured .s1p file, shown over every solve until it is removed.
+    MeasuredData::Pointer measured;
+    int measuredVersion{};
     // The last full run, for the sweep curve, which live points never change.
     ResultData::Pointer fullRunData;
     int fullRunVersion{};
@@ -57,6 +61,7 @@ struct AppliedResultState {
     int dataVersion{-1};
     int referenceVersion{-1};
     int liveVersion{-1};
+    int measuredVersion{-1};
     std::optional<double> frequencyMHz;
     std::optional<double> referenceImpedanceOhms;
 };
@@ -85,6 +90,12 @@ void applyResultState(View& view, AppliedResultState& applied, const ResultState
         if (applied.liveVersion != state.liveVersion) {
             view.setLivePoints(state.liveFeedpoints);
             applied.liveVersion = state.liveVersion;
+        }
+    }
+    if constexpr (requires { view.setMeasured(state.measured); }) {
+        if (applied.measuredVersion != state.measuredVersion) {
+            view.setMeasured(state.measured);
+            applied.measuredVersion = state.measuredVersion;
         }
     }
     if constexpr (requires { view.setReferenceImpedance(state.referenceImpedanceOhms); }) {
