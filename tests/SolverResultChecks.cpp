@@ -1,6 +1,7 @@
 #include "SolverResultChecks.h"
 
 #include "ui/MainWindow.h"
+#include "ui/analysis/AnalysisRunStore.h"
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultsController.h"
 
@@ -9,9 +10,11 @@
 #include <QAction>
 #include <QApplication>
 #include <QDebug>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -20,8 +23,10 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
+#include <QVariant>
 
-#include <array>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +34,35 @@
 #include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
+
+auto waitFor(QApplication& application, int milliseconds, const std::function<bool()>& done)
+    -> bool
+{
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (!done() && elapsed.elapsed() < milliseconds) {
+        application.processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(5);
+    }
+    return done();
+}
+
+void setFakeSolverMode(const QByteArray& mode, const QString& startedPath)
+{
+    if (mode.isEmpty()) qunsetenv("NECWB_FAKE_SOLVER_MODE");
+    else qputenv("NECWB_FAKE_SOLVER_MODE", mode);
+    if (startedPath.isEmpty()) qunsetenv("NECWB_FAKE_SOLVER_STARTED");
+    else qputenv("NECWB_FAKE_SOLVER_STARTED", startedPath.toLocal8Bit());
+}
+
+auto rowText(const QAbstractItemModel& model, int row) -> QStringList
+{
+    QStringList cells;
+    for (auto column = 0; column < model.columnCount(); ++column)
+        cells << model.index(row, column).data().toString();
+    return cells;
+}
 
 namespace {
 
@@ -42,26 +76,6 @@ auto failure(const char* checkpoint, int line) -> int
 }
 
 #define NECWB_CHECK_FAILURE(checkpoint) failure(checkpoint, __LINE__)
-
-auto waitFor(QApplication& application, int milliseconds, const std::function<bool()>& done)
-{
-    QElapsedTimer elapsed;
-    elapsed.start();
-    while (!done() && elapsed.elapsed() < milliseconds) {
-        application.processEvents(QEventLoop::AllEvents, 10);
-        QThread::msleep(5);
-    }
-    return done();
-}
-
-// Sets the fake solver's mode for the processes started from here on.
-void setFakeMode(const QByteArray& mode, const QString& startedPath = {})
-{
-    if (mode.isEmpty()) qunsetenv("NECWB_FAKE_SOLVER_MODE");
-    else qputenv("NECWB_FAKE_SOLVER_MODE", mode);
-    if (startedPath.isEmpty()) qunsetenv("NECWB_FAKE_SOLVER_STARTED");
-    else qputenv("NECWB_FAKE_SOLVER_STARTED", startedPath.toLocal8Bit());
-}
 
 auto fakeSolver() -> necwb::ui::LiveSolve::Solver
 {
@@ -77,7 +91,7 @@ auto checkLiveShutdown(QApplication& application) -> int
 {
     QTemporaryDir directory;
     const auto started = directory.filePath(QStringLiteral("started"));
-    setFakeMode("hold", started);
+    setFakeSolverMode("hold", started);
     auto calledBack = false;
     auto* live = new necwb::ui::LiveSolve;
     live->setStatusCallback([&calledBack](const QString&) { calledBack = true; });
@@ -103,7 +117,7 @@ auto checkLiveShutdown(QApplication& application) -> int
     const auto stoppedWithController = owned != nullptr && !owned->isRunning();
     parent.reset();
     application.processEvents();
-    setFakeMode({});
+    setFakeSolverMode({});
     if (!liveHeld || !controllerHeld || calledBack || !stoppedWithController) {
         qWarning() << "live shutdown" << liveHeld << controllerHeld << calledBack
                    << stoppedWithController;
@@ -115,7 +129,7 @@ auto checkLiveShutdown(QApplication& application) -> int
 // A live solve whose report has no readable results says so and shows no live point.
 auto checkLiveEmpty(QApplication& application) -> int
 {
-    setFakeMode("empty");
+    setFakeSolverMode("empty");
     QWidget parent;
     necwb::ui::ResultsController controller(&parent);
     QString status;
@@ -123,7 +137,7 @@ auto checkLiveEmpty(QApplication& application) -> int
     controller.solveLive(Deck, 14.0, fakeSolver());
     const auto reported = waitFor(application, 5000,
         [&] { return status.contains(QLatin1String(NoReadableResults)); });
-    setFakeMode({});
+    setFakeSolverMode({});
     if (!reported || controller.hasLivePoints()) {
         qWarning() << "live empty" << status << controller.hasLivePoints();
         return NECWB_CHECK_FAILURE("live solve without readable results");
@@ -131,71 +145,100 @@ auto checkLiveEmpty(QApplication& application) -> int
     return 0;
 }
 
-auto rowText(const QAbstractItemModel& model, int row) -> QStringList
-{
-    QStringList cells;
-    for (auto column = 0; column < model.columnCount(); ++column)
-        cells << model.index(row, column).data().toString();
-    return cells;
-}
+// A main window on a model file of its own, solving with this binary as the fake solver. The
+// settings it changes are put back when it goes.
+class FakeSolverWindow {
+public:
+    FakeSolverWindow(QApplication& application, const QByteArray& model, bool live)
+        : application_(application)
+    {
+        for (const auto* key : {"files/recentModels", "analysis/executables/nec2",
+                 "analysis/backendId", "variables/live"}) {
+            saved_.emplace_back(QString::fromLatin1(key),
+                settings_.value(QString::fromLatin1(key)));
+        }
+        const auto modelPath = directory.filePath(QStringLiteral("model.nec"));
+        QFile modelFile(modelPath);
+        if (!directory.isValid() || !modelFile.open(QIODevice::WriteOnly | QIODevice::Text)
+            || modelFile.write(model) != model.size()) {
+            return;
+        }
+        modelFile.close();
+        settings_.setValue(QStringLiteral("files/recentModels"), QStringList{modelPath});
+        settings_.setValue(QStringLiteral("analysis/executables/nec2"),
+            QCoreApplication::applicationFilePath());
+        settings_.setValue(QStringLiteral("analysis/backendId"), QStringLiteral("nec2"));
+        settings_.setValue(QStringLiteral("variables/live"), live);
+        settings_.sync();
+
+        window = std::make_unique<necwb::ui::MainWindow>();
+        window->resize(1400, 900);
+        window->show();
+        application.processEvents();
+        for (auto* action :
+            window->findChild<QMenu*>(QStringLiteral("recentModelsMenu"))->actions()) {
+            if (action->data().toString() != modelPath) continue;
+            action->trigger();
+            opened = true;
+            break;
+        }
+        application.processEvents();
+    }
+
+    FakeSolverWindow(const FakeSolverWindow&) = delete;
+    auto operator=(const FakeSolverWindow&) -> FakeSolverWindow& = delete;
+
+    ~FakeSolverWindow()
+    {
+        close();
+        setFakeSolverMode({});
+        for (const auto& [key, value] : saved_) {
+            if (value.isValid()) settings_.setValue(key, value);
+            else settings_.remove(key);
+        }
+        settings_.remove(QStringLiteral("mainWindow/v2"));
+        settings_.sync();
+    }
+
+    // Closes the window without asking to save.
+    void close()
+    {
+        if (!window) return;
+        if (auto* deck = window->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor")))
+            deck->document()->setModified(false);
+        window->close();
+        window.reset();
+        application_.processEvents();
+    }
+
+    QTemporaryDir directory;
+    std::unique_ptr<necwb::ui::MainWindow> window;
+    bool opened{};
+
+private:
+    QApplication& application_;
+    QSettings settings_;
+    std::vector<std::pair<QString, QVariant>> saved_;
+};
 
 // In the main window: a full run without readable results fails its run record and keeps the
 // shown run; so does a live solve; and closing the window during a live solve is safe.
 auto checkMainWindow(QApplication& application) -> int
 {
-    QSettings settings;
-    const auto saved = std::array{std::pair{QStringLiteral("files/recentModels"),
-        settings.value(QStringLiteral("files/recentModels"))},
-        std::pair{QStringLiteral("analysis/executables/nec2"),
-            settings.value(QStringLiteral("analysis/executables/nec2"))},
-        std::pair{QStringLiteral("analysis/backendId"),
-            settings.value(QStringLiteral("analysis/backendId"))},
-        std::pair{QStringLiteral("variables/live"), settings.value(QStringLiteral("variables/live"))}};
-    const auto restore = [&] {
-        setFakeMode({});
-        for (const auto& [key, value] : saved) {
-            if (value.isValid()) settings.setValue(key, value);
-            else settings.remove(key);
-        }
-        settings.remove(QStringLiteral("mainWindow/v2"));
-        settings.sync();
-    };
-    QTemporaryDir directory;
-    const auto modelPath = directory.filePath(QStringLiteral("empty-results.nec"));
-    const auto started = directory.filePath(QStringLiteral("started"));
-    QFile modelFile(modelPath);
-    if (!directory.isValid() || !modelFile.open(QIODevice::WriteOnly | QIODevice::Text))
-        return NECWB_CHECK_FAILURE("empty results model written");
-    modelFile.write("SY len=0.5\nGW 1 11 0 -len 0 0 len 0 0.001\nGE 0\n"
-                    "EX 0 1 6 0 1 0\nFR 0 2 0 0 7 7\nXQ 0\nEN\n");
-    modelFile.close();
-    settings.setValue(QStringLiteral("files/recentModels"), QStringList{modelPath});
-    settings.setValue(QStringLiteral("analysis/executables/nec2"),
-        QCoreApplication::applicationFilePath());
-    settings.setValue(QStringLiteral("analysis/backendId"), QStringLiteral("nec2"));
-    settings.setValue(QStringLiteral("variables/live"), true);
-    settings.sync();
-
-    auto window = std::make_unique<necwb::ui::MainWindow>();
-    window->resize(1400, 900);
-    window->show();
-    application.processEvents();
-    for (auto* action : window->findChild<QMenu*>(QStringLiteral("recentModelsMenu"))->actions()) {
-        if (action->data().toString() != modelPath) continue;
-        action->trigger();
-        break;
-    }
-    application.processEvents();
+    FakeSolverWindow fixture(application,
+        "SY len=0.5\nGW 1 11 0 -len 0 0 len 0 0.001\nGE 0\n"
+        "EX 0 1 6 0 1 0\nFR 0 2 0 0 7 7\nXQ 0\nEN\n", true);
+    if (!fixture.opened) return NECWB_CHECK_FAILURE("empty results model opened");
+    auto& window = fixture.window;
+    const auto started = fixture.directory.filePath(QStringLiteral("started"));
     auto* runMenu = window->findChild<QMenu*>(QStringLiteral("runMenu"));
     auto* run = runMenu != nullptr && !runMenu->actions().isEmpty() ? runMenu->actions().front() : nullptr;
     auto* runs = window->findChild<QAbstractItemView*>(QStringLiteral("analysisRunsTable"));
     auto* swr = window->findChild<QLabel*>(QStringLiteral("resultsSwr"));
     auto* slider = window->findChild<QSlider*>(QStringLiteral("variableSlider"));
     auto* deck = window->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
-    if (run == nullptr || runs == nullptr || swr == nullptr || slider == nullptr || deck == nullptr) {
-        restore();
+    if (run == nullptr || runs == nullptr || swr == nullptr || slider == nullptr || deck == nullptr)
         return NECWB_CHECK_FAILURE("empty results main window controls");
-    }
     const auto statusOf = [runs] { return rowText(*runs->model(), 0); };
     const auto runTo = [&](const QString& status) {
         const auto before = runs->model()->rowCount();
@@ -216,7 +259,7 @@ auto checkMainWindow(QApplication& application) -> int
     // A full run with results, then one whose report has none.
     const auto firstRun = runTo(QStringLiteral("Completed"));
     const auto shown = swr->text();
-    setFakeMode("empty");
+    setFakeSolverMode("empty");
     const auto emptyFailed = runTo(QStringLiteral("Failed (solver finished but produced no readable results)"));
     const auto emptySaid = window->statusBar()->currentMessage().contains(
         QLatin1String(NoReadableResults));
@@ -229,18 +272,133 @@ auto checkMainWindow(QApplication& application) -> int
     });
     const auto liveKept = swr->text() == shown;
     // Closing during a live solve.
-    setFakeMode("hold", started);
+    setFakeSolverMode("hold", started);
     drag(slider->minimum());
     const auto held = waitFor(application, 5000, [&] { return QFile::exists(started); });
-    deck->document()->setModified(false);
-    window->close();
-    window.reset();
-    application.processEvents();
-    restore();
+    fixture.close();
     if (!firstRun || !emptyFailed || !emptySaid || !runKept || !liveSaid || !liveKept || !held) {
         qWarning() << "empty results" << firstRun << emptyFailed << emptySaid << runKept
                    << shown << liveSaid << liveKept << held;
         return NECWB_CHECK_FAILURE("main window without readable results, closed while live");
+    }
+    return 0;
+}
+
+// Run and the AGT through the main window, as the shared solve step carries them: the run
+// record and its files, the Runs row and the status for each way a solve can end.
+auto checkRunLifecycle(QApplication& application) -> int
+{
+    FakeSolverWindow fixture(application,
+        "GW 1 11 0 -0.5 0 0 0.5 0 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nXQ 0\nEN\n",
+        false);
+    if (!fixture.opened) return NECWB_CHECK_FAILURE("run lifecycle model opened");
+    auto& window = fixture.window;
+    auto* runMenu = window->findChild<QMenu*>(QStringLiteral("runMenu"));
+    auto* run = runMenu != nullptr && !runMenu->actions().isEmpty() ? runMenu->actions().front() : nullptr;
+    auto* stop = window->findChild<QAction*>(QStringLiteral("stopAnalysisAction"));
+    QAction* averageGain = nullptr;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->text() == QStringLiteral("Run &Average Gain Test…")) averageGain = action;
+    auto* runs = window->findChild<QAbstractItemView*>(QStringLiteral("analysisRunsTable"));
+    auto* averageGainState = window->findChild<QLabel*>(QStringLiteral("modelTreeAverageGainState"));
+    if (run == nullptr || stop == nullptr || averageGain == nullptr || runs == nullptr
+        || averageGainState == nullptr)
+        return NECWB_CHECK_FAILURE("run lifecycle main window controls");
+
+    // Each solve adds one Runs row and one record; the newest is first in both. Loading the
+    // records marks a running one interrupted, so they are read only once a solve has ended.
+    const auto latestRecord = [] {
+        const auto records = necwb::ui::AnalysisRunStore{}.load();
+        return records.empty() ? necwb::ui::AnalysisRunRecord{} : records.front();
+    };
+    const auto statusOf = [runs] { return rowText(*runs->model(), 0); };
+    const auto solve = [&](QAction* action, const QString& status) {
+        const auto before = runs->model()->rowCount();
+        waitFor(application, 5000, [action] { return action->isEnabled(); });
+        if (action == averageGain) {
+            // The AGT asks for its frequency and environment first; take the defaults.
+            QTimer::singleShot(0, [] {
+                if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                    dialog->accept();
+            });
+        }
+        action->trigger();
+        const auto ended = waitFor(application, 10000, [&] {
+            return runs->model()->rowCount() == before + 1 && statusOf().contains(status);
+        }) && latestRecord().status == status;
+        if (!ended) qWarning() << "run lifecycle" << status << statusOf() << latestRecord().status;
+        return ended;
+    };
+    const auto folderHas = [](const necwb::ui::AnalysisRunRecord& record, const QStringList& files) {
+        return std::ranges::all_of(files, [&record](const QString& name) {
+            return QFileInfo::exists(QDir(record.directory).filePath(name));
+        });
+    };
+    const auto logSays = [](const necwb::ui::AnalysisRunRecord& record, const QString& text) {
+        QFile log(QDir(record.directory).filePath(QStringLiteral("run.log")));
+        return log.open(QIODevice::ReadOnly) && QString::fromUtf8(log.readAll()).contains(text);
+    };
+    const QStringList deckFiles{QStringLiteral("model.nec"), QStringLiteral("model.source.nec"),
+        QStringLiteral("run.log")};
+
+    // A run with results.
+    const auto completed = solve(run, QStringLiteral("Completed"));
+    const auto analysis = latestRecord();
+    const auto completedRecorded = completed && analysis.runType == QStringLiteral("analysis")
+        && analysis.hasImpedance && analysis.frequencyCount == 2 && analysis.outputBytes > 0
+        && !analysis.modelFingerprint.isEmpty()
+        && folderHas(analysis, deckFiles + QStringList{QStringLiteral("model.out")})
+        && logSays(analysis, QStringLiteral("Run status: Completed"));
+
+    // A solver that exits with an error: its output reaches the log, and nothing is parsed.
+    setFakeSolverMode("fail");
+    const auto failed = solve(run, QStringLiteral("Failed (exit 3)"));
+    const auto exited = latestRecord();
+    const auto failureRecorded = failed && exited.outputBytes == 0 && !exited.hasImpedance
+        && folderHas(exited, deckFiles)
+        && logSays(exited, QStringLiteral("fake solver: no convergence"));
+
+    // A run stopped while the solver works.
+    const auto started = fixture.directory.filePath(QStringLiteral("started"));
+    setFakeSolverMode("hold", started);
+    const auto before = runs->model()->rowCount();
+    waitFor(application, 5000, [run] { return run->isEnabled(); });
+    run->trigger();
+    const auto running = waitFor(application, 5000, [&] {
+        return QFile::exists(started) && stop->isEnabled()
+            && statusOf().contains(QStringLiteral("Running"));
+    });
+    stop->trigger();
+    const auto canceled = running && waitFor(application, 10000, [&] {
+        return runs->model()->rowCount() == before + 1
+            && statusOf().contains(QStringLiteral("Canceled"));
+    }) && latestRecord().status == QStringLiteral("Canceled");
+    const auto canceledLogged = canceled
+        && logSays(latestRecord(), QStringLiteral("Cancellation requested"));
+
+    // An AGT whose report holds the average gain.
+    setFakeSolverMode("agt");
+    const auto agtCompleted = solve(averageGain, QStringLiteral("Completed"));
+    const auto agt = latestRecord();
+    const auto agtRecorded = agtCompleted && agt.runType == QStringLiteral("average-gain-test")
+        && agt.summary.startsWith(QStringLiteral("AGT 0.997"))
+        && agt.modelFingerprint.isEmpty() && agt.frequencyCount == 1
+        && folderHas(agt, deckFiles + QStringList{QStringLiteral("model.out"),
+            QStringLiteral("agt.json")})
+        && averageGainState->text().startsWith(QStringLiteral("0.997 @ 14"));
+
+    // An AGT whose report has neither an average gain nor a pattern to integrate.
+    setFakeSolverMode({});
+    const auto agtMissing = solve(averageGain, QStringLiteral("Failed (AGT result missing)"));
+    const auto agtMissingShown = agtMissing && averageGainState->toolTip().contains(
+        QStringLiteral("No average power gain was reported"));
+
+    if (!completedRecorded || !failureRecorded || !canceledLogged || !agtRecorded
+        || !agtMissingShown) {
+        qWarning() << "run lifecycle" << completedRecorded << failureRecorded << running
+                   << canceled << canceledLogged << agtRecorded << agtMissingShown
+                   << averageGainState->text() << averageGainState->toolTip();
+        return NECWB_CHECK_FAILURE("Run and AGT end states, records and Runs rows");
     }
     return 0;
 }
@@ -258,13 +416,33 @@ auto fakeSolverAnswer(const QString& outputPath) -> std::optional<int>
         }
         for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
     }
-    if (mode != "empty") return std::nullopt;
+    if (mode == "fail") {
+        std::printf("fake solver: no convergence\n");
+        std::fflush(stdout);
+        return 3;
+    }
+    QByteArray report;
+    if (mode == "empty") {
+        report = " FREQUENCY : 1.4000E+01 MHz\n"
+                 " - - - STRUCTURE SPECIFICATION - - -\n"
+                 " TOTAL SEGMENTS USED: 11\n";
+    } else if (mode == "agt") {
+        report = " FREQUENCY : 1.4000E+01 MHz\n"
+                 " ANTENNA INPUT PARAMETERS\n"
+                 " 1 6 1.0E+00 0.0E+00 1.1E-02 0.0E+00 7.2E+01 0.0E+00 0 0 5.5E-03\n"
+                 " AVERAGE POWER GAIN: 9.97119E-01 - SOLID ANGLE USED IN AVERAGING: "
+                 "(+4.0000)*PI STERADIANS\n";
+    } else {
+        return std::nullopt;
+    }
     QFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) return EXIT_FAILURE;
-    const QByteArray report = " FREQUENCY : 1.4000E+01 MHz\n"
-        " - - - STRUCTURE SPECIFICATION - - -\n"
-        " TOTAL SEGMENTS USED: 11\n";
     return output.write(report) == report.size() ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+auto runLifecycle(QApplication& application) -> int
+{
+    return checkRunLifecycle(application);
 }
 
 auto checkLiveShutdownAndEmptyResults(QApplication& application) -> int

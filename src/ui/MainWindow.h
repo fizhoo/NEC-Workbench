@@ -9,7 +9,7 @@
 #include "ui/geometry/GeometrySettings.h"
 #include "ui/analysis/AnalysisRunStore.h"
 #include "ui/analysis/ResultReferenceController.h"
-#include "ui/analysis/SolverProcessRunner.h"
+#include "ui/analysis/SolverRun.h"
 #include "ui/cards/CardTables.h"
 #include "ui/modeltree/ModelTree.h"
 #include "ui/WorkspaceDensity.h"
@@ -226,7 +226,7 @@ private:
     void appendSolverOutput(const QString& text);
     void updateSolverActivity();
     void completeSolverActivity(const QString& status);
-    void finishAnalysis(SolverProcessResult result);
+    void finishAnalysis(SolverRunResult run);
     void setCurrentRunStatus(const QString& status);
     void showRunHistory();
     void refreshLatestRun();
@@ -342,7 +342,7 @@ private:
     QString solverExecutablePath_;
     QHash<QString, QString> solverExecutablePaths_;
     int solverTimeoutSeconds_{120};
-    SolverProcessRunner* solverRunner_{};
+    SolverRun* solverRun_{};
     QTimer* solverActivityTimer_{};
     QElapsedTimer solverElapsed_;
     QString solverActivityName_;

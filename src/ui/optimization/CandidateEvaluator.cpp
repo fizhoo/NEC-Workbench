@@ -1,9 +1,6 @@
 #include "ui/optimization/CandidateEvaluator.h"
 
 #include "analysis/GainDirection.h"
-#include "analysis/NecOutputParser.h"
-#include "analysis/SolveGroups.h"
-#include "analysis/SolverCommand.h"
 #include "analysis/SolverInput.h"
 #include "nec/NecModelChecker.h"
 #include "nec/NecParser.h"
@@ -12,10 +9,10 @@
 #include "ui/FileIo.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QTimer>
 
 #include <algorithm>
-#include <exception>
 #include <set>
 #include <utility>
 
@@ -126,9 +123,9 @@ auto availableMeasurements(const analysis::AnalysisResult& result,
 CandidateEvaluator::CandidateEvaluator(QObject* parent)
     : QObject(parent)
 {
-    runner_ = new SolverProcessRunner(this);
-    connect(runner_, &SolverProcessRunner::finished,
-        this, [this](SolverProcessResult result) { finishProcess(std::move(result)); });
+    run_ = new SolverRun(this);
+    connect(run_, &SolverRun::finished,
+        this, [this](SolverRunResult result) { finishProcess(std::move(result)); });
 }
 
 auto CandidateEvaluator::isRunning() const noexcept -> bool
@@ -167,88 +164,83 @@ void CandidateEvaluator::start(CandidateEvaluationRequest request)
         return;
     }
 
-    const auto solverDeck = analysis::prepareOptimizationInput(
-        resolution.generatedDeck, request_.frequencyPlan, request_.objective);
-    const auto backendSolverDeck = analysis::formatSolverInputForBackend(
-        solverDeck, request_.backend.toStdString());
-    if (!writeFile(directory.filePath(QStringLiteral("model.nec")),
-            QByteArray::fromStdString(backendSolverDeck))) {
+    // The deck keeps its own FR/XQ order, so the candidate is the last solve; the objective
+    // then decides whether the report has what the study needs.
+    const auto prepared = run_->prepare({request_.directory, request_.backend, request_.executable,
+        request_.timeoutSeconds,
+        analysis::prepareOptimizationInput(
+            resolution.generatedDeck, request_.frequencyPlan, request_.objective),
+        std::nullopt, {.need = analysis::SolveNeed::Report, .lastSolveOnly = true}});
+    if (prepared.status == SolverRunPreparation::FileError) {
         finishLater(CandidateEvaluationStatus::FileError,
             tr("Could not write candidate model files."));
         return;
     }
-
-    analysis::SolverCommand command;
-    try {
-        command = analysis::buildSolverCommand(request_.backend.toStdString(),
-            request_.executable.toStdString(), "model.nec", "model.out");
-    } catch (const std::exception& error) {
-        finishLater(CandidateEvaluationStatus::CommandError,
-            QString::fromLocal8Bit(error.what()));
+    if (prepared.status == SolverRunPreparation::CommandError) {
+        finishLater(CandidateEvaluationStatus::CommandError, prepared.detail);
         return;
     }
-
-    runner_->start(command, request_.directory, request_.timeoutSeconds);
+    run_->start();
 }
 
 void CandidateEvaluator::cancel()
 {
     if (!running_) return;
-    runner_->cancel();
+    run_->cancel();
 }
 
 void CandidateEvaluator::cancelAndWait()
 {
     if (!running_) return;
-    if (runner_->isRunning()) runner_->cancelAndWait();
+    if (run_->isRunning()) run_->cancelAndWait();
     else finish(CandidateEvaluationStatus::Canceled);
 }
 
-void CandidateEvaluator::finishProcess(SolverProcessResult result)
+void CandidateEvaluator::finishProcess(SolverRunResult run)
 {
-    if (!result.output.isEmpty()) {
+    const auto& process = run.process;
+    if (!process.output.isEmpty()) {
         writeFile(QDir(request_.directory).filePath(QStringLiteral("solver.log")),
-            result.output);
+            process.output);
     }
-    switch (result.status) {
+    switch (process.status) {
     case SolverProcessStatus::Succeeded:
-        finish(CandidateEvaluationStatus::Completed);
+        finish(CandidateEvaluationStatus::Completed, {}, &run);
         break;
     case SolverProcessStatus::FailedToStart:
-        finish(CandidateEvaluationStatus::FailedToStart, std::move(result.detail));
+        finish(CandidateEvaluationStatus::FailedToStart, process.detail, &run);
         break;
     case SolverProcessStatus::Failed:
-        if (const auto summary = solverOutputSummary(result.output); !summary.isEmpty()) {
+        if (const auto summary = solverOutputSummary(process.output); !summary.isEmpty()) {
             finish(CandidateEvaluationStatus::SolverFailed,
-                tr("Solver exited with code %1: %2").arg(result.exitCode).arg(summary));
+                tr("Solver exited with code %1: %2").arg(process.exitCode).arg(summary), &run);
         } else {
             finish(CandidateEvaluationStatus::SolverFailed,
-                tr("Solver exited with code %1.").arg(result.exitCode));
+                tr("Solver exited with code %1.").arg(process.exitCode), &run);
         }
         break;
     case SolverProcessStatus::TimedOut:
-        finish(CandidateEvaluationStatus::TimedOut);
+        finish(CandidateEvaluationStatus::TimedOut, {}, &run);
         break;
     case SolverProcessStatus::Canceled:
-        finish(CandidateEvaluationStatus::Canceled);
+        finish(CandidateEvaluationStatus::Canceled, {}, &run);
         break;
     }
 }
 
-void CandidateEvaluator::finish(CandidateEvaluationStatus status, QString detail)
+void CandidateEvaluator::finish(CandidateEvaluationStatus status, QString detail,
+    const SolverRunResult* run)
 {
     if (!running_) return;
     CandidateEvaluationResult result;
     result.status = status;
     result.detail = std::move(detail);
     result.durationSeconds = elapsed_.elapsed() / 1000.0;
-    QFile outputFile(QDir(request_.directory).filePath(QStringLiteral("model.out")));
-    QByteArray output;
-    if (outputFile.open(QIODevice::ReadOnly)) output = outputFile.readAll();
-    result.outputBytes = output.size();
+    result.outputBytes = run != nullptr ? run->outputBytes
+        : QFileInfo(QDir(request_.directory).filePath(QStringLiteral("model.out"))).size();
 
-    if (status == CandidateEvaluationStatus::Completed) {
-        result.analysis = analysis::lastSolve(analysis::NecOutputParser{}.parse(output.toStdString()));
+    if (status == CandidateEvaluationStatus::Completed && run != nullptr) {
+        result.analysis = run->outcome.result;
         std::set<double> frequencies;
         for (const auto& feedpoint : result.analysis.feedpoints)
             frequencies.insert(feedpoint.frequencyMHz);

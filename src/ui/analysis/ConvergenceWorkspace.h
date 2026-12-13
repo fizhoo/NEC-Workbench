@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/analysis/AnalysisRunStore.h"
-#include "ui/analysis/SolverProcessRunner.h"
+#include "ui/analysis/SolverRun.h"
 
 #include <QString>
 #include <QWidget>
@@ -62,10 +62,11 @@ private:
     void startStudy();
     void cancelStudy();
     void startNextStep();
-    void finishCurrentStep(SolverProcessResult result);
+    void finishCurrentStep(SolverRunResult run);
     void finishStudy();
-    auto writeStepFiles(Step& step, const std::string& deck) -> bool;
-    void populateStepResult(Step& step, const QByteArray& output);
+    [[nodiscard]] auto stepExpectation() const -> analysis::SolveExpectation;
+    auto writeStepMetadata(const Step& step) const -> bool;
+    void populateStepResult(Step& step, const analysis::SolveOutcome& outcome);
     void setStepStatus(int row, const QString& status, const QString& detail = {},
         bool warning = false);
     void resetTable(int rows);
@@ -85,7 +86,7 @@ private:
     QWidget* historicalBanner_{};
     QLabel* historicalBannerTitle_{};
     QPushButton* returnToCurrentWorkButton_{};
-    SolverProcessRunner* runner_{};
+    SolverRun* run_{};
     AnalysisRunStore runStore_;
     std::function<void()> runsChangedCallback_;
     std::function<void()> runningChangedCallback_;

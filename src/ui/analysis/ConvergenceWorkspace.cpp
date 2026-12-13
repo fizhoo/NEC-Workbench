@@ -4,11 +4,8 @@
 #include "ui/FileIo.h"
 
 #include "analysis/FrequencyComparison.h"
-#include "analysis/NecOutputParser.h"
-#include "analysis/SolveGroups.h"
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SolverCommand.h"
-#include "analysis/SolverInput.h"
 #include "nec/NecSymbolResolver.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
@@ -36,7 +33,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <exception>
 #include <ranges>
 #include <utility>
 
@@ -68,15 +64,6 @@ auto optionalItem(const std::optional<double>& value) -> QTableWidgetItem*
     return value ? numericItem(*value) : new QTableWidgetItem(QStringLiteral("—"));
 }
 
-auto nearestFeedpoint(const analysis::AnalysisResult& result, double frequencyMHz)
-    -> const analysis::FeedpointResult*
-{
-    if (result.feedpoints.empty()) return nullptr;
-    return &*std::ranges::min_element(result.feedpoints, {}, [frequencyMHz](const auto& value) {
-        return std::abs(value.frequencyMHz - frequencyMHz);
-    });
-}
-
 auto peakGain(const analysis::AnalysisResult& result, double frequencyMHz) -> std::optional<double>
 {
     std::optional<double> peak;
@@ -106,9 +93,9 @@ auto warningDetail(const QString& warning) -> QString
 
 ConvergenceWorkspace::ConvergenceWorkspace(QWidget* parent) : QWidget(parent)
 {
-    runner_ = new SolverProcessRunner(this);
-    connect(runner_, &SolverProcessRunner::finished,
-        this, [this](SolverProcessResult result) { finishCurrentStep(std::move(result)); });
+    run_ = new SolverRun(this);
+    connect(run_, &SolverRun::finished,
+        this, [this](SolverRunResult result) { finishCurrentStep(std::move(result)); });
     auto* layout = new QVBoxLayout(this);
     historicalBanner_ = new QFrame(this);
     historicalBanner_->setObjectName(QStringLiteral("convergenceHistoricalBanner"));
@@ -277,7 +264,7 @@ void ConvergenceWorkspace::setReturnToCurrentWorkCallback(std::function<void()> 
 
 auto ConvergenceWorkspace::isRunning() const noexcept -> bool
 {
-    return runner_->isRunning() || stepIndex_ < steps_.size();
+    return run_->isRunning() || stepIndex_ < steps_.size();
 }
 
 void ConvergenceWorkspace::updateReadiness()
@@ -382,13 +369,13 @@ void ConvergenceWorkspace::cancelStudy()
 {
     cancelRequested_ = true;
     cancelButton_->setEnabled(false);
-    runner_->cancel();
+    run_->cancel();
 }
 
 void ConvergenceWorkspace::cancelAndWait()
 {
     cancelRequested_ = true;
-    runner_->cancelAndWait();
+    run_->cancelAndWait();
 }
 
 void ConvergenceWorkspace::cancel()
@@ -427,7 +414,12 @@ void ConvergenceWorkspace::startNextStep()
     step.record = runStore_.create(backend_, sourceFile_.isEmpty()
         ? QStringLiteral("Untitled model.nec") : sourceFile_, QStringLiteral("convergence-step"),
         sessionRecord_ ? sessionRecord_->id : QString{}, executable_);
-    if (!prepared.ok() || !writeStepFiles(step, prepared.deck)) {
+    // The step's files are written even when its warning skips it.
+    const auto files = prepared.ok() && writeStepMetadata(step)
+        ? run_->prepare({step.record.directory, backend_, executable_, timeoutSeconds_,
+              prepared.deck, source_.toStdString(), stepExpectation()})
+        : SolverRunPrepared{SolverRunPreparation::FileError, {}, {}};
+    if (!prepared.ok() || files.status == SolverRunPreparation::FileError) {
         step.record.status = QStringLiteral("Failed");
         runStore_.save(step.record);
         setStepStatus(step.row, prepared.ok() ? tr("Could not write run files")
@@ -447,15 +439,10 @@ void ConvergenceWorkspace::startNextStep()
         QTimer::singleShot(0, this, [this] { startNextStep(); });
         return;
     }
-
-    analysis::SolverCommand command;
-    try {
-        command = analysis::buildSolverCommand(backend_.toStdString(), executable_.toStdString(),
-            "model.nec", "model.out");
-    } catch (const std::exception& error) {
+    if (files.status == SolverRunPreparation::CommandError) {
         step.record.status = QStringLiteral("Failed");
         runStore_.save(step.record);
-        setStepStatus(step.row, QString::fromLocal8Bit(error.what()));
+        setStepStatus(step.row, files.detail);
         ++stepIndex_;
         QTimer::singleShot(0, this, [this] { startNextStep(); });
         return;
@@ -464,20 +451,20 @@ void ConvergenceWorkspace::startNextStep()
     step.record.status = QStringLiteral("Running");
     runStore_.save(step.record);
     setStepStatus(step.row, tr("Running"));
-    runner_->start(command, step.record.directory, timeoutSeconds_);
+    run_->start();
 }
 
-void ConvergenceWorkspace::finishCurrentStep(SolverProcessResult result)
+void ConvergenceWorkspace::finishCurrentStep(SolverRunResult run)
 {
     if (stepIndex_ >= steps_.size()) return;
     auto& step = steps_[stepIndex_];
+    const auto& result = run.process;
     writeFile(QDir(step.record.directory).filePath(QStringLiteral("run.log")), result.output);
     step.record.durationSeconds = result.durationSeconds;
-    QFile outputFile(QDir(step.record.directory).filePath(QStringLiteral("model.out")));
-    const auto output = outputFile.open(QIODevice::ReadOnly) ? outputFile.readAll() : QByteArray{};
-    step.record.outputBytes = output.size();
-    if (result.status == SolverProcessStatus::Succeeded && !output.isEmpty()) {
-        populateStepResult(step, output);
+    step.record.outputBytes = run.outputBytes;
+    if (result.status == SolverProcessStatus::Succeeded && run.outputRead
+        && run.outcome.status != analysis::SolveOutcomeStatus::EmptyReport) {
+        populateStepResult(step, run.outcome);
     } else {
         const auto status = result.status == SolverProcessStatus::Canceled ? tr("Canceled")
             : result.status == SolverProcessStatus::TimedOut ? tr("Timed out")
@@ -494,12 +481,18 @@ void ConvergenceWorkspace::finishCurrentStep(SolverProcessResult result)
     QTimer::singleShot(0, this, [this] { startNextStep(); });
 }
 
-void ConvergenceWorkspace::populateStepResult(Step& step, const QByteArray& output)
+auto ConvergenceWorkspace::stepExpectation() const -> analysis::SolveExpectation
 {
     // The step's deck keeps the model's own XQ and LD order; its last solve is the model.
-    const auto result = analysis::lastSolve(analysis::NecOutputParser{}.parse(output.toStdString()));
-    const auto* feedpoint = nearestFeedpoint(result, frequencyControl_->value());
-    if (feedpoint == nullptr) {
+    return {.need = analysis::SolveNeed::Feedpoint, .lastSolveOnly = true,
+        .frequencyMHz = frequencyControl_->value()};
+}
+
+void ConvergenceWorkspace::populateStepResult(Step& step, const analysis::SolveOutcome& outcome)
+{
+    const auto& result = outcome.result;
+    const auto& feedpoint = outcome.feedpoint;
+    if (!outcome.met() || !feedpoint) {
         step.record.status = QStringLiteral("Failed");
         setStepStatus(step.row, tr("No impedance result"));
         return;
@@ -584,20 +577,14 @@ void ConvergenceWorkspace::finishStudy()
     if (runningChangedCallback_) runningChangedCallback_();
 }
 
-auto ConvergenceWorkspace::writeStepFiles(Step& step, const std::string& deck) -> bool
+auto ConvergenceWorkspace::writeStepMetadata(const Step& step) const -> bool
 {
-    const QDir directory(step.record.directory);
-    const auto backendDeck = analysis::formatSolverInputForBackend(
-        deck, backend_.toStdString());
     const QJsonObject metadata{{QStringLiteral("version"), 1},
         {QStringLiteral("scale"), step.scale}, {QStringLiteral("totalSegments"), step.totalSegments},
         {QStringLiteral("frequencyMHz"), frequencyControl_->value()},
         {QStringLiteral("warning"), step.warning}};
-    return writeFile(directory.filePath(QStringLiteral("model.source.nec")), source_.toUtf8())
-        && writeFile(directory.filePath(QStringLiteral("model.nec")),
-            QByteArray::fromStdString(backendDeck))
-        && writeFile(directory.filePath(QStringLiteral("convergence.json")),
-            QJsonDocument(metadata).toJson(QJsonDocument::Indented));
+    return writeFile(QDir(step.record.directory).filePath(QStringLiteral("convergence.json")),
+        QJsonDocument(metadata).toJson(QJsonDocument::Indented));
 }
 
 void ConvergenceWorkspace::setStepStatus(
@@ -670,7 +657,10 @@ auto ConvergenceWorkspace::loadSession(const QString& sessionId) -> bool
         QFile outputFile(QDir(step.record.directory).filePath(QStringLiteral("model.out")));
         if (outputFile.open(QIODevice::ReadOnly)) {
             stepIndex_ = index;
-            populateStepResult(step, outputFile.readAll());
+            const auto output = outputFile.readAll();
+            populateStepResult(step, analysis::evaluateSolveOutput(
+                std::string_view(output.constData(), static_cast<std::size_t>(output.size())),
+                stepExpectation()));
         } else {
             if (step.warning.isEmpty()) {
                 setStepStatus(step.row, step.record.status);

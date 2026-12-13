@@ -236,6 +236,19 @@ All adapters feed the same run store and backend-neutral result model. Solvers a
 always separate processes, so a crash cannot take the application down, `SolverProcessRunner`
 can always stop one (terminate, then kill), and several could run at once.
 
+Every workflow that solves a deck (Run, Quick Sweep, the Average Gain Test, the optimizer
+baseline, Find Sampled Peak, Live, optimizer candidates and convergence steps) goes through
+one solve step, `ui/analysis/SolverRun`: `prepare` writes `model.nec` formatted for the
+backend (and `model.source.nec` when given) and builds the command; `start` runs it; on
+`finished` it has read `model.out` (only after a clean exit) and checked it with the Qt-free
+`analysis::evaluateSolveOutput` against what the workflow states it needs (`SolveNeed`):
+any report (candidates, whose objective then decides), usable results (Run, Quick Sweep,
+Live), feedpoints or radiation (the baseline), a multi-sample peak (Find Sampled Peak), an
+average gain reported or integrated from the pattern (the AGT), or a feedpoint near a
+frequency (convergence); candidates and convergence keep only the deck's last solve. An empty
+report never meets a need. Each workflow keeps its own scheduling, cancellation, run records
+and messages.
+
 The packages bundle two engines, nec2c 1.3.3 (the default) and OpenNEC 2.5.0 (`onec`),
 each built from a pinned upstream commit in CI by one set of scripts in
 `packaging/engines`: `build.sh` (check out the pin, run the engine's recipe, write the build
@@ -387,9 +400,10 @@ Sweep and AGT readiness lists); a pattern-frequency plan runs them as written
 (`prepareSolverInput`). Run without a plan and convergence keep the request cards in place and
 are unaffected. Archived runs are parsed again from their
 output, so older runs gain solves without a format change.
-A solve that exits cleanly with none of them (`analysis::hasUsableResults`) reports that
-the solver produced no readable results: a live solve adds no live point, and a full run is
-recorded as failed and leaves the shown run in place.
+A solve that exits cleanly with none of them (`analysis::hasUsableResults`, the
+`UsableResults` need of the shared solve step) reports that the solver produced no readable
+results: a live solve adds no live point, and a full run is recorded as failed and leaves the
+shown run in place.
 
 - Impedance and SWR share the model reference impedance (`Z0`/`ZO`, default 50 Ω).
 - Current results retain wire, segment, complex current, magnitude, and phase. The

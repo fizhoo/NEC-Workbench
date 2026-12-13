@@ -1,6 +1,7 @@
 // Plot smoke tests, group files (necwb_plot_tests --group files): the historical overlay, Open
 // Example, failed saves, the run store and Run Review.
 #include "PlotSmokeSupport.h"
+#include "SolverResultChecks.h"
 
 namespace {
 
@@ -558,5 +559,6 @@ auto filesSteps() -> std::vector<SmokeStep>
         {"open example as an untitled copy", &openExample},
         {"failed save", &failedSave},
         {"run store and Run Review", &runStore},
+        {"Run and AGT end states and records", &runLifecycle},
     };
 }

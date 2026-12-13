@@ -17,6 +17,7 @@
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SolverInput.h"
 #include "analysis/SolveGroups.h"
+#include "analysis/SolveOutcome.h"
 #include "geometry/OrthographicProjection.h"
 #include "model/AutoSegmentation.h"
 #include "model/LengthUnit.h"
@@ -2287,6 +2288,91 @@ auto parsedFixture(const std::string& name) -> necwb::analysis::AnalysisResult
     const std::string output{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     expect(!output.empty(), "output-parser fixture is readable");
     return necwb::analysis::NecOutputParser{}.parse(output);
+}
+
+// The shared solve step: each workflow's need, an empty report, and the last solve only.
+void testSolveOutcome()
+{
+    using necwb::analysis::evaluateSolveOutput;
+    using necwb::analysis::SolveNeed;
+    using necwb::analysis::SolveOutcomeStatus;
+    const std::string feedpoints =
+        " FREQUENCY : 7.0000E+00 MHz\n"
+        " ANTENNA INPUT PARAMETERS\n"
+        " 1 11 1.0E+00 0.0E+00 1.0E-02 0.0E+00 5.0E+01 0.0E+00 0 0 5.0E-03\n"
+        " FREQUENCY : 1.4000E+01 MHz\n"
+        " ANTENNA INPUT PARAMETERS\n"
+        " 1 11 1.0E+00 0.0E+00 1.0E-02 0.0E+00 7.5E+01 1.5E+01 0 0 5.0E-03\n";
+    const std::string currentsOnly =
+        " FREQUENCY : 1.4000E+01 MHz\n"
+        " CURRENTS AND LOCATION\n"
+        " 1 1 0 0 -0.1 0.05 1.0E-02 -2.0E-03 1.0198E-02 -11.31\n";
+    // An isotropic full sphere at 14 MHz, with no AVERAGE POWER GAIN line.
+    std::string sphere = " FREQUENCY : 1.4000E+01 MHz\n RADIATION PATTERNS\n";
+    for (const auto* theta : {"0", "90", "180"}) {
+        for (const auto* phi : {"0", "180", "360"})
+            sphere += std::string(" ") + theta + " " + phi + " 0 -999.99 0 0 0 LINEAR\n";
+    }
+    const std::string onePoint =
+        " FREQUENCY : 1.4000E+01 MHz\n RADIATION PATTERNS\n 90 0 2.15 -999.99 2.15 0 0 LINEAR\n";
+
+    const auto empty = evaluateSolveOutput("", {.need = SolveNeed::Report});
+    expect(empty.status == SolveOutcomeStatus::EmptyReport && !empty.met(),
+        "an empty report never meets a need, even Report");
+    expect(evaluateSolveOutput(currentsOnly, {.need = SolveNeed::Report}).met()
+            && evaluateSolveOutput(" nothing to read\n", {.need = SolveNeed::Report}).met(),
+        "Report takes any report and leaves judging it to the workflow");
+
+    expect(evaluateSolveOutput(currentsOnly, {.need = SolveNeed::UsableResults}).met()
+            && evaluateSolveOutput(" nothing to read\n", {.need = SolveNeed::UsableResults}).status
+                == SolveOutcomeStatus::Missing,
+        "UsableResults takes currents alone and refuses a report with no tables");
+    expect(evaluateSolveOutput(feedpoints, {.need = SolveNeed::FeedpointsOrRadiation}).met()
+            && evaluateSolveOutput(onePoint, {.need = SolveNeed::FeedpointsOrRadiation}).met()
+            && !evaluateSolveOutput(currentsOnly, {.need = SolveNeed::FeedpointsOrRadiation}).met(),
+        "a baseline needs feedpoints or radiation; currents alone do not count");
+
+    const auto peak = evaluateSolveOutput(sphere,
+        {.need = SolveNeed::RadiationPeak, .frequencyMHz = 14.0});
+    expect(peak.met() && peak.peak && peak.peak->sampleCount == 9
+            && peak.peak->frequencyMHz == 14.0,
+        "a sampled peak needs a pattern with more than one sample");
+    const auto lonePeak = evaluateSolveOutput(onePoint,
+        {.need = SolveNeed::RadiationPeak, .frequencyMHz = 14.0});
+    expect(!lonePeak.met() && !lonePeak.peak, "a single radiation sample is not a sampled peak");
+
+    const auto reported = evaluateSolveOutput(feedpoints
+            + " AVERAGE POWER GAIN: 9.97119E-01 - SOLID ANGLE USED IN AVERAGING: (+4.0000)*PI "
+              "STERADIANS\n",
+        {.need = SolveNeed::AverageGain});
+    expect(reported.met() && !reported.averageGainIntegrated
+            && std::abs(*reported.result.averagePowerGain - 0.997119) < 1.0e-9,
+        "a reported average gain is used as reported");
+    const auto integrated = evaluateSolveOutput(sphere, {.need = SolveNeed::AverageGain,
+        .environment = necwb::analysis::AverageGainEnvironment::FreeSpace});
+    expect(integrated.met() && integrated.averageGainIntegrated
+            && std::abs(*integrated.result.averagePowerGain - 1.0) < 1.0e-12
+            && std::abs(*integrated.result.averagingSolidAnglePi - 4.0) < 1.0e-12,
+        "an average gain the solver did not report is integrated from the pattern");
+    expect(!evaluateSolveOutput(feedpoints, {.need = SolveNeed::AverageGain}).met(),
+        "no average gain and no pattern to integrate fails the AGT");
+
+    const auto nearest = evaluateSolveOutput(feedpoints,
+        {.need = SolveNeed::Feedpoint, .frequencyMHz = 13.0});
+    expect(nearest.met() && nearest.feedpoint && nearest.feedpoint->frequencyMHz == 14.0,
+        "Feedpoint answers with the feedpoint nearest the frequency");
+    expect(!evaluateSolveOutput(onePoint, {.need = SolveNeed::Feedpoint}).met(),
+        "Feedpoint needs a feedpoint");
+
+    std::ifstream file(NECWB_SOURCE_DIR "/tests/data/output-parser/repeated-frequency-load.nec2c.out",
+        std::ios::binary);
+    const std::string repeated{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const auto all = evaluateSolveOutput(repeated, {.need = SolveNeed::Feedpoint});
+    const auto last = evaluateSolveOutput(repeated,
+        {.need = SolveNeed::Feedpoint, .lastSolveOnly = true});
+    expect(all.result.feedpoints.size() == 3 && last.result.feedpoints.size() == 1
+            && last.feedpoint && std::abs(last.feedpoint->impedance.real() - 80.50) < 0.01,
+        "lastSolveOnly keeps only the deck's last solve");
 }
 
 void testMultiSolveDeckCheck()
@@ -5125,6 +5211,7 @@ auto main() -> int
     testRepeatedSolveParsing();
     testMultiSolveDeckCheck();
     testRequestRewriteCheck();
+    testSolveOutcome();
     testOptimizationObjectives();
     testAdaptiveSearch();
     testNelderMeadSearch();

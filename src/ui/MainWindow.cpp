@@ -131,7 +131,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <exception>
 #include <iomanip>
 #include <span>
 #include <sstream>
@@ -226,7 +225,7 @@ MainWindow::MainWindow()
     setWindowTitle(tr("Untitled[*] — NEC Workbench"));
     setWindowModified(false);
 
-    solverRunner_ = new SolverProcessRunner(this);
+    solverRun_ = new SolverRun(this);
     statusBar_ = new WorkbenchStatusBar(this);
     setStatusBar(statusBar_);
     createActions();
@@ -237,16 +236,16 @@ MainWindow::MainWindow()
 
     connect(statusBar_, &WorkbenchStatusBar::problemsRequested,
         problemsAction_, &QAction::trigger);
-    connect(solverRunner_, &SolverProcessRunner::started, this, [this] {
+    connect(solverRun_, &SolverRun::started, this, [this] {
         solverActivityPhase_ = tr("Solving");
         updateSolverActivity();
         setCurrentRunStatus(tr("Running"));
         appendSolverOutput(tr("Solver started.\n"));
     });
-    connect(solverRunner_, &SolverProcessRunner::outputReady, this,
+    connect(solverRun_, &SolverRun::outputReady, this,
         [this](const QByteArray& output) { appendSolverOutput(QString::fromLocal8Bit(output)); });
-    connect(solverRunner_, &SolverProcessRunner::finished, this,
-        [this](SolverProcessResult result) { finishAnalysis(std::move(result)); });
+    connect(solverRun_, &SolverRun::finished, this,
+        [this](SolverRunResult run) { finishAnalysis(std::move(run)); });
 
     connect(editor_, &QPlainTextEdit::textChanged, this, [this] {
         activeSourceCache_.invalidate();
@@ -283,7 +282,7 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    if (solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    if (solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning()) {
         const auto answer = QMessageBox::question(this, tr("Solver Running"),
             tr("A solver task is still active. Cancel it and close NEC Workbench?"),
@@ -292,7 +291,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
             event->ignore();
             return;
         }
-        solverRunner_->cancelAndWait();
+        solverRun_->cancelAndWait();
         optimizationWorkspace_->cancelAndWait();
         convergenceWorkspace_->cancelAndWait();
     }
@@ -392,7 +391,7 @@ void MainWindow::createActions()
     stopAction_->setEnabled(false);
     stopAction_->setStatusTip(tr("Stop the active analysis or validation solver process"));
     connect(stopAction_, &QAction::triggered, this, [this] {
-        if (solverRunner_->isRunning()) cancelAnalysis();
+        if (solverRun_->isRunning()) cancelAnalysis();
         else if (optimizationWorkspace_->isRunning()) optimizationWorkspace_->cancel();
         else if (convergenceWorkspace_->isRunning()) convergenceWorkspace_->cancel();
     });
@@ -862,12 +861,12 @@ void MainWindow::createOptimizationWorkspace()
                 return false;
             }
             startAnalysis();
-            return solverRunner_->isRunning();
+            return solverRun_->isRunning();
         });
     optimizationWorkspace_->setBaselineRunCallback(
         [this](const analysis::FrequencyPlan& frequencyPlan,
             const analysis::OptimizationObjectiveSpec& objective) {
-            if (solverRunner_->isRunning() || convergenceWorkspace_->isRunning()) return false;
+            if (solverRun_->isRunning() || convergenceWorkspace_->isRunning()) return false;
             checkModel();
             const auto& cache = activeSource();
             const auto& resolution = cache.resolution();
@@ -881,7 +880,7 @@ void MainWindow::createOptimizationWorkspace()
                     .arg(analysis::frequencyPlanPoints(frequencyPlan).size()),
                 tr("Running optimization baseline"),
                 SolverRunPurpose::OptimizationBaseline);
-            return solverRunner_->isRunning();
+            return solverRun_->isRunning();
         });
     optimizationWorkspace_->setCancelBaselineRunCallback(
         [this] { cancelAnalysis(); });
@@ -1464,7 +1463,7 @@ void MainWindow::startLiveSolve(std::optional<double> frequencyMHz)
     const QFileInfo executable(solverExecutablePath_);
     if (modelErrorCount_ != 0 || !resolution.ok() || !currentSetup_.frequency
         || currentModel_.empty() || currentSetup_.excitations.empty()
-        || solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+        || solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning()
         || !analysis::isBackendRunnable(solverBackendId_.toStdString())
         || !executable.isFile() || !executable.isExecutable()) {
@@ -2643,11 +2642,11 @@ void MainWindow::updateAnalysisReadiness()
         .optimizationRunning = optimizationWorkspace_->isRunning(),
         .convergenceRunning = convergenceWorkspace_->isRunning()});
     analysisRequestEditor_->setReadiness(readiness.run);
-    runAction_->setEnabled(readiness.run.empty() && !solverRunner_->isRunning());
-    applyReadiness(*quickSweepAction_, readiness.quickSweep, solverRunner_->isRunning());
-    applyReadiness(*averageGainAction_, readiness.averageGain, solverRunner_->isRunning());
+    runAction_->setEnabled(readiness.run.empty() && !solverRun_->isRunning());
+    applyReadiness(*quickSweepAction_, readiness.quickSweep, solverRun_->isRunning());
+    applyReadiness(*averageGainAction_, readiness.averageGain, solverRun_->isRunning());
     convergenceAction_->setEnabled(modelChecked_ && modelErrorCount_ == 0
-        && !solverRunner_->isRunning() && !optimizationWorkspace_->isRunning()
+        && !solverRun_->isRunning() && !optimizationWorkspace_->isRunning()
         && !convergenceWorkspace_->isRunning());
     optimizeModuleAction_->setEnabled(
         (modelChecked_ && modelErrorCount_ == 0) || optimizationWorkspace_->isRunning());
@@ -2655,12 +2654,12 @@ void MainWindow::updateAnalysisReadiness()
 
 void MainWindow::synchronizeRunnerState()
 {
-    stopAction_->setEnabled(solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    stopAction_->setEnabled(solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning());
     optimizationWorkspace_->setExternalRunActive(
-        solverRunner_->isRunning() || convergenceWorkspace_->isRunning());
+        solverRun_->isRunning() || convergenceWorkspace_->isRunning());
     convergenceWorkspace_->setExternalRunActive(
-        solverRunner_->isRunning() || optimizationWorkspace_->isRunning());
+        solverRun_->isRunning() || optimizationWorkspace_->isRunning());
     // The Runs tab caches busy state for its buttons; refresh it after every transition.
     updateRunSelectionActions();
     updateAnalysisReadiness();
@@ -2673,7 +2672,7 @@ void MainWindow::showConvergenceStudy()
 
 void MainWindow::startAnalysis()
 {
-    if (solverRunner_->isRunning() || !runAction_->isEnabled()) {
+    if (solverRun_->isRunning() || !runAction_->isEnabled()) {
         return;
     }
     resultsController_->clearLivePoints();
@@ -2704,7 +2703,7 @@ void MainWindow::startAnalysis()
 
 void MainWindow::startQuickFrequencySweep()
 {
-    if (solverRunner_->isRunning() || !quickSweepAction_->isEnabled()) return;
+    if (solverRun_->isRunning() || !quickSweepAction_->isEnabled()) return;
     checkModel();
     if (modelErrorCount_ != 0 || !quickSweepAction_->isEnabled()) {
         statusBar()->showMessage(
@@ -2738,7 +2737,7 @@ void MainWindow::startQuickFrequencySweep()
 
 auto MainWindow::startOptimizationPeakSearch(double frequencyMHz) -> bool
 {
-    if (solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    if (solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning()
         || !std::isfinite(frequencyMHz) || frequencyMHz <= 0.0) return false;
     checkModel();
@@ -2768,15 +2767,13 @@ auto MainWindow::startOptimizationPeakSearch(double frequencyMHz) -> bool
     startAnalysisRun(std::string(cache.source()), solverInput,
         QStringLiteral("optimization-peak-search"), summary,
         tr("Finding sampled peak"), SolverRunPurpose::OptimizationPeakSearch);
-    return solverRunner_->isRunning();
+    return solverRun_->isRunning();
 }
 
 void MainWindow::startAnalysisRun(const std::string& authoredSource,
     const std::string& solverInput, const QString& runType, const QString& summary,
     const QString& activity, SolverRunPurpose purpose)
 {
-    const auto backendSolverInput = analysis::formatSolverInputForBackend(
-        solverInput, solverBackendId_.toStdString());
     currentRunPurpose_ = purpose;
     const auto& resolution = activeSource().resolution();
     pendingRunDeck_ = resolution.ok()
@@ -2794,32 +2791,37 @@ void MainWindow::startAnalysisRun(const std::string& authoredSource,
         return;
     }
 
-    const auto inputPath = QDir(currentRunDirectory_).filePath(QStringLiteral("model.nec"));
-    const auto sourcePath = QDir(currentRunDirectory_).filePath(QStringLiteral("model.source.nec"));
     currentRunOutputPath_ = QDir(currentRunDirectory_).filePath(QStringLiteral("model.out"));
-    if (!ui::writeFile(sourcePath, QByteArray::fromStdString(authoredSource))
-        || !ui::writeFile(inputPath, QByteArray::fromStdString(backendSolverInput))) {
-        QMessageBox::critical(this, tr("Run Failed"), tr("Could not write the solver input."));
+    analysis::SolveExpectation expectation;
+    switch (purpose) {
+    case SolverRunPurpose::Analysis:
+        expectation.need = analysis::SolveNeed::UsableResults;
+        break;
+    case SolverRunPurpose::OptimizationBaseline:
+        expectation.need = analysis::SolveNeed::FeedpointsOrRadiation;
+        break;
+    case SolverRunPurpose::OptimizationPeakSearch:
+        expectation.need = analysis::SolveNeed::RadiationPeak;
+        expectation.frequencyMHz = currentPeakSearchFrequencyMHz_;
+        break;
+    case SolverRunPurpose::AverageGainTest:
+        break;
+    }
+    const auto prepared = solverRun_->prepare({currentRunDirectory_, solverBackendId_,
+        solverExecutablePath_, solverTimeoutSeconds_, solverInput, authoredSource, expectation});
+    if (!prepared.ready()) {
+        QMessageBox::critical(this, tr("Run Failed"),
+            prepared.status == SolverRunPreparation::FileError
+                ? tr("Could not write the solver input.") : prepared.detail);
         currentRunRecord_.reset();
         return;
     }
-
-    analysis::SolverCommand command;
-    try {
-        command = analysis::buildSolverCommand(solverBackendId_.toStdString(),
-            solverExecutablePath_.toStdString(), "model.nec", "model.out");
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, tr("Run Failed"), QString::fromLocal8Bit(error.what()));
-        currentRunRecord_.reset();
-        return;
-    }
-
-    startSolverProcess(command, activity);
+    startSolverProcess(prepared.command, activity);
 }
 
 void MainWindow::startAverageGainTest(bool showView)
 {
-    if (solverRunner_->isRunning() || !averageGainAction_->isEnabled()) return;
+    if (solverRun_->isRunning() || !averageGainAction_->isEnabled()) return;
     checkModel();
     if (modelErrorCount_ != 0 || !averageGainAction_->isEnabled()) {
         statusBar()->showMessage(tr("AGT canceled: model validation found blocking errors."), 5000);
@@ -2875,8 +2877,6 @@ void MainWindow::startAverageGainTest(bool showView)
         return;
     }
 
-    const auto inputPath = QDir(currentRunDirectory_).filePath(QStringLiteral("model.nec"));
-    const auto sourcePath = QDir(currentRunDirectory_).filePath(QStringLiteral("model.source.nec"));
     currentRunOutputPath_ = QDir(currentRunDirectory_).filePath(QStringLiteral("model.out"));
     const auto& cache = activeSource();
     const auto source = std::string(cache.source());
@@ -2889,26 +2889,21 @@ void MainWindow::startAverageGainTest(bool showView)
     }
     const auto averageGainInput = analysis::prepareAverageGainTestInput(
         resolution.generatedDeck, currentAverageGainFrequencyMHz_, currentAverageGainEnvironment_);
-    if (!ui::writeFile(sourcePath, QByteArray::fromStdString(source))
-        || !ui::writeFile(inputPath, QByteArray::fromStdString(analysis::formatSolverInputForBackend(
-               averageGainInput, solverBackendId_.toStdString())))
-        || !writeAverageGainArchive(currentRunDirectory_, currentAverageGainFrequencyMHz_,
-               currentAverageGainEnvironment_)) {
-        QMessageBox::critical(this, tr("AGT Failed"), tr("Could not write the solver input."));
+    const auto prepared = writeAverageGainArchive(currentRunDirectory_,
+                              currentAverageGainFrequencyMHz_, currentAverageGainEnvironment_)
+        ? solverRun_->prepare({currentRunDirectory_, solverBackendId_, solverExecutablePath_,
+              solverTimeoutSeconds_, averageGainInput, source,
+              {.need = analysis::SolveNeed::AverageGain,
+                  .environment = currentAverageGainEnvironment_}})
+        : SolverRunPrepared{SolverRunPreparation::FileError, {}, {}};
+    if (!prepared.ready()) {
+        QMessageBox::critical(this, tr("AGT Failed"),
+            prepared.status == SolverRunPreparation::FileError
+                ? tr("Could not write the solver input.") : prepared.detail);
         currentRunRecord_.reset();
         return;
     }
-
-    analysis::SolverCommand command;
-    try {
-        command = analysis::buildSolverCommand(solverBackendId_.toStdString(),
-            solverExecutablePath_.toStdString(), "model.nec", "model.out");
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, tr("AGT Failed"), QString::fromLocal8Bit(error.what()));
-        currentRunRecord_.reset();
-        return;
-    }
-    startSolverProcess(command, tr("Average Gain Test"));
+    startSolverProcess(prepared.command, tr("Average Gain Test"));
     if (showView) workbenchLayout_->showView(averageGainView_);
 }
 
@@ -2961,19 +2956,19 @@ void MainWindow::startSolverProcess(const analysis::SolverCommand& command, cons
             tr("running @ %1 MHz").arg(formatDecimal(currentAverageGainFrequencyMHz_)));
     }
     statusBar()->showMessage(tr("Running %1…").arg(activity));
-    solverRunner_->start(command, currentRunDirectory_, solverTimeoutSeconds_);
+    solverRun_->start();
     synchronizeRunnerState();
 }
 
 void MainWindow::cancelAnalysis()
 {
-    if (!solverRunner_->isRunning()) return;
+    if (!solverRun_->isRunning()) return;
     stopAction_->setEnabled(false);
     solverActivityPhase_ = tr("Canceling");
     bottomPanel_->runLog()->setStopEnabled(false);
     updateSolverActivity();
     appendSolverOutput(tr("\nCancellation requested; stopping solver.\n"));
-    solverRunner_->cancel();
+    solverRun_->cancel();
 }
 
 void MainWindow::appendSolverOutput(const QString& text)
@@ -3013,8 +3008,9 @@ void MainWindow::completeSolverActivity(const QString& status)
         solverElapsed_.isValid() ? solverElapsed_.elapsed() / 1000.0 : 0.0);
 }
 
-void MainWindow::finishAnalysis(SolverProcessResult processResult)
+void MainWindow::finishAnalysis(SolverRunResult run)
 {
+    const auto& processResult = run.process;
     const auto processSucceeded = processResult.status == SolverProcessStatus::Succeeded;
     if (processResult.status == SolverProcessStatus::FailedToStart)
         appendSolverOutput(tr("\nFailed to start solver: %1\n").arg(processResult.detail));
@@ -3024,30 +3020,21 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
     solverActivityPhase_ = processSucceeded ? tr("Parsing results") : tr("Finishing run");
     updateSolverActivity();
 
-    auto averageGainParsed = false;
-    auto peakGainParsed = false;
-    auto optimizationBaselineParsed = false;
-    auto analysisResultsAvailable = false;
-    QFile outputFile(currentRunOutputPath_);
-    if (processSucceeded && outputFile.open(QIODevice::ReadOnly)) {
-        const auto outputBytes = outputFile.readAll();
+    // What the run needed from the report: results, a baseline, a sampled peak or an AGT value.
+    const auto runCompleted = run.met();
+    if (processSucceeded && run.outputRead) {
+        const auto& outputBytes = run.output;
         bottomPanel_->rawOutput()->setText(QString::fromLocal8Bit(outputBytes));
-        auto result = analysis::NecOutputParser{}.parse(std::string_view(
-            outputBytes.constData(), static_cast<std::size_t>(outputBytes.size())));
+        auto result = run.outcome.result;
         // A baseline is judged against the study's reference, which may differ from the model's.
         result.referenceImpedanceOhms = currentRunPurpose_ == SolverRunPurpose::OptimizationBaseline
             ? currentBaselineReferenceImpedanceOhms_
             : model::referenceImpedanceOhms(currentSetup_);
         if (currentRunPurpose_ == SolverRunPurpose::AverageGainTest) {
-            if (!result.averagePowerGain) {
-                if (const auto integrated = analysis::integrateAverageGain(
-                        result.radiation, currentAverageGainEnvironment_)) {
-                    result.averagePowerGain = integrated->averagePowerGain;
-                    result.averagingSolidAnglePi = integrated->solidAnglePi;
-                    appendSolverOutput(tr(
-                        "\nThe solver did not report an AGT summary; NEC Workbench integrated "
-                        "the requested radiation grid.\n"));
-                }
+            if (run.outcome.averageGainIntegrated) {
+                appendSolverOutput(tr(
+                    "\nThe solver did not report an AGT summary; NEC Workbench integrated "
+                    "the requested radiation grid.\n"));
             }
             const auto context = runContext(*currentRunRecord_);
             currentRunRecord_->outputBytes = outputBytes.size();
@@ -3057,7 +3044,6 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
                         == analysis::AverageGainEnvironment::PerfectGround
                     ? 2.0 : 1.0;
                 const auto assessment = analysis::assessAverageGain(*result.averagePowerGain, expected);
-                averageGainParsed = true;
                 currentRunRecord_->summary = tr("AGT %1 · %2")
                     .arg(formatDecimal(assessment.normalizedGain))
                     .arg(averageGainClassificationName(assessment.classification));
@@ -3094,8 +3080,7 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             bottomPanel_->runs()->updateRun(*currentRunRecord_);
         }
         // A report with nothing readable fails the run and leaves the shown results alone.
-        analysisResultsAvailable = analysis::hasUsableResults(result);
-        if (currentRunPurpose_ == SolverRunPurpose::Analysis && analysisResultsAvailable) {
+        if (currentRunPurpose_ == SolverRunPurpose::Analysis && runCompleted) {
             const auto context = runContext(*currentRunRecord_);
             resultsController_->setResults(ResultData::make(result), context, currentModel_);
             if (const auto peak = analysis::radiationMetrics(
@@ -3115,15 +3100,10 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             if (currentRunRecord_)
                 optimizationWorkspace_->setOptimizationBaseline(*currentRunRecord_, result);
         } else if (currentRunPurpose_ == SolverRunPurpose::OptimizationBaseline) {
-            optimizationBaselineParsed = !result.feedpoints.empty() || !result.radiation.empty();
-            if (optimizationBaselineParsed && currentRunRecord_)
+            if (runCompleted && currentRunRecord_)
                 optimizationWorkspace_->setOptimizationBaseline(*currentRunRecord_, result);
         } else if (currentRunPurpose_ == SolverRunPurpose::OptimizationPeakSearch) {
-            const auto peak = analysis::radiationPeakAtNearestFrequency(
-                result.radiation, analysis::RadiationComponent::Total,
-                currentPeakSearchFrequencyMHz_);
-            if (peak && peak->sampleCount > 1) {
-                peakGainParsed = true;
+            if (const auto& peak = run.outcome.peak; runCompleted && peak) {
                 optimizationWorkspace_->setLatestAnalysisResult(result);
                 currentRunRecord_->summary = tr("Sampled peak %1 · %2 MHz")
                     .arg(fromCore(analysis::formatGain({.gainDb = peak->metrics.peakGainDb,
@@ -3153,7 +3133,7 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             modelColumn_->tree()->setStudyStatus(ModelTree::Study::AverageGain,
                 ModelTree::StudyState::Failed, {}, message);
         }
-        currentRunRecord_->outputBytes = QFileInfo(currentRunOutputPath_).size();
+        currentRunRecord_->outputBytes = run.outputBytes;
         bottomPanel_->runs()->updateRun(*currentRunRecord_);
         bottomPanel_->rawOutput()->setText(tr(
             "This run did not complete successfully. Its partial solver output was not loaded "
@@ -3161,12 +3141,6 @@ void MainWindow::finishAnalysis(SolverProcessResult processResult)
             "Run folder: %1").arg(currentRunDirectory_));
     }
 
-    const auto runCompleted = processSucceeded
-        && (currentRunPurpose_ != SolverRunPurpose::AverageGainTest || averageGainParsed)
-        && (currentRunPurpose_ != SolverRunPurpose::OptimizationPeakSearch || peakGainParsed)
-        && (currentRunPurpose_ != SolverRunPurpose::OptimizationBaseline
-            || optimizationBaselineParsed)
-        && (currentRunPurpose_ != SolverRunPurpose::Analysis || analysisResultsAvailable);
     QString status;
     if (processResult.status == SolverProcessStatus::TimedOut) {
         status = tr("Timed out");
@@ -3244,7 +3218,7 @@ void MainWindow::refreshLatestRun()
 void MainWindow::loadSelectedRun()
 {
     const auto selected = bottomPanel_->runs()->selection();
-    if (solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    if (solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning() || !selected) {
         return;
     }
@@ -3297,7 +3271,7 @@ void MainWindow::inspectSelectedRunInput()
 
 void MainWindow::openSelectedRunSnapshot()
 {
-    if (solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    if (solverRun_->isRunning() || optimizationWorkspace_->isRunning()
         || convergenceWorkspace_->isRunning()) return;
     const auto selected = bottomPanel_->runs()->selection();
     if (!selected) return;
@@ -3331,9 +3305,9 @@ auto MainWindow::loadRunModel(const QString& directory, const QString& modelName
 
 void MainWindow::updateRunSelectionActions()
 {
-    bottomPanel_->runs()->setBusy(solverRunner_->isRunning() || optimizationWorkspace_->isRunning()
+    bottomPanel_->runs()->setBusy(solverRun_->isRunning() || optimizationWorkspace_->isRunning()
             || convergenceWorkspace_->isRunning(),
-        solverRunner_->isRunning() ? currentRunDirectory_ : QString{});
+        solverRun_->isRunning() ? currentRunDirectory_ : QString{});
 }
 
 auto MainWindow::selectedRunRecord() const -> std::optional<AnalysisRunRecord>
@@ -3468,7 +3442,7 @@ void MainWindow::deleteSelectedRun()
     const auto selected = bottomPanel_->runs()->selection();
     if (!selected) return;
     const auto directory = selected->record.directory;
-    if (solverRunner_->isRunning() && directory == currentRunDirectory_) {
+    if (solverRun_->isRunning() && directory == currentRunDirectory_) {
         QMessageBox::information(this, tr("Run Is Active"),
             tr("The active solver run cannot be deleted."));
         return;

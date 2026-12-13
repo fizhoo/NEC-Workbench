@@ -3,7 +3,7 @@
 #include "analysis/AnalysisResult.h"
 #include "analysis/FrequencyPlan.h"
 #include "analysis/OptimizationObjective.h"
-#include "ui/analysis/SolverProcessRunner.h"
+#include "ui/analysis/SolverRun.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -66,12 +66,13 @@ signals:
     void finished(necwb::ui::CandidateEvaluationResult result);
 
 private:
-    void finish(CandidateEvaluationStatus status, QString detail = {});
+    void finish(CandidateEvaluationStatus status, QString detail = {},
+        const SolverRunResult* run = nullptr);
     void finishLater(CandidateEvaluationStatus status, QString detail = {});
-    void finishProcess(SolverProcessResult result);
+    void finishProcess(SolverRunResult run);
 
     CandidateEvaluationRequest request_;
-    SolverProcessRunner* runner_{};
+    SolverRun* run_{};
     QElapsedTimer elapsed_;
     bool running_{};
 };

@@ -1,6 +1,7 @@
 // Plot smoke tests, group validation (necwb_plot_tests --group validation): Average Gain Test
-// results, convergence, an archived Average Gain Test.
+// results, convergence and a study that solves, an archived Average Gain Test.
 #include "PlotSmokeSupport.h"
+#include "SolverResultChecks.h"
 
 namespace {
 
@@ -89,6 +90,69 @@ auto convergence(QApplication& application) -> int
     convergencePainter.end();
     const auto passed = convergenceHistoryControlsValid;
     if (!passed) return NECWB_SMOKE_FAILURE("final integrated smoke state");
+    return 0;
+}
+
+// A convergence study whose steps solve through the shared solve step: each step's record and
+// assessment when the report has a feedpoint, lacks one, or the solver fails.
+auto convergenceSolves(QApplication& application) -> int
+{
+    NECWB_SMOKE_STEP();
+    const auto study = [&application](const QByteArray& mode) {
+        setFakeSolverMode(mode);
+        necwb::ui::ConvergenceWorkspace convergence;
+        convergence.resize(900, 620);
+        convergence.show();
+        application.processEvents();
+        convergence.setContext(QStringLiteral("GW 1 21 0 -5 0 0 5 0 0.001\nGE 0\n"
+                                              "EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n"),
+            QStringLiteral("dipole.nec"), QStringLiteral("nec2"),
+            QCoreApplication::applicationFilePath(), 60, true);
+        auto* runButton = convergence.findChild<QPushButton*>(
+            QStringLiteral("runConvergenceStudyButton"));
+        auto* table = convergence.findChild<QTableWidget*>(
+            QStringLiteral("convergenceResultsTable"));
+        QStringList assessments;
+        if (runButton == nullptr || table == nullptr) return assessments;
+        runButton->click();
+        waitFor(application, 20000, [&convergence] { return !convergence.isRunning(); });
+        for (auto row = 0; row < table->rowCount(); ++row)
+            assessments << (table->item(row, 7) == nullptr ? QString{} : table->item(row, 7)->text());
+        setFakeSolverMode({});
+        return assessments;
+    };
+    const auto stepRecords = [] {
+        QStringList statuses;
+        for (const auto& record : necwb::ui::AnalysisRunStore{}.load()) {
+            if (record.runType != QStringLiteral("convergence-step")
+                || record.sourceFile != QStringLiteral("dipole.nec"))
+                continue;
+            statuses << record.status;
+        }
+        return statuses;
+    };
+
+    // The fake solver answers each step with the same feedpoint, so the study settles.
+    const auto settled = study({});
+    const auto settledRecords = stepRecords();
+    const auto settledValid = settled.size() == 4
+        && settled.front() == QStringLiteral("Baseline")
+        && std::all_of(settled.begin() + 1, settled.end(), [](const QString& text) {
+               return text == QStringLiteral("Within selected tolerances");
+           })
+        && settledRecords.size() == 4 && settledRecords.count(QStringLiteral("Completed")) == 4;
+    // A report without a feedpoint, then a solver that exits with an error.
+    const auto missing = study("empty");
+    const auto failed = study("fail");
+    const auto records = stepRecords();
+    const auto failuresValid = missing == QStringList(4, QStringLiteral("No impedance result"))
+        && failed == QStringList(4, QStringLiteral("Solver failed"))
+        && records.size() == 12 && records.count(QStringLiteral("Failed")) == 8;
+    if (!settledValid || !failuresValid) {
+        qWarning() << "convergence solves" << settled << settledRecords << missing << failed
+                   << records;
+        return NECWB_SMOKE_FAILURE("convergence steps solved, missing a feedpoint and failed");
+    }
     return 0;
 }
 
@@ -212,6 +276,7 @@ auto validationSteps() -> std::vector<SmokeStep>
     return {
         {"average gain results", &averageGainResults},
         {"convergence", &convergence},
+        {"convergence study solves", &convergenceSolves},
         {"archived Average Gain Test", &archivedAverageGain},
     };
 }
