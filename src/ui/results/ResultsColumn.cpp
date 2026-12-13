@@ -20,8 +20,6 @@ namespace {
 
 constexpr auto MinimumColumnWidth = 280;
 constexpr auto DefaultColumnWidth = 360;
-// The Smith chart is not built yet; its entry has no view.
-constexpr auto NoView = -1;
 
 }
 
@@ -86,15 +84,15 @@ ResultsColumn::ResultsColumn(const ResultState& state, QWidget* parent)
     views_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     views_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     views_->setBackgroundRole(QPalette::Window);
-    for (const auto& [text, view] : std::initializer_list<std::pair<QString, int>>{
-             {tr("Impedance table"), static_cast<int>(ResultView::ImpedanceTable)},
-             {tr("Currents along wire"), static_cast<int>(ResultView::CurrentsAlongWire)},
-             {tr("Currents table"), static_cast<int>(ResultView::CurrentsTable)},
-             {tr("3D pattern"), static_cast<int>(ResultView::Pattern3D)},
-             {tr("Performance vs frequency"), static_cast<int>(ResultView::Performance)},
-             {tr("Smith chart"), NoView}}) {
+    for (const auto& [text, view] : std::initializer_list<std::pair<QString, ResultView>>{
+             {tr("Impedance table"), ResultView::ImpedanceTable},
+             {tr("Smith chart"), ResultView::SmithChart},
+             {tr("Currents along wire"), ResultView::CurrentsAlongWire},
+             {tr("Currents table"), ResultView::CurrentsTable},
+             {tr("3D pattern"), ResultView::Pattern3D},
+             {tr("Performance vs frequency"), ResultView::Performance}}) {
         auto* item = new QListWidgetItem(text, views_);
-        item->setData(Qt::UserRole, view);
+        item->setData(Qt::UserRole, static_cast<int>(view));
     }
     layout->addWidget(viewsHeading_);
     layout->addWidget(views_);
@@ -103,9 +101,8 @@ ResultsColumn::ResultsColumn(const ResultState& state, QWidget* parent)
     layout->addStretch(0);
     layout_ = layout;
     connect(views_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        const auto view = item->data(Qt::UserRole).toInt();
-        if (view != NoView && (item->flags() & Qt::ItemIsEnabled) && openView_)
-            openView_(static_cast<ResultView>(view));
+        if ((item->flags() & Qt::ItemIsEnabled) && openView_)
+            openView_(static_cast<ResultView>(item->data(Qt::UserRole).toInt()));
     });
     setWidget(content);
     refresh();
@@ -192,28 +189,25 @@ void ResultsColumn::refreshViewList()
     const auto& result = state_.data->result();
     for (auto row = 0; row < views_->count(); ++row) {
         auto* item = views_->item(row);
-        const auto view = item->data(Qt::UserRole).toInt();
         auto available = false;
-        QString toolTip;
-        switch (view) {
-        case static_cast<int>(ResultView::ImpedanceTable):
+        switch (static_cast<ResultView>(item->data(Qt::UserRole).toInt())) {
+        case ResultView::ImpedanceTable:
+        case ResultView::SmithChart:
             available = !result.feedpoints.empty();
             break;
-        case static_cast<int>(ResultView::CurrentsAlongWire):
-        case static_cast<int>(ResultView::CurrentsTable):
+        case ResultView::CurrentsAlongWire:
+        case ResultView::CurrentsTable:
             available = !result.currents.empty();
             break;
-        case static_cast<int>(ResultView::Pattern3D):
-        case static_cast<int>(ResultView::Performance):
+        case ResultView::Pattern3D:
+        case ResultView::Performance:
             available = !result.radiation.empty();
             break;
         default:
-            toolTip = tr("Not available yet");
             break;
         }
-        if (toolTip.isEmpty() && !available) toolTip = tr("This run has no data for this view");
         item->setFlags(available ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags);
-        item->setToolTip(toolTip);
+        item->setToolTip(available ? QString{} : tr("This run has no data for this view"));
     }
     views_->setFixedHeight(views_->count() * views_->sizeHintForRow(0) + 2 * views_->frameWidth());
 }

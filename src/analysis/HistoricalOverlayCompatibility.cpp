@@ -14,16 +14,11 @@ auto impedanceCompatibility(const AnalysisResult& current,
     if (current.feedpoints.empty() || historical.feedpoints.empty())
         return HistoricalOverlayStatus::NoMatchingData;
 
-    auto matched = std::size_t{};
-    for (const auto& sample : current.feedpoints) {
-        const auto found = std::ranges::any_of(historical.feedpoints,
-            [&sample](const auto& candidate) {
-                return candidate.wireTag == sample.wireTag
-                    && candidate.segment == sample.segment
-                    && nearlyEqual(candidate.frequencyMHz, sample.frequencyMHz);
-            });
-        if (found) ++matched;
-    }
+    const auto matched = static_cast<std::size_t>(std::ranges::count_if(current.feedpoints,
+        [&historical](const auto& sample) {
+            return std::ranges::any_of(historical.feedpoints,
+                [&sample](const auto& candidate) { return sameFeedpointSample(sample, candidate); });
+        }));
     if (matched == 0) return HistoricalOverlayStatus::NoMatchingData;
     // Z0 does not matter: the overlay's SWR is recomputed against the current reference.
     return matched == current.feedpoints.size()
@@ -47,6 +42,25 @@ auto radiationCompatibility(const AnalysisResult& current,
         ? HistoricalOverlayStatus::Compatible : HistoricalOverlayStatus::Partial;
 }
 
+}
+
+auto sameFeedpointSample(const FeedpointResult& current, const FeedpointResult& reference)
+    -> bool
+{
+    return reference.wireTag == current.wireTag && reference.segment == current.segment
+        && nearlyEqual(reference.frequencyMHz, current.frequencyMHz);
+}
+
+auto matchingReferenceFeedpoints(std::span<const FeedpointResult> current,
+    std::span<const FeedpointResult> reference) -> std::vector<FeedpointResult>
+{
+    std::vector<FeedpointResult> matched;
+    for (const auto& candidate : reference) {
+        if (std::ranges::any_of(current,
+                [&candidate](const auto& sample) { return sameFeedpointSample(sample, candidate); }))
+            matched.push_back(candidate);
+    }
+    return matched;
 }
 
 auto matchingReferencePattern(const RadiationCoverage& current,

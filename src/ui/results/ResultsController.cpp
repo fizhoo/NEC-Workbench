@@ -103,6 +103,7 @@ void ResultsController::setResults(ResultData::Pointer data, QString context,
     state_.stale = false;
     state_.liveFrequenciesMHz.clear();
     state_.liveOnly = false;
+    liveFeedpoints_.clear();
     showSelectedSolve();
 }
 
@@ -121,7 +122,15 @@ void ResultsController::showSelectedSolve()
     ++columnVersion_;
     column_->strip()->solveSelector()->setSolves(run_->result(), solve_);
     keepOrPickFrequency();
+    showLiveFeedpoints();
     refresh();
+}
+
+void ResultsController::showLiveFeedpoints()
+{
+    state_.liveFeedpoints = showingLastSolve() ? liveFeedpoints_
+                                               : std::vector<analysis::FeedpointResult>{};
+    ++state_.liveVersion;
 }
 
 void ResultsController::keepOrPickFrequency()
@@ -160,6 +169,8 @@ void ResultsController::setLivePoint(const analysis::AnalysisResult& point, doub
     replaceAt(merged_.currents, latest.currents, frequencyMHz);
     replaceAt(merged_.radiation, latest.radiation, frequencyMHz);
     mergedData_ = ResultData::make(merged_);
+    replaceAt(liveFeedpoints_, latest.feedpoints, frequencyMHz);
+    showLiveFeedpoints();
     if (std::ranges::none_of(state_.liveFrequenciesMHz,
             [frequencyMHz](double live) { return nearlyEqual(live, frequencyMHz); })) {
         state_.liveFrequenciesMHz.push_back(frequencyMHz);
@@ -182,6 +193,8 @@ void ResultsController::clearLivePoints()
     state_.liveFrequenciesMHz.clear();
     state_.liveOnly = false;
     mergedData_.reset();
+    liveFeedpoints_.clear();
+    showLiveFeedpoints();
     ++columnVersion_;
     refresh();
 }

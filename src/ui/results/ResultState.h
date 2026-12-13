@@ -20,7 +20,8 @@ enum class ResultView {
     CurrentsAlongWire,
     CurrentsTable,
     Pattern3D,
-    Performance
+    Performance,
+    SmithChart
 };
 
 // What every result view shows. The versions change with the run and with the overlay, so a
@@ -40,6 +41,10 @@ struct ResultState {
     std::vector<double> liveFrequenciesMHz;
     // No full run yet: the data is live points only.
     bool liveOnly{};
+    // The feedpoints of those live solves, for the views in the center that mark them over
+    // the full run; empty while an earlier solve is shown.
+    std::vector<analysis::FeedpointResult> liveFeedpoints;
+    int liveVersion{};
     // The last full run, for the sweep curve, which live points never change.
     ResultData::Pointer fullRunData;
     int fullRunVersion{};
@@ -51,6 +56,7 @@ struct ResultState {
 struct AppliedResultState {
     int dataVersion{-1};
     int referenceVersion{-1};
+    int liveVersion{-1};
     std::optional<double> frequencyMHz;
     std::optional<double> referenceImpedanceOhms;
 };
@@ -73,6 +79,12 @@ void applyResultState(View& view, AppliedResultState& applied, const ResultState
             else view.clearReferenceResults();
             view.setReferenceVisible(state.referenceVisible);
             applied.referenceVersion = state.referenceVersion;
+        }
+    }
+    if constexpr (requires { view.setLivePoints(state.liveFeedpoints); }) {
+        if (applied.liveVersion != state.liveVersion) {
+            view.setLivePoints(state.liveFeedpoints);
+            applied.liveVersion = state.liveVersion;
         }
     }
     if constexpr (requires { view.setReferenceImpedance(state.referenceImpedanceOhms); }) {

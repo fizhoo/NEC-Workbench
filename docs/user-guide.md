@@ -704,8 +704,9 @@ windows open. From top to bottom it shows:
 
 - **At:** — the selected frequency. It is the only frequency selector: the key
   numbers, the thumbnails, the full view in the center, and the status bar all follow
-  it. Double-click a point on a sweep plot or the Performance plot, or click a row of
-  the impedance table, to select that frequency there. A new run keeps the selected
+  it. Double-click a point on a sweep plot or the Performance plot, click a point on
+  the Smith chart, or click a row of the impedance table, to select that frequency
+  there. A new run keeps the selected
   frequency when it has it; the first run of a model starts at its minimum SWR.
   Up, Right and the mouse wheel up move to the next higher frequency; Down, Left and
   wheel down to the next lower; both stop at the ends. Every list of solved frequencies
@@ -739,9 +740,8 @@ windows open. From top to bottom it shows:
   pattern, and the currents on the antenna. A thumbnail shrinks to a one-line note when
   the run has no data for it at the selected frequency. With no results yet, the
   column shows **Run analysis to see results** instead.
-- **MORE VIEWS** — the impedance table, currents along the wire, the currents table,
-  the 3D pattern, and performance against frequency. **Smith chart** is listed but not
-  available yet.
+- **MORE VIEWS** — the impedance table, the Smith chart, currents along the wire, the
+  currents table, the 3D pattern, and performance against frequency.
 
 Click a thumbnail or a More Views entry to show that view, with all its controls, in
 the center in place of the geometry. **← Geometry** or `Esc` returns to the geometry
@@ -757,13 +757,45 @@ frequency. Plot hover readouts expose exact sampled values.
 After a completed analysis, Workbench automatically selects the previous completed run
 of the same saved model as a historical overlay, but the overlay starts hidden. The
 results column has one **Overlay** checkbox, which draws it dashed on the SWR and
-impedance plots and the 2D, 3D, and performance views, and a **Choose Overlay…** menu.
+impedance plots, the Smith chart, and the 2D, 3D, and performance views, and a **Choose Overlay…** menu.
 The line beneath says whether the overlay is **Compatible**, **Partial**, or has **No
 matching data** for the impedance and pattern data. Manual choices
 may come from another antenna; Workbench only draws genuinely matching frequencies,
 feedpoints, and patterns. A pattern matches one at the same frequency over the same
 directions, the one with the same RP number when there are several; the line beneath and
-the 2D and 3D views use the same rule. Use **Clear Historical Overlay** to remove the selection.
+the 2D and 3D views use the same rule. Feedpoint values match by source (wire and segment)
+and frequency, for the line beneath, the sweep plots and the Smith chart alike. Use
+**Clear Historical Overlay** to remove the selection.
+
+### Smith Chart
+
+**Smith chart** in More Views plots the feedpoint impedance of the shown solve across its
+frequencies on an impedance Smith chart, normalized to the current Z0, which the title
+names ("Smith · Z0 50 Ω") and which follows Setup's Z0 like the SWR plot. The grid has
+circles of constant resistance and arcs of constant reactance, labelled in normalized
+units (1.0 is Z0); the combo beside it draws a constant-SWR circle (1.5, 2 or 3, or
+none), and Workbench remembers the choice.
+
+- A square marks the start of the sweep and an arrowhead its end, each labelled with its
+  frequency, so the direction of travel is clear. A solve of one frequency is a single
+  marker.
+- A ring marks the frequency selected in **At:**. Click a point of the trace to select its
+  frequency everywhere.
+- The corner readout shows the selected frequency, or the point under the pointer: the
+  frequency, R + jX, |Γ| and its angle, SWR and return loss.
+- With more than one feedpoint, each has its own trace and colour and a legend names
+  them; the picker beside the SWR circle shows one of them alone.
+- A live point is a hollow marker over the last full run's trace, and the readout shows
+  its values when it is at the selected frequency. The trace itself stays the full
+  run's.
+- A shown historical overlay is drawn dashed in the trace's colour, and the readout adds
+  its values at the selected frequency.
+- A negative resistance reflects more than it receives (|Γ| > 1), which is outside the
+  chart: such a point is drawn on the rim with an open triangle pointing out, and a note
+  under the chart counts them. Its SWR reads ∞ and its return loss is negative.
+
+**Image…** saves the chart as PNG or JPEG; **CSV…** saves every feedpoint of the full run
+with R, X, Z0, |Γ|, its angle, SWR and return loss.
 
 ### Currents
 

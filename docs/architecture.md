@@ -112,7 +112,12 @@ state while another is shown. The collapsible results column is on the right. Th
   picks another and shows only when the run has more than one.
 - `ResultsColumn`: `KeyNumberStrip` (the frequency selector and key numbers), the
   overlay control, four `ResultThumbnail`s, and the More Views list.
-- `ResultFullView`: one existing result view with all its controls in the center.
+- `ResultFullView`: one existing result view with all its controls in the center. The
+  full views keep the last full run; only the Smith chart (`ui/analysis/SmithChartView`)
+  also takes the live feedpoints (`ResultState::liveFeedpoints`, given while the last solve
+  is shown) and marks them over that run's trace. Its arithmetic (Γ, SWR, return loss, the
+  inverse, and the grid's circles) is the Qt-free `analysis/SmithChart`, which
+  `standingWaveRatio` also uses, so the chart and the SWR plot agree.
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a
   variable changes. Its result reaches the column only (`ResultsController::setLivePoint`):
   the column's state merges it into the run, while `data()`, the full view, exports,
@@ -152,7 +157,9 @@ PATH gives, so the bundled engines are found first.
 
 The historical-overlay controller selects at most one archived run
 and never changes the active result; the results column's one overlay control decides
-whether to display it.
+whether to display it. Its feedpoints match the current run's by source and frequency
+(`analysis::matchingReferenceFeedpoints`), the one rule for the overlay status, the sweep
+plots and the Smith chart.
 
 ## Validation
 
