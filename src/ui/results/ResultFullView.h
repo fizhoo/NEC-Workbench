@@ -17,6 +17,7 @@ class ImpedanceResultsView;
 class Radiation3DView;
 class RadiationPatternView;
 class RadiationPerformanceView;
+class SmithChartView;
 class SweepPlotsView;
 
 // One result view with all its controls, shown in the center of the main window in place of
@@ -55,12 +56,14 @@ private:
     ImpedanceResultsView* impedance_{};
     Radiation3DView* pattern3D_{};
     RadiationPerformanceView* performance_{};
+    SmithChartView* smith_{};
     Page sweepPage_;
     Page patternPage_;
     Page currentsPage_;
     Page impedancePage_;
     Page pattern3DPage_;
     Page performancePage_;
+    Page smithPage_;
 };
 
 }

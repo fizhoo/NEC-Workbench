@@ -82,6 +82,8 @@ public:
 
 private:
     void showSelectedSolve();
+    // Gives the center views the live feedpoints, while the last solve is shown.
+    void showLiveFeedpoints();
     void keepOrPickFrequency();
     [[nodiscard]] auto showingLastSolve() const -> bool { return solve_ >= solveCount_ - 1; }
     void refresh();
@@ -98,6 +100,8 @@ private:
     // The full run with the live points in place of its own at their frequencies.
     analysis::AnalysisResult merged_;
     ResultData::Pointer mergedData_;
+    // The feedpoints of every live solve since the last full run.
+    std::vector<analysis::FeedpointResult> liveFeedpoints_;
     int columnVersion_{};
     std::vector<double> frequencies_;
     ResultsColumn* column_{};

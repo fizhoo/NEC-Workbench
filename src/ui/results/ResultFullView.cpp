@@ -4,6 +4,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/analysis/FieldResultsViews.h"
 #include "ui/analysis/ImpedanceResultsView.h"
+#include "ui/analysis/SmithChartView.h"
 #include "ui/analysis/SweepPlotsView.h"
 
 #include <QLabel>
@@ -27,6 +28,7 @@ auto viewTitle(ResultView view) -> QString
     case ResultView::CurrentsTable: return QObject::tr("Currents table");
     case ResultView::Pattern3D: return QObject::tr("3D pattern");
     case ResultView::Performance: return QObject::tr("Performance vs frequency");
+    case ResultView::SmithChart: return QObject::tr("Smith chart");
     }
     return {};
 }
@@ -54,10 +56,11 @@ ResultFullView::ResultFullView(const ResultState& state, QWidget* parent)
     impedance_ = new ImpedanceResultsView(pages_);
     pattern3D_ = new Radiation3DView(pages_);
     performance_ = new RadiationPerformanceView(pages_);
+    smith_ = new SmithChartView(pages_);
     for (const auto& [page, widget] : std::initializer_list<std::pair<Page*, QWidget*>>{
              {&sweepPage_, sweep_}, {&patternPage_, pattern_}, {&currentsPage_, currents_},
              {&impedancePage_, impedance_}, {&pattern3DPage_, pattern3D_},
-             {&performancePage_, performance_}}) {
+             {&performancePage_, performance_}, {&smithPage_, smith_}}) {
         page->widget = widget;
         pages_->addWidget(widget);
     }
@@ -111,6 +114,7 @@ auto ResultFullView::page(ResultView view) -> Page&
     case ResultView::ImpedanceTable: return impedancePage_;
     case ResultView::Pattern3D: return pattern3DPage_;
     case ResultView::Performance: return performancePage_;
+    case ResultView::SmithChart: return smithPage_;
     }
     return sweepPage_;
 }
@@ -120,7 +124,8 @@ void ResultFullView::showView(ResultView view)
     view_ = view;
     // Only the page on screen sets the minimum size; the others would widen the center.
     for (auto* other : {sweepPage_.widget, patternPage_.widget, currentsPage_.widget,
-             impedancePage_.widget, pattern3DPage_.widget, performancePage_.widget}) {
+             impedancePage_.widget, pattern3DPage_.widget, performancePage_.widget,
+             smithPage_.widget}) {
         other->setSizePolicy(other == page(view).widget
             ? QSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred)
             : QSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored));
@@ -159,6 +164,7 @@ void ResultFullView::apply()
     case ResultView::ImpedanceTable: applyResultState(*impedance_, applied, state_); break;
     case ResultView::Pattern3D: applyResultState(*pattern3D_, applied, state_); break;
     case ResultView::Performance: applyResultState(*performance_, applied, state_); break;
+    case ResultView::SmithChart: applyResultState(*smith_, applied, state_); break;
     }
 }
 
@@ -185,6 +191,7 @@ void ResultFullView::setFrequencyActivatedCallback(std::function<void(double)> c
 {
     sweep_->setFrequencyActivatedCallback(callback);
     impedance_->setFrequencyActivatedCallback(callback);
+    smith_->setFrequencyActivatedCallback(callback);
     performance_->setFrequencyActivatedCallback(std::move(callback));
 }
 

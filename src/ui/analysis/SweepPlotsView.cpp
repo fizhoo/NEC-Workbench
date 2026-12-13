@@ -1,6 +1,7 @@
 #include "ui/analysis/SweepPlotsView.h"
 
 #include "analysis/FrequencyComparison.h"
+#include "analysis/HistoricalOverlayCompatibility.h"
 #include "ui/DisplayFormat.h"
 
 #include <QComboBox>
@@ -1069,15 +1070,8 @@ void SweepPlotsView::refreshPlots()
                 tr("Overlay SWR W%1:S%2").arg(source.first).arg(source.second), swrUnit,
                 referenceResistanceColor,
                 AxisSide::Left, {}, Qt::DashLine, false, true};
-            for (const auto& referencePoint : referenceData_->result().feedpoints) {
-                if (referencePoint.wireTag != source.first
-                    || referencePoint.segment != source.second) continue;
-                const auto frequencyMatches = std::ranges::any_of(points,
-                    [&referencePoint](const auto& activePoint) {
-                        return nearlyEqual(activePoint.frequencyMHz,
-                            referencePoint.frequencyMHz);
-                    });
-                if (!frequencyMatches) continue;
+            for (const auto& referencePoint : analysis::matchingReferenceFeedpoints(
+                     points, referenceData_->result().feedpoints)) {
                 referenceResistance.points.emplace_back(referencePoint.frequencyMHz,
                     referencePoint.impedance.real());
                 referenceReactance.points.emplace_back(referencePoint.frequencyMHz,

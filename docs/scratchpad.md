@@ -5,7 +5,6 @@ guide and architecture rather than this list.
 
 ## Results and RF Tools
 
-- Smith chart using NEC impedance sweeps, followed by interactive markers and reference-impedance controls
 - Shared transmission-line core for transformation, loss, electrical length, SWR,
   open/shorted stubs, matching, and phasing lines
 - Explicit transfer between NEC feedpoint results and standalone RF calculators

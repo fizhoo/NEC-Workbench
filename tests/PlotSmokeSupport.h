@@ -12,6 +12,7 @@
 #include "ui/FileIo.h"
 #include "ui/MainWindow.h"
 #include "ui/start/ExampleModels.h"
+#include "ui/analysis/SmithChartView.h"
 #include "ui/analysis/SweepPlotsView.h"
 #include "ui/ExampleLocator.h"
 #include "ui/WorkbenchLayout.h"

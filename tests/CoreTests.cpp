@@ -15,6 +15,7 @@
 #include "analysis/ReferenceRunSelection.h"
 #include "analysis/ResultSummary.h"
 #include "analysis/SegmentationConvergence.h"
+#include "analysis/SmithChart.h"
 #include "analysis/SolverInput.h"
 #include "analysis/SolveGroups.h"
 #include "analysis/SolveOutcome.h"
@@ -185,6 +186,117 @@ void testHistoricalOverlayCompatibility()
             && necwb::analysis::evaluateHistoricalOverlayCompatibility(current, otherGrid).radiation
                 == HistoricalOverlayStatus::Partial,
         "a pattern over other directions is no overlay, in the status and the plots alike");
+}
+
+void testSmithChartMath()
+{
+    using namespace necwb::analysis;
+    const auto close = [](double first, double second, double tolerance = 1.0e-12) {
+        return std::abs(first - second) <= tolerance;
+    };
+    const auto closeComplex = [&close](std::complex<double> first, std::complex<double> second) {
+        return close(first.real(), second.real()) && close(first.imag(), second.imag());
+    };
+    const auto infinity = std::numeric_limits<double>::infinity();
+
+    // A match: Γ = 0, SWR 1, no reflected power, so return loss is infinite.
+    const auto matched = reflectionValues({50.0, 0.0}, 50.0);
+    expect(matched && closeComplex(matched->reflection, {}) && matched->swr == 1.0
+            && matched->returnLossDb == infinity,
+        "Smith: Z = Z0 is the centre with SWR 1 and infinite return loss");
+    // A short: Γ = −1 at the left of the chart.
+    const auto shorted = reflectionValues({}, 50.0);
+    expect(shorted && closeComplex(shorted->reflection, {-1.0, 0.0}) && shorted->swr == infinity
+            && close(shorted->returnLossDb, 0.0) && close(std::abs(shorted->angleDegrees), 180.0),
+        "Smith: a short is Γ = −1, SWR infinite, return loss 0 dB");
+    // An open: Γ tends to +1 and has no impedance to come back to.
+    const auto nearlyOpen = reflectionCoefficient({1.0e12, 0.0}, 50.0);
+    expect(nearlyOpen && close(nearlyOpen->real(), 1.0, 1.0e-9),
+        "Smith: a very large impedance reaches Γ = +1");
+    expect(!impedanceFromReflection({1.0, 0.0}, 50.0),
+        "Smith: Γ = +1 is an open, with no finite impedance");
+    // Purely reactive loads lie on the rim.
+    for (const auto reactance : {-500.0, -50.0, -1.0, 1.0, 25.0, 50.0, 1000.0}) {
+        const auto values = reflectionValues({0.0, reactance}, 50.0);
+        expect(values && close(values->magnitude, 1.0) && values->swr == infinity
+                && close(values->returnLossDb, 0.0, 1.0e-9),
+            "Smith: a pure reactance lies on the rim");
+    }
+    const auto inductive = reflectionCoefficient({0.0, 50.0}, 50.0);
+    expect(inductive && closeComplex(*inductive, {0.0, 1.0}),
+        "Smith: +j50 on 50 Ω is the top of the chart");
+    // A negative resistance reflects more than it receives: |Γ| > 1, SWR undefined (infinite),
+    // return loss negative.
+    const auto negative = reflectionValues({-25.0, 10.0}, 50.0);
+    expect(negative && negative->magnitude > 1.0 && negative->swr == infinity
+            && negative->returnLossDb < 0.0,
+        "Smith: a negative resistance lies outside the chart");
+    // Z = −Z0 and a Z0 that is not positive have no Γ.
+    expect(!reflectionCoefficient({-50.0, 0.0}, 50.0), "Smith: Z = −Z0 has no Γ");
+    expect(!reflectionCoefficient({50.0, 0.0}, 0.0) && !reflectionCoefficient({50.0, 0.0}, -50.0)
+            && !impedanceFromReflection({}, 0.0),
+        "Smith: Z0 must be positive");
+    // Round trips, including a Z0 other than 50 Ω.
+    for (const auto impedance : {std::complex<double>{12.5, -30.0}, {73.0, 42.5}, {300.0, 0.0},
+             {0.0, 10.0}, {-25.0, 10.0}}) {
+        for (const auto z0 : {50.0, 75.0, 450.0}) {
+            const auto reflection = reflectionCoefficient(impedance, z0);
+            const auto back = reflection ? impedanceFromReflection(*reflection, z0) : std::nullopt;
+            expect(back && close(back->real(), impedance.real(), 1.0e-9)
+                    && close(back->imag(), impedance.imag(), 1.0e-9),
+                "Smith: impedance → Γ → impedance round trip");
+        }
+    }
+    // The same SWR the SWR plot shows, and a known 2:1.
+    const auto twoToOne = reflectionValues({100.0, 0.0}, 50.0);
+    expect(twoToOne && close(twoToOne->swr, 2.0) && close(twoToOne->magnitude, 1.0 / 3.0)
+            && close(twoToOne->returnLossDb, 20.0 * std::log10(3.0))
+            && close(standingWaveRatio({100.0, 0.0}, 50.0), 2.0)
+            && standingWaveRatio({-25.0, 10.0}, 50.0) == infinity
+            && standingWaveRatio({50.0, 0.0}, 0.0) == infinity,
+        "Smith: 100 Ω on 50 Ω is 2:1, as the SWR plot has it");
+    expect(close(reflectionMagnitudeForSwr(2.0), 1.0 / 3.0) && reflectionMagnitudeForSwr(1.0) == 0.0
+            && reflectionMagnitudeForSwr(infinity) == 1.0 && reflectionMagnitudeForSwr(0.5) == 0.0,
+        "Smith: the radius of a constant-SWR circle");
+    expect(swrFromReflection(0.5) == 3.0 && swrFromReflection(1.0) == infinity
+            && swrFromReflection(1.5) == infinity && returnLossDb(0.0) == infinity
+            && close(returnLossDb(0.1), 20.0) && returnLossDb(2.0) < 0.0,
+        "Smith: SWR and return loss from |Γ|");
+    // Grid circles pass through the points they stand for.
+    for (const auto r : {0.0, 0.2, 1.0, 5.0}) {
+        const auto circle = constantResistanceCircle(r);
+        const auto onCircle = [&circle, &close](std::complex<double> gamma) {
+            return close(std::abs(gamma - std::complex{circle.centerReal, circle.centerImaginary}),
+                circle.radius, 1.0e-12);
+        };
+        expect(onCircle(*reflectionCoefficient({r, 0.0}, 1.0))
+                && onCircle(*reflectionCoefficient({r, 3.0}, 1.0)) && onCircle({1.0, 0.0}),
+            "Smith: a constant-resistance circle");
+    }
+    for (const auto x : {-2.0, -0.5, 0.5, 1.0, 5.0}) {
+        const auto circle = constantReactanceCircle(x);
+        const auto onCircle = [&circle, &close](std::complex<double> gamma) {
+            return close(std::abs(gamma - std::complex{circle.centerReal, circle.centerImaginary}),
+                circle.radius, 1.0e-12);
+        };
+        expect(onCircle(*reflectionCoefficient({0.0, x}, 1.0))
+                && onCircle(*reflectionCoefficient({2.0, x}, 1.0)) && onCircle({1.0, 0.0}),
+            "Smith: a constant-reactance circle");
+    }
+}
+
+void testOverlayFeedpointMatching()
+{
+    using necwb::analysis::FeedpointResult;
+    const std::vector<FeedpointResult> current{{14.0, 1, 6}, {14.1, 1, 6}, {14.0, 2, 3}};
+    const std::vector<FeedpointResult> reference{{14.0, 1, 6}, {14.05, 1, 6}, {14.1, 1, 7},
+        {14.0, 2, 3}, {14.1, 2, 3}};
+    const auto matched = necwb::analysis::matchingReferenceFeedpoints(current, reference);
+    expect(matched.size() == 2 && matched[0].wireTag == 1 && matched[0].frequencyMHz == 14.0
+            && matched[1].wireTag == 2 && matched[1].segment == 3,
+        "overlay feedpoints match by source and frequency");
+    expect(necwb::analysis::matchingReferenceFeedpoints({}, reference).empty(),
+        "no current feedpoints, no overlay");
 }
 
 void testModelBounds()
@@ -5231,6 +5343,8 @@ auto main() -> int
     testPatternRequestPresets();
     testRearBoundaryAndHighAngleSteps();
     testSourceChanges();
+    testSmithChartMath();
+    testOverlayFeedpointMatching();
 
     if (failures != 0) {
         std::cerr << failures << " test assertion(s) failed\n";

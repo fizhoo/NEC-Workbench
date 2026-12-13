@@ -1,6 +1,6 @@
 // Plot smoke tests, group results (necwb_plot_tests --group results): frequency pickers, Quick
-// Sweep, Live, sweep plots, currents, radiation, the results column, the solve selector, status
-// messages.
+// Sweep, Live, sweep plots, currents, radiation, the results column, the Smith chart, the solve
+// selector, status messages.
 #include "PlotSmokeSupport.h"
 
 namespace {
@@ -1547,6 +1547,187 @@ auto resultsColumn(QApplication& application) -> int
     return 0;
 }
 
+// The Smith chart: one trace per source normalized to Z0, the selected frequency marked and
+// picked by a click, the overlay dashed, live points hollow, a lone point and a point beyond
+// the rim each visible, and the view opened from More Views.
+auto smithChart(QApplication& application) -> int
+{
+    QSettings{}.remove(QStringLiteral("results/smithSwrCircle"));
+    const auto paint = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        widget.render(&painter);
+    };
+    const auto result = sampleResult();
+    necwb::ui::SmithChartView view;
+    view.resize(700, 600);
+    view.setResults(necwb::ui::ResultData::make(result), QStringLiteral("smith"));
+    view.setSelectedFrequency(14.1);
+    std::optional<double> activated;
+    view.setFrequencyActivatedCallback([&activated](double frequency) { activated = frequency; });
+    view.show();
+    application.processEvents();
+    paint(view);
+    auto* chart = view.findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* source = view.findChild<QComboBox*>(QStringLiteral("smithSource"));
+    auto* swrCircle = view.findChild<QComboBox*>(QStringLiteral("smithSwrCircle"));
+    if (chart == nullptr || source == nullptr || swrCircle == nullptr
+        || view.findChild<QPushButton*>(QStringLiteral("smithExportImage")) == nullptr
+        || view.findChild<QPushButton*>(QStringLiteral("smithExportData")) == nullptr)
+        return NECWB_SMOKE_FAILURE("Smith chart controls");
+    const auto property = [chart](const char* name) { return chart->property(name); };
+    // The chart fills the view under one row of controls.
+    const auto filled = chart->height() > view.height() - 60 && chart->width() > view.width() - 20;
+    const auto oneTrace = property("traceCount").toInt() == 1
+        && property("pointCount").toInt() == 3 && property("loneMarkerCount").toInt() == 0
+        && property("selectedMarkerCount").toInt() == 1 && source->isHidden()
+        && property("title").toString() == QString::fromUtf8("Smith · Z0 50 Ω")
+        && property("swrCircle").toDouble() == 2.0;
+    // At 14.1 MHz the model is matched: the centre, SWR 1.
+    const auto positions = property("pointPositions").toList();
+    const auto centreMarked = positions.size() == 3
+        && QLineF(property("selectedMarkerPosition").toPointF(),
+               QPointF(chart->width() / 2.0, chart->height() / 2.0)).length() < 1.0
+        && property("readout").toString().contains(QStringLiteral("SWR 1.00"));
+    // A click near a trace point selects its frequency; At: moves the marker.
+    QTest::mouseClick(chart, Qt::LeftButton, {}, (positions.value(2).toPointF() + QPointF(3, 2)).toPoint());
+    const auto clickSelects = activated == 14.2;
+    view.setSelectedFrequency(14.2);
+    paint(view);
+    const auto markerMoved = QLineF(property("selectedMarkerPosition").toPointF(),
+        positions.value(2).toPointF()).length() < 1.0
+        && property("readout").toString().contains(QStringLiteral("14.200 MHz"));
+    // Hover reads out the point under the pointer.
+    QTest::mouseMove(chart, positions.value(0).toPointF().toPoint());
+    application.processEvents();
+    paint(view);
+    const auto hoverReads = property("readout").toString().contains(QStringLiteral("14.000 MHz"))
+        && property("readout").toString().contains(QString::fromUtf8("40.0 − j12.0 Ω"))
+        && property("readout").toString().contains(QString::fromUtf8("|Γ|"))
+        && property("readout").toString().contains(QStringLiteral("RL"));
+    QTest::mouseMove(&view, QPoint(2, 2));
+    // Z0 follows Setup, in the title too.
+    view.setReferenceImpedance(75.0);
+    paint(view);
+    const auto z0Followed = property("title").toString() == QString::fromUtf8("Smith · Z0 75 Ω");
+    view.setReferenceImpedance(50.0);
+    // The historical overlay: dashed, behind the trace, only while shown.
+    auto reference = result;
+    for (auto& point : reference.feedpoints) point.impedance *= 1.2;
+    reference.feedpoints.push_back({21.0, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {10.0, 0.0}, 0.005});
+    view.setReferenceResults(necwb::ui::ResultData::make(reference), QStringLiteral("run 1"));
+    view.setReferenceVisible(true);
+    paint(view);
+    const auto overlayShown = property("referenceTraceCount").toInt() == 1
+        && property("traceCount").toInt() == 1
+        && property("readout").toString().contains(QStringLiteral("Overlay run 1"));
+    view.setReferenceVisible(false);
+    paint(view);
+    const auto overlayHidden = property("referenceTraceCount").toInt() == 0;
+    // A live point: a hollow marker on the full run's trace, its values read out at At:.
+    view.setLivePoints({{14.2, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {100.0, 0.0}, 0.005}});
+    paint(view);
+    const auto liveMarked = property("liveMarkerCount").toInt() == 1
+        && property("pointCount").toInt() == 3
+        && property("readout").toString().contains(QStringLiteral("live"))
+        && property("readout").toString().contains(QStringLiteral("SWR 2.00"));
+    view.setLivePoints({});
+    // The SWR circle is a remembered choice.
+    swrCircle->setCurrentIndex(swrCircle->findData(3.0));
+    const auto circleRemembered = property("swrCircle").toDouble() == 3.0
+        && QSettings{}.value(QStringLiteral("results/smithSwrCircle")).toDouble() == 3.0;
+    swrCircle->setCurrentIndex(0);
+    const auto circleOff = property("swrCircle").toDouble() == 0.0;
+    // Two feedpoints: one trace each, and a picker that narrows to one.
+    auto twoSources = result;
+    for (auto point : result.feedpoints) {
+        point.wireTag = 2;
+        point.segment = 3;
+        point.impedance = {30.0, point.impedance.imag() - 20.0};
+        twoSources.feedpoints.push_back(point);
+    }
+    view.setResults(necwb::ui::ResultData::make(twoSources), QStringLiteral("two"));
+    paint(view);
+    const auto twoTraces = property("traceCount").toInt() == 2 && !source->isHidden()
+        && source->count() == 3 && property("legendLabels").toStringList().size() == 2;
+    source->setCurrentIndex(2);
+    paint(view);
+    const auto picked = property("traceCount").toInt() == 1
+        && property("readout").toString().contains(QString::fromUtf8("30.0 − j2.0 Ω"));
+    // One frequency: one visible marker. A negative resistance sits on the rim with a note.
+    necwb::analysis::AnalysisResult lone;
+    lone.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {-25.0, 10.0}, 0.005}};
+    view.setResults(necwb::ui::ResultData::make(lone), QStringLiteral("lone"));
+    view.setSelectedFrequency(14.1);
+    paint(view);
+    const auto rimPoint = chart->property("pointPositions").toList().value(0).toPointF();
+    const auto lonePoint = property("loneMarkerCount").toInt() == 1 && source->isHidden()
+        && property("rimClippedCount").toInt() == 1
+        && property("note").toString().contains(QString::fromUtf8("|Γ| > 1"))
+        && std::abs(QLineF(rimPoint, QPointF(chart->width() / 2.0, chart->height() / 2.0)).length()
+               - property("chartRadius").toDouble()) < 1.0
+        && property("readout").toString().contains(QString::fromUtf8("SWR ∞"));
+    // The chart opens from More Views and follows the controller's live points.
+    auto liveFollowed = false;
+    auto opened = false;
+    {
+        QWidget host;
+        necwb::ui::ResultsController results(&host);
+        auto shown = false;
+        results.setShowFullViewCallback([&shown](bool show) { shown = show; });
+        auto* layout = new QHBoxLayout(&host);
+        layout->addWidget(results.fullView(), 1);
+        layout->addWidget(results.column());
+        host.resize(1100, 800);
+        host.show();
+        results.setResults(necwb::ui::ResultData::make(result), QStringLiteral("smith-run"), {});
+        application.processEvents();
+        auto* views = results.column()->findChild<QListWidget*>(QStringLiteral("resultsMoreViews"));
+        QListWidgetItem* smith = nullptr;
+        for (auto row = 0; views != nullptr && row < views->count(); ++row) {
+            if (views->item(row)->text() == QStringLiteral("Smith chart")) smith = views->item(row);
+        }
+        if (smith != nullptr && (smith->flags() & Qt::ItemIsEnabled))
+            emit views->itemClicked(smith);
+        application.processEvents();
+        const auto* title = results.fullView()->findChild<QLabel*>(QStringLiteral("resultFullViewTitle"));
+        auto* fullChart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+        opened = shown && title != nullptr && title->text() == QStringLiteral("Smith chart")
+            && fullChart != nullptr && fullChart->isVisible();
+        necwb::analysis::AnalysisResult point;
+        point.feedpoints = {{14.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {100.0, 0.0}, 0.005}};
+        results.setLivePoint(point, 14.1);
+        application.processEvents();
+        if (fullChart != nullptr) {
+            paint(*fullChart);
+            liveFollowed = fullChart->property("liveMarkerCount").toInt() == 1
+                && fullChart->property("pointCount").toInt() == 3
+                && fullChart->property("readout").toString().contains(QStringLiteral("SWR 2.00"));
+            results.clearLivePoints();
+            paint(*fullChart);
+            liveFollowed = liveFollowed && fullChart->property("liveMarkerCount").toInt() == 0;
+        }
+    }
+    QSettings{}.remove(QStringLiteral("results/smithSwrCircle"));
+    const std::array checks{std::pair{"fills the view", filled}, std::pair{"one trace", oneTrace},
+        std::pair{"centre marked", centreMarked}, std::pair{"click selects", clickSelects},
+        std::pair{"marker moved", markerMoved}, std::pair{"hover reads out", hoverReads},
+        std::pair{"Z0 followed", z0Followed}, std::pair{"overlay shown", overlayShown},
+        std::pair{"overlay hidden", overlayHidden}, std::pair{"live marked", liveMarked},
+        std::pair{"circle remembered", circleRemembered}, std::pair{"circle off", circleOff},
+        std::pair{"two traces", twoTraces}, std::pair{"source picked", picked},
+        std::pair{"lone point", lonePoint}, std::pair{"opened from More Views", opened},
+        std::pair{"live followed", liveFollowed}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "Smith chart %s failed: readout \"%s\" note \"%s\"\n", name,
+            qUtf8Printable(property("readout").toString()),
+            qUtf8Printable(property("note").toString()));
+        return NECWB_SMOKE_FAILURE("Smith chart");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -1710,6 +1891,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"overlay pattern matching", &overlayPatternMatching},
         {"current paths and radiation views", &currentsAndRadiation},
         {"results column", &resultsColumn},
+        {"Smith chart", &smithChart},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };
