@@ -187,10 +187,14 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/AnalysisReadiness.h
         src/ui/analysis/AnalysisRequestEditor.cpp
         src/ui/analysis/AnalysisRequestEditor.h
+        src/ui/analysis/AnalysisRunCoordinator.cpp
+        src/ui/analysis/AnalysisRunCoordinator.h
         src/ui/analysis/AnalysisRunStore.cpp
         src/ui/analysis/AnalysisRunStore.h
         src/ui/analysis/AverageGainArchive.cpp
         src/ui/analysis/AverageGainArchive.h
+        src/ui/analysis/AverageGainDialog.cpp
+        src/ui/analysis/AverageGainDialog.h
         src/ui/analysis/AverageGainResultsView.cpp
         src/ui/analysis/AverageGainResultsView.h
         src/ui/analysis/ConvergenceWorkspace.cpp

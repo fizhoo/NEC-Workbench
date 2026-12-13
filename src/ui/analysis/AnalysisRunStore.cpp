@@ -2,6 +2,8 @@
 
 #include "ui/SolverLocator.h"
 
+#include "analysis/FrequencyComparison.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,6 +14,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <vector>
 
 namespace necwb::ui {
 namespace {
@@ -265,4 +268,26 @@ auto runContext(const AnalysisRunRecord& record) -> QString
         .arg(modelName, started, purpose, backend);
 }
 
+void setRunResultMetadata(AnalysisRunRecord& record, const analysis::AnalysisResult& result,
+    qint64 outputBytes)
+{
+    record.outputBytes = outputBytes;
+    record.hasImpedance = !result.feedpoints.empty();
+    record.hasCurrents = !result.currents.empty();
+    record.hasRadiation = !result.radiation.empty();
+    const auto coverage = analysis::optimizationResultCoverage(result);
+    record.referenceImpedanceOhms = coverage.referenceImpedanceOhms;
+    record.impedanceFrequenciesMHz = coverage.impedanceFrequenciesMHz;
+    record.radiationCoverage = coverage.radiation;
+    std::vector<double> frequencies;
+    const auto addFrequency = [&frequencies](double frequencyMHz) {
+        if (std::ranges::find_if(frequencies, [frequencyMHz](double existing) {
+                return nearlyEqual(existing, frequencyMHz);
+            }) == frequencies.end()) frequencies.push_back(frequencyMHz);
+    };
+    for (const auto& value : result.feedpoints) addFrequency(value.frequencyMHz);
+    for (const auto& value : result.currents) addFrequency(value.frequencyMHz);
+    for (const auto& value : result.radiation) addFrequency(value.frequencyMHz);
+    record.frequencyCount = static_cast<int>(frequencies.size());
+}
 }

@@ -38,6 +38,9 @@ struct AnalysisRunRecord {
 
 // One-line identity of a run: model, start time, purpose, and backend.
 [[nodiscard]] auto runContext(const AnalysisRunRecord& record) -> QString;
+// Fills in what a run's report holds: its size, result kinds, frequencies and coverage.
+void setRunResultMetadata(AnalysisRunRecord& record, const analysis::AnalysisResult& result,
+    qint64 outputBytes);
 
 class AnalysisRunStore final {
 public:

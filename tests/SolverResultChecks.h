@@ -30,6 +30,7 @@ void setFakeSolverMode(const QByteArray& mode, const QString& startedPath = {});
 // without readable results is reported as such, Live and full run, keeping the shown results.
 [[nodiscard]] auto checkLiveShutdownAndEmptyResults(QApplication& application) -> int;
 
-// Run and the AGT through the main window: the record, its files, the Runs row and the status
-// for a completed, failed, canceled and incomplete solve.
+// Run and the AGT: a run that cannot be prepared leaves nothing behind; through the main
+// window, the record, its files, the Runs row and the status for a completed, failed,
+// canceled and incomplete solve.
 [[nodiscard]] auto runLifecycle(QApplication& application) -> int;
