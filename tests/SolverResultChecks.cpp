@@ -1,6 +1,9 @@
 #include "SolverResultChecks.h"
 
 #include "ui/MainWindow.h"
+#include "ui/BottomPanel.h"
+#include "ui/WorkbenchStatusBar.h"
+#include "ui/analysis/AnalysisRunCoordinator.h"
 #include "ui/analysis/AnalysisRunStore.h"
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultsController.h"
@@ -403,6 +406,44 @@ auto checkRunLifecycle(QApplication& application) -> int
     return 0;
 }
 
+
+// A run whose solver command cannot be built: the run and the AGT are refused with their own
+// titles and leave no record, no run folder and no Runs row behind.
+auto checkRunPreparationFailure() -> int
+{
+    QTemporaryDir root;
+    necwb::ui::AnalysisRunStore store(root.path());
+    QWidget host;
+    necwb::ui::BottomPanel panel(&host);
+    necwb::ui::WorkbenchStatusBar statusBar(&host);
+    necwb::ui::AnalysisRunCoordinator runs(store, panel, statusBar);
+    runs.setEngineSource([] {
+        return necwb::ui::RunEngine{QStringLiteral("no-such-backend"),
+            QCoreApplication::applicationFilePath(), {}, 60};
+    });
+    QStringList titles;
+    QObject::connect(&runs, &necwb::ui::AnalysisRunCoordinator::preparationFailed,
+        [&titles](const QString& title, const QString&) { titles << title; });
+    auto started = false;
+    QObject::connect(&runs, &necwb::ui::AnalysisRunCoordinator::runningChanged,
+        [&started] { started = true; });
+    const necwb::ui::RunDeck deck{QStringLiteral("dipole.nec"), Deck, Deck};
+    const auto analysisStarted = runs.startAnalysis(deck, {});
+    const auto averageGainStarted = runs.startAverageGainTest(
+        deck, 14.0, necwb::analysis::AverageGainEnvironment::FreeSpace);
+    const auto leftovers = QDir(root.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const auto* table = panel.findChild<QAbstractItemView*>(QStringLiteral("analysisRunsTable"));
+    if (!root.isValid() || analysisStarted || averageGainStarted || started || runs.isRunning()
+        || titles != QStringList{QStringLiteral("Run Failed"), QStringLiteral("AGT Failed")}
+        || !store.load().empty() || !leftovers.isEmpty() || !runs.runFolder().isEmpty()
+        || table == nullptr || table->model()->rowCount() != 0) {
+        qWarning() << "run preparation failure" << analysisStarted << averageGainStarted
+                   << started << titles << leftovers << runs.runFolder();
+        return NECWB_CHECK_FAILURE("a run that cannot start leaves no record");
+    }
+    return 0;
+}
+
 }
 
 auto fakeSolverAnswer(const QString& outputPath) -> std::optional<int>
@@ -442,6 +483,7 @@ auto fakeSolverAnswer(const QString& outputPath) -> std::optional<int>
 
 auto runLifecycle(QApplication& application) -> int
 {
+    if (const auto failed = checkRunPreparationFailure()) return failed;
     return checkRunLifecycle(application);
 }
 

@@ -249,6 +249,18 @@ frequency (convergence); candidates and convergence keep only the deck's last so
 report never meets a need. Each workflow keeps its own scheduling, cancellation, run records
 and messages.
 
+The main window's own solves (Run, Quick Sweep, the Average Gain Test, the optimizer baseline
+and Find Sampled Peak) share one solver slot, owned by `ui/analysis/AnalysisRunCoordinator`.
+MainWindow decides whether a workflow may start, asks its dialogs (`QuickSweepDialog`,
+`AverageGainDialog`), resolves the deck and calls the coordinator's starter for that workflow.
+The coordinator builds the solver input, creates the run record and folder, writes the deck
+through `SolverRun`, keeps the Run log, `run.log`, the Runs row, the raw output and the
+status bar's activity, decides the run's status, and writes the AGT's `agt.json`. A run whose
+preparation fails (folder, deck files, archive or command) has its folder removed, so it
+leaves no record and no Runs row. MainWindow presents what the coordinator reports: finished
+analysis results in the results column, the AGT view and tree state, and the optimizer's
+baseline and sampled peak.
+
 The packages bundle two engines, nec2c 1.3.3 (the default) and OpenNEC 2.5.0 (`onec`),
 each built from a pinned upstream commit in CI by one set of scripts in
 `packaging/engines`: `build.sh` (check out the pin, run the engine's recipe, write the build
@@ -467,11 +479,11 @@ An optimization baseline is a durable analysis of the actual current model, not 
 optimizer candidate. Baseline identity and coverage are modeled independently from
 the results column's optional historical overlay so those two comparisons cannot
 silently replace one another. When the current study lacks a compatible baseline,
-the optimization workspace requests one through the ordinary MainWindow analysis
-pipeline with an optimization-specific generated deck containing only the study
-frequencies and objective-required outputs. It then begins candidate evaluation only
-after the run is parsed and indexed. This internal run is archived but does not
-replace the active live-result state.
+the optimization workspace requests one through the main window's run coordinator
+with an optimization-specific generated deck containing only the study frequencies and
+objective-required outputs. It then begins candidate evaluation only after the run is
+parsed and indexed. This internal run is archived but does not replace the active
+live-result state.
 Directional baseline compatibility compares the exact generated theta/phi request
 grid, not only the presence of radiation data at a frequency. This keeps candidate
 overlays and directional objective reductions on the same sampled cut.

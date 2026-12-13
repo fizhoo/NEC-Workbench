@@ -9,16 +9,13 @@
 #include "ui/geometry/GeometrySettings.h"
 #include "ui/analysis/AnalysisRunStore.h"
 #include "ui/analysis/ResultReferenceController.h"
-#include "ui/analysis/SolverRun.h"
+#include "ui/analysis/AnalysisRunCoordinator.h"
 #include "ui/cards/CardTables.h"
 #include "ui/modeltree/ModelTree.h"
 #include "ui/WorkspaceDensity.h"
 #include "analysis/AnalysisResult.h"
-#include "analysis/AverageGainTest.h"
-#include "analysis/SolverCommand.h"
 
 #include <QMainWindow>
-#include <QElapsedTimer>
 #include <QHash>
 #include <QString>
 #include <QStringList>
@@ -35,7 +32,6 @@ class QComboBox;
 class QDoubleSpinBox;
 class QEvent;
 class QMenu;
-class QTimer;
 class QVBoxLayout;
 class QWidget;
 
@@ -80,13 +76,6 @@ protected:
     auto eventFilter(QObject* watched, QEvent* event) -> bool override;
 
 private:
-    enum class SolverRunPurpose {
-        Analysis,
-        AverageGainTest,
-        OptimizationPeakSearch,
-        OptimizationBaseline
-    };
-
     enum class EditorDestination {
         Geometry,
         RawSource,
@@ -213,23 +202,19 @@ private:
     void updateAnalysisReadiness();
     void startAnalysis();
     void startQuickFrequencySweep();
-    void startAnalysisRun(const std::string& authoredSource, const std::string& solverInput,
-        const QString& runType, const QString& summary, const QString& activity,
-        SolverRunPurpose purpose = SolverRunPurpose::Analysis);
     [[nodiscard]] auto startOptimizationPeakSearch(double frequencyMHz) -> bool;
     // From the Validate menu the test's view comes forward; from the tree's Run it does not.
     void startAverageGainTest(bool showView);
     void showConvergenceStudy();
     void synchronizeRunnerState();
-    void startSolverProcess(const analysis::SolverCommand& command, const QString& activity);
     void cancelAnalysis();
-    void appendSolverOutput(const QString& text);
-    void updateSolverActivity();
-    void completeSolverActivity(const QString& status);
-    void finishAnalysis(SolverRunResult run);
-    void setCurrentRunStatus(const QString& status);
+    // Connects the run coordinator to the views that show its runs.
+    void connectAnalysisRuns();
+    // The open model resolved for a run; none when its expressions do not resolve.
+    [[nodiscard]] auto runDeck() const -> std::optional<RunDeck>;
+    // Shows a finished run's results where its workflow wants them.
+    void applyFinishedRun(const AnalysisRunCoordinator::Finished& run);
     void showRunHistory();
-    void refreshLatestRun();
     void loadSelectedRun();
     void inspectSelectedRunInput();
     void openSelectedRunSnapshot();
@@ -342,32 +327,15 @@ private:
     QString solverExecutablePath_;
     QHash<QString, QString> solverExecutablePaths_;
     int solverTimeoutSeconds_{120};
-    SolverRun* solverRun_{};
-    QTimer* solverActivityTimer_{};
-    QElapsedTimer solverElapsed_;
-    QString solverActivityName_;
-    QString solverActivityPhase_;
-    QString currentSolverCommand_;
-    QString currentRunDirectory_;
-    QString latestStoredRunDirectory_;
-    QString currentRunOutputPath_;
     QString displayedRunDirectory_;
-    // Solver deck identities (Z0-free), so a Z0-only edit can refresh SWR instead of staling results.
-    std::string pendingRunDeck_;
+    // Solver deck identity (Z0-free), so a Z0-only edit can refresh SWR instead of staling results.
     std::string liveResultsDeck_;
     QString activeModelResultsDirectory_;
     QString activeModelResultsContext_;
     AnalysisRunStore runStore_;
     ResultReferenceController resultReferenceController_{runStore_};
     std::unique_ptr<ResultsController> resultsController_;
-    std::optional<AnalysisRunRecord> currentRunRecord_;
-    SolverRunPurpose currentRunPurpose_{SolverRunPurpose::Analysis};
-    analysis::AverageGainEnvironment currentAverageGainEnvironment_{
-        analysis::AverageGainEnvironment::FreeSpace};
-    double currentAverageGainFrequencyMHz_{};
-    double currentPeakSearchFrequencyMHz_{};
-    // SWR reference requested by the optimization study whose baseline is running.
-    double currentBaselineReferenceImpedanceOhms_{50.0};
+    AnalysisRunCoordinator* analysisRuns_{};
     std::size_t modelErrorCount_{};
     bool modelChecked_{};
     bool hasNecModel_{};
