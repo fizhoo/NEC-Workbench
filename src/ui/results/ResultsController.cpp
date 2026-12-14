@@ -313,7 +313,9 @@ void ResultsController::modelSavedAs(const QString& modelPath)
 {
     if (modelPath == modelPath_) return;
     modelPath_ = modelPath;
+    // The saved model replaces whatever was at that path, measured file association included.
     if (state_.measured) measuredFiles::remember(modelPath_, state_.measured->path);
+    else measuredFiles::forget(modelPath_);
 }
 
 void ResultsController::setMeasured(MeasuredData::Pointer measured)

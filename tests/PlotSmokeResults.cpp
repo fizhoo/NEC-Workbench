@@ -1745,7 +1745,8 @@ auto smithChart(QApplication& application) -> int
 }
 
 // A measured .s1p file: drawn whole on the Smith chart and as SWR within the model's
-// frequencies on both SWR plots, following At:, remembered for its model and removable.
+// frequencies on both SWR plots, following At:, remembered for its model and removable;
+// saving another model over that path forgets it.
 auto measuredFile(QApplication& application) -> int
 {
     const auto key = QStringLiteral("results/measuredFiles");
@@ -1857,13 +1858,25 @@ auto measuredFile(QApplication& application) -> int
     const auto sessionOnly = results.measured() && QSettings{}.value(key).toMap().isEmpty();
     results.modelSavedAs(modelPath);
     const auto savedRemembers = rememberedFor(modelPath) == onePath;
+    // Another model without a file saved over that path takes the association away: opening
+    // the path again shows no measured trace.
+    results.openModel(folder.filePath(QStringLiteral("other.nec")));
+    results.modelSavedAs(modelPath);
+    auto overwriteForgets = false;
+    {
+        QWidget otherHost;
+        necwb::ui::ResultsController again(&otherHost);
+        again.openModel(modelPath);
+        overwriteForgets = !results.measured() && !again.measured() && rememberedFor(modelPath).isEmpty();
+    }
 
     const std::array checks{std::pair{"drawn whole", drawnWhole}, std::pair{"follows At:", followsAt},
         std::pair{"marker moved", markerMoved}, std::pair{"thumbnail SWR", thumbnailSwr},
         std::pair{"full SWR", fullSwrShown}, std::pair{"reloaded", reloaded},
         std::pair{"refused", refused}, std::pair{"lone point", lonePoint},
         std::pair{"removed", removed}, std::pair{"gone forgotten", goneForgotten},
-        std::pair{"session only", sessionOnly}, std::pair{"saved remembers", savedRemembers}};
+        std::pair{"session only", sessionOnly}, std::pair{"saved remembers", savedRemembers},
+        std::pair{"overwrite forgets", overwriteForgets}};
     for (const auto& [name, passed] : checks) {
         if (passed) continue;
         std::fprintf(stderr, "measured file %s failed: readout \"%s\" status \"%s\" error \"%s\"\n",
