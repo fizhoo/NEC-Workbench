@@ -118,6 +118,12 @@ state while another is shown. The collapsible results column is on the right. Th
   is shown) and marks them over that run's trace. Its arithmetic (Γ, SWR, return loss, the
   inverse, and the grid's circles) is the Qt-free `analysis/SmithChart`, which
   `standingWaveRatio` also uses, so the chart and the SWR plot agree.
+- A measured `.s1p` file: the Qt-free `analysis/Touchstone` parses it and turns S11 into
+  impedances with the file's reference; `ui/analysis/MeasuredData` loads it and remembers
+  it per saved model in the settings. `ResultsController` owns the one shown
+  (`ResultState::measured`) and the model path it belongs to (`openModel`, `modelSavedAs`);
+  the Smith chart draws it whole and `SweepPlotsView` its SWR within the model's
+  frequencies, in the column's thumbnail and the full view alike.
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a
   variable changes. Its result reaches the column only (`ResultsController::setLivePoint`):
   the column's state merges it into the run, while `data()`, the full view, exports,

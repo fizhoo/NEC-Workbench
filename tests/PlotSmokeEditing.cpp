@@ -329,11 +329,48 @@ auto variableSlider(QApplication& application) -> int
                 const auto* pane = mainWindow.findChild<QWidget*>(QStringLiteral("propertiesPane"));
                 const auto parametersInPane = parameterTable != nullptr && pane != nullptr
                     && pane->isAncestorOf(parameterTable) && parameterTable->isVisible();
+                // A slider keeps a result view in the center, so live tuning shows on it; with
+                // the geometry shown, the geometry stays.
+                const auto slide = [&](int position) {
+                    slider->setSliderDown(true);
+                    slider->setValue(position);
+                    slider->setSliderDown(false);
+                    application.processEvents();
+                };
+                auto* fullView = mainWindow.findChild<QWidget*>(QStringLiteral("resultFullView"));
+                auto* views = mainWindow.findChild<QListWidget*>(QStringLiteral("resultsMoreViews"));
+                auto* back = fullView != nullptr
+                    ? fullView->findChild<QAbstractButton*>(QStringLiteral("resultFullViewBack"))
+                    : nullptr;
+                auto* geometry = mainWindow.findChild<QWidget*>(QStringLiteral("geometryWorkspace"));
+                auto resultViewKept = false;
+                auto geometryKept = false;
+                QListWidgetItem* smith = nullptr;
+                for (auto row = 0; views != nullptr && row < views->count(); ++row) {
+                    if (views->item(row)->text() == QStringLiteral("Smith chart"))
+                        smith = views->item(row);
+                }
+                if (smith != nullptr && back != nullptr && geometry != nullptr) {
+                    // No run here: open it as a run with feedpoints would allow.
+                    smith->setFlags(Qt::ItemIsEnabled);
+                    emit views->itemClicked(smith);
+                    application.processEvents();
+                    const auto opened = fullView->isVisible();
+                    const auto before = deck->toPlainText();
+                    slide(900);
+                    resultViewKept = opened && fullView->isVisible() && !geometry->isVisible()
+                        && deck->toPlainText() != before;
+                    back->click();
+                    application.processEvents();
+                    slide(1000);
+                    geometryKept = geometry->isVisible() && !fullView->isVisible();
+                }
                 variableSliderEdits = unchangedDuringDrag && changedOnRelease && oneUndoEntry
-                    && undoRestores && parametersInPane;
+                    && undoRestores && parametersInPane && resultViewKept && geometryKept;
                 if (!variableSliderEdits)
                     qWarning() << "variable slider" << unchangedDuringDrag << changedOnRelease
-                               << oneUndoEntry << undo->text() << undoRestores << parametersInPane;
+                               << oneUndoEntry << undo->text() << undoRestores << parametersInPane
+                               << resultViewKept << geometryKept;
             }
             if (deck != nullptr) deck->document()->setModified(false);
             mainWindow.close();

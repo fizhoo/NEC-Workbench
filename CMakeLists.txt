@@ -62,6 +62,8 @@ add_library(necwb_core
     src/analysis/SolveGroups.h
     src/analysis/SolveOutcome.cpp
     src/analysis/SolveOutcome.h
+    src/analysis/Touchstone.cpp
+    src/analysis/Touchstone.h
     src/analysis/SolverCommand.cpp
     src/analysis/SolverInput.cpp
     src/geometry/OrthographicProjection.cpp
@@ -213,6 +215,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/ResultReferenceController.h
         src/ui/analysis/ResultData.cpp
         src/ui/analysis/ResultData.h
+        src/ui/analysis/MeasuredData.cpp
+        src/ui/analysis/MeasuredData.h
         src/ui/analysis/RunReviewWindow.cpp
         src/ui/analysis/RunReviewWindow.h
         src/ui/analysis/SolverProcessRunner.cpp

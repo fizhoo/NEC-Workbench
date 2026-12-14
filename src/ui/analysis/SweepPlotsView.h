@@ -2,6 +2,7 @@
 
 #include "analysis/AnalysisResult.h"
 #include "analysis/OptimizationObjective.h"
+#include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
 
 #include <QWidget>
@@ -56,6 +57,8 @@ public:
     void clearReferenceResults();
     void setReferenceVisible(bool visible);
     void setReferenceControlVisible(bool visible);
+    // A measured file's SWR, drawn within the model's frequencies.
+    void setMeasured(MeasuredData::Pointer measured);
     void setSelectedFrequency(double frequencyMHz);
     void setReferenceImpedance(double ohms);
     void configureForCompactReview();
@@ -76,6 +79,7 @@ private:
     QSplitter* splitter_{};
     ResultData::Pointer data_;
     ResultData::Pointer referenceData_;
+    MeasuredData::Pointer measured_;
     // Follows Setup's Z0, which can change after the run without a new one.
     double referenceImpedanceOhms_{50.0};
     QString runDirectory_;

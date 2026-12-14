@@ -874,6 +874,9 @@ void MainWindow::showEditor(EditorDestination destination, int geometryTab)
     } else if (destination == EditorDestination::Parameters) {
         selectInModel({ModelNode::Variables});
         modelColumn_->pane()->focusPage();
+    } else if (destination == EditorDestination::Variables) {
+        if (!workbenchLayout_->isShown(resultsController_->fullView()))
+            showEditor(EditorDestination::Geometry, geometryTab);
     } else if (destination != EditorDestination::Geometry) {
         showSetupPage(destination);
     } else {
@@ -1496,6 +1499,7 @@ void MainWindow::loadModelSource(const QString& source, const QString& path, con
     showLoadedModel();
     analysisRequestEditor_->resetFrequencySelectionForModel();
     setCurrentFile(path, example);
+    resultsController_->openModel(path);
     editor_->document()->setModified(false);
 }
 
@@ -1578,6 +1582,7 @@ auto MainWindow::writeFile(const QString& path) -> bool
         return false;
     }
     setCurrentFile(path);
+    resultsController_->modelSavedAs(path);
     editor_->document()->setModified(false);
     statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(path).fileName()), 3000);
     return true;
@@ -1873,7 +1878,8 @@ void MainWindow::createModelColumn()
     variables->setValueChangedCallback([this](const nec::SymbolDefinition& variable, double value) {
         geometryPreview_->cancel();
         const auto name = QString::fromStdString(variable.name);
-        changeParameter(variable.lineNumber, name, name, QString::number(value, 'g', 12));
+        changeParameter(variable.lineNumber, name, name, QString::number(value, 'g', 12),
+            EditorDestination::Variables);
         if (modelColumn_->variables()->isLive()) startLiveSolve();
     });
     variables->setResetCallback([this](const VariablesSection::Reset& changes) {
@@ -2258,7 +2264,7 @@ void MainWindow::deleteFrequency(std::size_t sourceLine)
 }
 
 void MainWindow::changeParameter(std::size_t sourceLine, const QString& originalName,
-    const QString& name, const QString& expression)
+    const QString& name, const QString& expression, std::optional<EditorDestination> destination)
 {
     const auto source = editor_->toPlainText().toStdString();
     const auto updated = sourceLine == 0
@@ -2277,7 +2283,7 @@ void MainWindow::changeParameter(std::size_t sourceLine, const QString& original
     }
     pushGeometrySourceEdit(sourceLine == 0 ? tr("Add parameter %1").arg(name)
                                           : tr("Edit parameter %1").arg(originalName),
-        QString::fromStdString(*updated));
+        QString::fromStdString(*updated), destination);
     const auto found = std::ranges::find_if(resolution.definitions, [&name](const auto& definition) {
         return QString::fromStdString(definition.name).compare(name, Qt::CaseInsensitive) == 0;
     });
@@ -3527,20 +3533,21 @@ void MainWindow::deleteStructuredCard(std::size_t sourceLine)
         .arg(QString::fromStdString(found->mnemonic)), QString::fromStdString(*source));
 }
 
-void MainWindow::pushGeometrySourceEdit(const QString& description, QString updatedSource)
+void MainWindow::pushGeometrySourceEdit(const QString& description, QString updatedSource,
+    std::optional<EditorDestination> destination)
 {
     if (editor_->toPlainText() == updatedSource) {
         return;
     }
-    auto destination = EditorDestination::Geometry;
     const auto geometryTab = geometryWorkspace_->page();
     const auto* focus = QApplication::focusWidget();
-    if (focus != nullptr && modelColumn_->isAncestorOf(focus)) {
+    if (!destination && focus != nullptr && modelColumn_->isAncestorOf(focus)) {
         destination = paneDestination();
-    } else if (focus != nullptr && deckView_->isAncestorOf(focus)) {
+    } else if (!destination && focus != nullptr && deckView_->isAncestorOf(focus)) {
         destination = EditorDestination::RawSource;
     }
-    applyGeometrySource(description, updatedSource, destination, geometryTab);
+    applyGeometrySource(description, updatedSource,
+        destination.value_or(EditorDestination::Geometry), geometryTab);
 }
 
 void MainWindow::applyGeometrySource(const QString& description, const QString& source,

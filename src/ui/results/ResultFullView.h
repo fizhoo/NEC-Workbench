@@ -32,6 +32,8 @@ public:
     void setBackCallback(std::function<void()> callback);
     // Called with a frequency picked on a plot or in a table.
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
+    // Called when Measured… or its ✕ is clicked on the Smith chart.
+    void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
     // Called after any export from these views.
     void setExportedCallback(std::function<void()> callback);
 

@@ -3,11 +3,16 @@
 #include "analysis/FrequencyComparison.h"
 #include "analysis/ResultSummary.h"
 #include "analysis/SolveGroups.h"
+#include "ui/DisplayFormat.h"
 #include "ui/analysis/HistoricalOverlayControl.h"
 #include "ui/results/KeyNumberStrip.h"
 #include "ui/results/ResultFullView.h"
 #include "ui/results/ResultsColumn.h"
 #include "ui/results/SolveSelector.h"
+
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
 
 #include <algorithm>
 
@@ -71,6 +76,7 @@ ResultsController::ResultsController(QWidget* parent)
         setFrequency(frequency);
     });
     fullView_->setBackCallback([this] { if (showFullView_) showFullView_(false); });
+    fullView_->setMeasuredCallbacks([this] { chooseMeasured(); }, [this] { removeMeasured(); });
     fullView_->setExportedCallback([this] {
         if (hasLivePoints() && status_)
             status_(QObject::tr("Exported the last full run; live values are display-only."));
@@ -259,6 +265,78 @@ void ResultsController::showView(ResultView view)
 {
     fullView_->showView(view);
     if (showFullView_) showFullView_(true);
+}
+
+auto ResultsController::loadMeasured(const QString& path) -> QString
+{
+    QString error;
+    auto data = MeasuredData::load(path, error);
+    if (!data) return error;
+    if (status_) {
+        status_(QObject::tr("Showing %1: %n point(s) from %2 to %3 MHz, measured against %4", nullptr,
+            static_cast<int>(data->points.size()))
+                .arg(data->name, formatDecimal(data->points.front().frequencyMHz),
+                    formatDecimal(data->points.back().frequencyMHz),
+                    formatReferenceImpedance(data->referenceImpedanceOhms)));
+    }
+    measuredFiles::remember(modelPath_, path);
+    setMeasured(std::move(data));
+    return {};
+}
+
+void ResultsController::removeMeasured()
+{
+    measuredFiles::forget(modelPath_);
+    setMeasured(nullptr);
+}
+
+void ResultsController::openModel(const QString& modelPath)
+{
+    modelPath_ = modelPath;
+    setMeasured(nullptr);
+    const auto remembered = measuredFiles::remembered(modelPath);
+    if (remembered.isEmpty()) return;
+    QString error = QObject::tr("it is no longer there");
+    auto data = QFileInfo::exists(remembered) ? MeasuredData::load(remembered, error) : nullptr;
+    if (!data) {
+        measuredFiles::forget(modelPath);
+        if (status_) {
+            status_(QObject::tr("Forgot the measured file %1: %2")
+                .arg(QFileInfo(remembered).fileName(), error));
+        }
+        return;
+    }
+    setMeasured(std::move(data));
+}
+
+void ResultsController::modelSavedAs(const QString& modelPath)
+{
+    if (modelPath == modelPath_) return;
+    modelPath_ = modelPath;
+    // The saved model replaces whatever was at that path, measured file association included.
+    if (state_.measured) measuredFiles::remember(modelPath_, state_.measured->path);
+    else measuredFiles::forget(modelPath_);
+}
+
+void ResultsController::setMeasured(MeasuredData::Pointer measured)
+{
+    if (!measured && !state_.measured) return;
+    state_.measured = std::move(measured);
+    ++state_.measuredVersion;
+    refresh();
+}
+
+void ResultsController::chooseMeasured()
+{
+    const auto folder = state_.measured ? QFileInfo(state_.measured->path).path()
+        : modelPath_.isEmpty() ? QString{} : QFileInfo(modelPath_).path();
+    const auto path = QFileDialog::getOpenFileName(fullView_, QObject::tr("Show Measured File"),
+        folder, QObject::tr("Touchstone one-port (*.s1p *.S1P);;All files (*)"));
+    if (path.isEmpty()) return;
+    if (const auto error = loadMeasured(path); !error.isEmpty()) {
+        QMessageBox::warning(fullView_, QObject::tr("Measured File Not Shown"),
+            QObject::tr("%1 cannot be shown.\n\n%2").arg(QFileInfo(path).fileName(), error));
+    }
 }
 
 void ResultsController::setFrequenciesChangedCallback(

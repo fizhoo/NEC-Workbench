@@ -34,6 +34,8 @@ runs every engine as a separate program, and can use others the user installs.
   metadata, editable run notes, read-only historical Run Review, and Open Run Folder
 - Impedance/SWR and 2D/3D radiation inspection, and a Smith chart of the feedpoint
   impedance with the selected frequency, live points and the historical overlay
+- A measured `.s1p` file over the model: whole on the Smith chart, as SWR on the SWR
+  plots within the model's frequencies, remembered for each saved model
 - Currents on a 2D view of the antenna as magnitude, feed-relative phase, or an
   animated RF cycle, with a common straight-wire direction, along-wire plots, and a
   segment table; the 2D and 3D geometry views and the 3D pattern colour the wires by
@@ -86,8 +88,8 @@ untitled copies, and adds 4nec2's math functions and a built-in `pi` to `SY` exp
 
 Next steps:
 
-- A measured `.s1p` file as an overlay on the Smith chart and the SWR plot
-- Matching: transmission-line, stub and lumped matching from the feedpoint impedance
+- Matching: transmission-line, stub and lumped matching from the feedpoint impedance, and
+  moving a measured `.s1p` file through the feedline to the feedpoint
 - An engine adapter layer, so each engine's command, input, capabilities and model
   checks live in one place and further engines plug in without touching the rest
 - A parallel optimizer that solves several candidates at once
