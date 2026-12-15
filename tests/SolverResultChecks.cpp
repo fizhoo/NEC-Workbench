@@ -7,10 +7,19 @@
 #include "ui/analysis/AnalysisRunStore.h"
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultsController.h"
+#include "ui/analysis/MeasuredData.h"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QAction>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QListWidget>
+#include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QTest>
+#include <QTreeWidget>
 #include <QApplication>
 #include <QDebug>
 #include <QDialog>
@@ -152,7 +161,9 @@ auto checkLiveEmpty(QApplication& application) -> int
 // settings it changes are put back when it goes.
 class FakeSolverWindow {
 public:
-    FakeSolverWindow(QApplication& application, const QByteArray& model, bool live)
+    // beforeOpen, if set, runs with the model's path before the window opens it.
+    FakeSolverWindow(QApplication& application, const QByteArray& model, bool live,
+        const std::function<void(const QString&)>& beforeOpen = {})
         : application_(application)
     {
         for (const auto* key : {"files/recentModels", "analysis/executables/nec2",
@@ -173,6 +184,7 @@ public:
         settings_.setValue(QStringLiteral("analysis/backendId"), QStringLiteral("nec2"));
         settings_.setValue(QStringLiteral("variables/live"), live);
         settings_.sync();
+        if (beforeOpen) beforeOpen(modelPath);
 
         window = std::make_unique<necwb::ui::MainWindow>();
         window->resize(1400, 900);
@@ -444,6 +456,133 @@ auto checkRunPreparationFailure() -> int
     return 0;
 }
 
+// The feed chain through the main window at 1360x900: the Smith and SWR views with a chain
+// and a measured file never scroll sideways and keep the chart inside; the first feed line on
+// a deck without comments keeps the run current, a length typed and saved at once is the one
+// written, and removing the chain gives back the deck as it was.
+auto checkFeedChainMainWindow(QApplication& application) -> int
+{
+    const QByteArray bare = "GW 1 11 0 -5 0 0 5 0 0.001\nGE 0\nEX 0 1 6 0 1 0\n"
+                            "FR 0 1 0 0 14 0\nXQ 0\nEN\n";
+    QTemporaryDir measuredFolder;
+    const auto measuredPath = measuredFolder.filePath(QStringLiteral("radio.s1p"));
+    {
+        QFile file(measuredPath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+            file.write("# MHz S RI R 50\n13.9 0.1 0\n14.0 0 0\n14.1 0.1 0\n");
+    }
+    QString modelPath;
+    FakeSolverWindow fixture(application, bare, false, [&](const QString& path) {
+        modelPath = path;
+        necwb::ui::measuredFiles::remember(path, measuredPath);
+    });
+    const auto forget = qScopeGuard([&] { necwb::ui::measuredFiles::forget(modelPath); });
+    if (!fixture.opened) return NECWB_CHECK_FAILURE("feed chain model opened");
+    auto& window = fixture.window;
+    window->resize(1360, 900);
+    application.processEvents();
+    auto* runMenu = window->findChild<QMenu*>(QStringLiteral("runMenu"));
+    auto* run = runMenu != nullptr && !runMenu->actions().isEmpty() ? runMenu->actions().front() : nullptr;
+    auto* runs = window->findChild<QAbstractItemView*>(QStringLiteral("analysisRunsTable"));
+    auto* deck = window->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* tree = window->findChild<QTreeWidget*>(QStringLiteral("modelTree"));
+    auto* stale = window->findChild<QLabel*>(QStringLiteral("resultsStale"));
+    QAction* save = nullptr;
+    for (auto* action : window->findChildren<QAction*>()) {
+        if (action->text() == QStringLiteral("&Save")) save = action;
+    }
+    if (run == nullptr || runs == nullptr || deck == nullptr || tree == nullptr || stale == nullptr
+        || save == nullptr)
+        return NECWB_CHECK_FAILURE("feed chain main window controls");
+    waitFor(application, 5000, [run] { return run->isEnabled(); });
+    run->trigger();
+    const auto ran = waitFor(application, 10000, [&] {
+        return runs->model()->rowCount() == 1
+            && rowText(*runs->model(), 0).join(u' ').contains(QStringLiteral("Completed"));
+    });
+
+    // The first feed line adds the comment block, and the run stays current.
+    auto* feedRow = tree->findItems(QStringLiteral("Feed"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+    if (feedRow == nullptr) return NECWB_CHECK_FAILURE("feed row");
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    auto* line = window->findChild<QComboBox*>(QStringLiteral("feedLine"));
+    auto* balun = window->findChild<QComboBox*>(QStringLiteral("feedBalun"));
+    auto* length = window->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    if (line == nullptr || balun == nullptr || length == nullptr)
+        return NECWB_CHECK_FAILURE("feed page fields");
+    const auto choose = [&application](QComboBox* box, const QString& text) {
+        box->setCurrentIndex(box->findText(text));
+        Q_EMIT box->activated(box->currentIndex());
+        application.processEvents();
+    };
+    choose(line, QStringLiteral("RG-213"));
+    QTest::qWait(300);
+    const auto blockAdded = deck->toPlainText().startsWith(QStringLiteral("CM NECWB feed line RG-213"))
+        && deck->toPlainText().contains(QStringLiteral("\nCE\nGW"));
+    const auto keptCurrent = ran && stale->isHidden();
+
+    // Both views with a chain and a measured file fit 1360x900 without scrolling sideways.
+    const auto fitsAt = [&](const char* chartName) {
+        auto* fullView = window->findChild<QWidget*>(QStringLiteral("resultFullView"));
+        auto* chart = fullView != nullptr ? fullView->findChild<QWidget*>(QLatin1String(chartName)) : nullptr;
+        if (chart == nullptr || !chart->isVisible()) return false;
+        for (auto* scroll : fullView->findChildren<QScrollArea*>()) {
+            if (scroll->isVisible() && scroll->horizontalScrollBar()->maximum() > 0) return false;
+        }
+        const QRect inView(chart->mapTo(fullView, QPoint{}), chart->size());
+        return fullView->rect().contains(inView);
+    };
+    auto* views = window->findChild<QListWidget*>(QStringLiteral("resultsMoreViews"));
+    auto* smithItem = views != nullptr ? views->findItems(QStringLiteral("Smith chart"), Qt::MatchExactly).value(0) : nullptr;
+    if (smithItem == nullptr) return NECWB_CHECK_FAILURE("Smith chart view entry");
+    Q_EMIT views->itemClicked(smithItem);
+    application.processEvents();
+    auto* plane = window->findChild<QComboBox*>(QStringLiteral("smithPlane"));
+    auto* measuredAtRadio = window->findChild<QAction*>(QStringLiteral("smithMeasuredAtRadio"));
+    const auto smithReady = plane != nullptr && plane->isVisible() && measuredAtRadio != nullptr
+        && measuredAtRadio->isEnabled();
+    if (plane != nullptr) {
+        plane->setCurrentIndex(1);
+        Q_EMIT plane->activated(1);
+    }
+    application.processEvents();
+    const auto smithFits = fitsAt("smithChart");
+    auto* swrThumbnail = window->findChild<QWidget*>(QStringLiteral("swrThumbnail"));
+    if (swrThumbnail == nullptr) return NECWB_CHECK_FAILURE("SWR thumbnail");
+    QTest::mouseClick(swrThumbnail, Qt::LeftButton, {}, QPoint(20, 20));
+    application.processEvents();
+    const auto swrFits = fitsAt("swrSweepPlot");
+
+    // A length typed and saved at once is the length written, and Save is ready at once.
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    deck->document()->setModified(false);
+    length->setFocus();
+    length->selectAll();
+    QTest::keyClicks(length, QStringLiteral("37"));
+    const auto saveReady = save->isEnabled();
+    save->trigger();
+    application.processEvents();
+    QFile saved(modelPath);
+    const auto savedText = saved.open(QIODevice::ReadOnly | QIODevice::Text)
+        ? QString::fromUtf8(saved.readAll()) : QString{};
+    const auto savedLength = savedText.contains(QStringLiteral("length=37"));
+
+    // None takes the line, the block and its CE away again.
+    choose(line, QStringLiteral("None"));
+    const auto restored = deck->toPlainText() == QString::fromLatin1(bare) && stale->isHidden();
+
+    if (!blockAdded || !keptCurrent || !smithReady || !smithFits || !swrFits || !saveReady
+        || !savedLength || !restored) {
+        qWarning() << "feed chain main window" << ran << blockAdded << keptCurrent << smithReady
+                   << smithFits << swrFits << saveReady << savedLength << restored
+                   << deck->toPlainText() << savedText;
+        return NECWB_CHECK_FAILURE("feed chain in the main window");
+    }
+    return 0;
+}
+
 }
 
 auto fakeSolverAnswer(const QString& outputPath) -> std::optional<int>
@@ -492,4 +631,9 @@ auto checkLiveShutdownAndEmptyResults(QApplication& application) -> int
     if (const auto failed = checkLiveShutdown(application)) return failed;
     if (const auto failed = checkLiveEmpty(application)) return failed;
     return checkMainWindow(application);
+}
+
+auto feedChainInMainWindow(QApplication& application) -> int
+{
+    return checkFeedChainMainWindow(application);
 }

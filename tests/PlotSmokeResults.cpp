@@ -1572,8 +1572,8 @@ auto smithChart(QApplication& application) -> int
     auto* source = view.findChild<QComboBox*>(QStringLiteral("smithSource"));
     auto* swrCircle = view.findChild<QComboBox*>(QStringLiteral("smithSwrCircle"));
     if (chart == nullptr || source == nullptr || swrCircle == nullptr
-        || view.findChild<QPushButton*>(QStringLiteral("smithExportImage")) == nullptr
-        || view.findChild<QPushButton*>(QStringLiteral("smithExportData")) == nullptr)
+        || view.findChild<QAction*>(QStringLiteral("smithExportImage")) == nullptr
+        || view.findChild<QAction*>(QStringLiteral("smithExportData")) == nullptr)
         return NECWB_SMOKE_FAILURE("Smith chart controls");
     const auto property = [chart](const char* name) { return chart->property(name); };
     // The chart fills the view under one row of controls.
@@ -1931,7 +1931,7 @@ auto smithRangeAndZoom(QApplication& application) -> int
             QMetaObject::invokeMethod(dialog, &QDialog::accept, Qt::QueuedConnection);
         }
     });
-    results.fullView()->findChild<QPushButton*>(QStringLiteral("smithExportData"))->click();
+    results.fullView()->findChild<QAction*>(QStringLiteral("smithExportData"))->trigger();
     QFile csv(csvPath);
     const auto rows = csv.open(QIODevice::ReadOnly | QIODevice::Text)
         ? QString::fromUtf8(csv.readAll()).trimmed().split(QLatin1Char('\n')).size() : 0;
@@ -2036,10 +2036,10 @@ auto measuredFile(QApplication& application) -> int
     results.showView(necwb::ui::ResultView::SmithChart);
     application.processEvents();
     auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
-    auto* remove = results.fullView()->findChild<QToolButton*>(QStringLiteral("smithRemoveMeasured"));
+    auto* remove = results.fullView()->findChild<QAction*>(QStringLiteral("smithRemoveMeasured"));
     auto* thumbnail = results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
     if (chart == nullptr || remove == nullptr || thumbnail == nullptr
-        || results.fullView()->findChild<QPushButton*>(QStringLiteral("smithLoadMeasured")) == nullptr)
+        || results.fullView()->findChild<QAction*>(QStringLiteral("smithLoadMeasured")) == nullptr)
         return NECWB_SMOKE_FAILURE("measured file controls");
     const auto property = [chart](const char* name) { return chart->property(name); };
 
@@ -2048,7 +2048,7 @@ auto measuredFile(QApplication& application) -> int
     const auto drawnWhole = error.isEmpty() && property("measuredPointCount").toInt() == 7
         && property("traceCount").toInt() == 1
         && property("legendLabels").toStringList().contains(QStringLiteral("dipole.s1p"))
-        && status.contains(QStringLiteral("dipole.s1p")) && remove->isVisible();
+        && status.contains(QStringLiteral("dipole.s1p")) && remove->isEnabled();
     // At 14.1 MHz the nearest measured point is 14.11 MHz: the readout has both values.
     const auto followsAt = std::abs(property("measuredMarkerFrequencyMHz").toDouble() - 14.11) < 1e-9
         && property("readout").toString().contains(QStringLiteral("dipole.s1p · 14.110 MHz"))
@@ -2084,11 +2084,11 @@ auto measuredFile(QApplication& application) -> int
     const auto lonePoint = property("measuredPointCount").toInt() == 1
         && property("loneMeasuredMarkerCount").toInt() == 1;
     // ✕ removes it from every view and forgets it for the model.
-    remove->click();
+    remove->trigger();
     application.processEvents();
     paint(*chart);
     const auto removed = !results.measured() && property("measuredPointCount").toInt() == 0
-        && thumbnail->property("measuredPointCount").toInt() == 0 && remove->isHidden()
+        && thumbnail->property("measuredPointCount").toInt() == 0 && !remove->isEnabled()
         && rememberedFor(modelPath).isEmpty();
     // A remembered file that has gone is forgotten, with one status line.
     results.loadMeasured(measuredPath);
@@ -2175,7 +2175,7 @@ auto feedSystemPlanes(QApplication& application) -> int
     application.processEvents();
     auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
     auto* plane = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithPlane"));
-    auto* measuredAt = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithMeasuredAt"));
+    auto* measuredAt = results.fullView()->findChild<QAction*>(QStringLiteral("smithMeasuredAtRadio"));
     auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
     auto* thumbnail = results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
     if (chart == nullptr || plane == nullptr || measuredAt == nullptr || swr == nullptr
@@ -2185,7 +2185,7 @@ auto feedSystemPlanes(QApplication& application) -> int
     const auto swrText = [swr] { return swr->text(); };
 
     paint(*chart);
-    const auto noChain = plane->isHidden() && measuredAt->isHidden()
+    const auto noChain = plane->isHidden() && !measuredAt->isEnabled()
         && !swrText().contains(QStringLiteral("radio"))
         && !property("readout").contains(QStringLiteral("Chain loss"));
 
@@ -2194,7 +2194,7 @@ auto feedSystemPlanes(QApplication& application) -> int
     results.setFeedChain(chain);
     application.processEvents();
     paint(*chart);
-    const auto chainShown = plane->isVisible() && measuredAt->isHidden()
+    const auto chainShown = plane->isVisible() && !measuredAt->isEnabled()
         && swrText().contains(QStringLiteral("radio 4"))
         && property("readout").contains(QStringLiteral("Chain loss 0.00 dB"))
         && property("readout").contains(QStringLiteral("SWR 1.00"))
@@ -2222,11 +2222,10 @@ auto feedSystemPlanes(QApplication& application) -> int
     application.processEvents();
     results.loadMeasured(measuredPath);
     application.processEvents();
-    measuredAt->setCurrentIndex(1);
-    Q_EMIT measuredAt->activated(1);
+    measuredAt->trigger();
     application.processEvents();
     paint(*chart);
-    const auto measuredAtRadio = measuredAt->isVisible()
+    const auto measuredAtRadio = measuredAt->isEnabled() && measuredAt->isChecked()
         && property("readout").contains(QStringLiteral("radio.s1p · 14.100 MHz"))
         && property("readout").contains(QStringLiteral("SWR 1.50"))
         && QSettings{}.value(atRadioKey).toMap().value(modelPath).toBool();
@@ -2240,16 +2239,16 @@ auto feedSystemPlanes(QApplication& application) -> int
         QWidget otherHost;
         necwb::ui::ResultsController again(&otherHost);
         again.openModel(modelPath);
-        auto* otherAt = again.fullView()->findChild<QComboBox*>(QStringLiteral("smithMeasuredAt"));
+        auto* otherAt = again.fullView()->findChild<QAction*>(QStringLiteral("smithMeasuredAtRadio"));
         again.setFeedChain(chain);
         again.showView(necwb::ui::ResultView::SmithChart);
-        remembered = again.measured() && otherAt != nullptr && otherAt->currentIndex() == 1;
+        remembered = again.measured() && otherAt != nullptr && otherAt->isChecked();
     }
     // Without a chain both planes are the feedpoint: the controls go and the file shows as is.
     results.setFeedChain(std::nullopt);
     application.processEvents();
     paint(*chart);
-    const auto chainRemoved = plane->isHidden() && measuredAt->isHidden()
+    const auto chainRemoved = plane->isHidden() && !measuredAt->isEnabled()
         && !swrText().contains(QStringLiteral("radio"))
         && property("readout").contains(QStringLiteral("SWR 1.50"));
 
@@ -2519,6 +2518,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"Smith chart range and zoom", &smithRangeAndZoom},
         {"feed system planes", &feedSystemPlanes},
         {"feed system page", &feedSystemPage},
+        {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };

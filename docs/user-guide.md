@@ -608,7 +608,8 @@ The line is worked out as a lossy line, its characteristic impedance complex at 
 real coax is, so a mismatched line loses more than its matched loss. It is all calculated
 after the solve: every change shows at once on the Smith chart, the SWR plots and the
 results column, with no new run, and the results never go stale for it. The page writes
-the deck when you leave a field, make a choice, or pause, as one Undo step.
+the deck when you leave a field, make a choice, or pause, as one Undo step. A value still
+being typed counts as a change: Save is ready at once and saves it.
 
 The feed system is saved in the deck as comment lines in its opening comment block, which
 every NEC program reads past and no solver is given:
@@ -619,6 +620,9 @@ CM NECWB feed line custom z0=450 vf=0.91 length=66ft
 CM NECWB feed loss 0.08dB/100ft@10MHz 0.27dB/100ft@100MHz
 CM NECWB feed source 1 11
 ```
+
+A deck with no comment block gets one, ending in `CE`. The results stay current, and
+removing the feed system takes the block away again.
 
 The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
 and about a source no `EX` card excites, which then feeds the first source. Choosing None
@@ -863,14 +867,14 @@ chart. Pressed again when the chart is already fitted, it shows the whole chart.
 another range fits the chart to it. Grid labels that would overlap are left out, so the
 ones shown stay readable at any zoom.
 
-**Image…** saves the chart as PNG or JPEG, as zoomed, as the last full run: without live
-markers or their readout. **CSV…** saves every feedpoint of the full run in the range,
+**Export ▾ → Image…** saves the chart as PNG or JPEG, as zoomed, as the last full run:
+without live markers or their readout. **Export ▾ → CSV…** saves every feedpoint of the full run in the range,
 with R, X, Z0, |Γ|, its angle, SWR and return loss. With a range other than **All**, the
 status bar names it after either export.
 
 #### Measured Data
 
-**Measured…** shows a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer
+**Measured ▾ → Load…** shows a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer
 over the model. The option line may give the frequency in Hz, kHz, MHz or GHz, the values
 as RI, MA or DB, and any reference `R`; lines starting with `!` are comments. A file of Y,
 Z, H or G parameters, a Touchstone 2 file, or a line Workbench cannot read is refused, and
@@ -886,13 +890,13 @@ the message says which line and why.
 - The SWR thumbnail and the full SWR plot draw its SWR, for the current Z0, in the same
   style, within the model's frequency range only, so a wide analyzer sweep never squashes
   the model's curve.
-- **✕** beside **Measured…** removes it. Workbench remembers the file for a saved model
+- **Measured ▾ → Remove** takes it away. Workbench remembers the file for a saved model
   and shows it again when the model opens; if the file has gone, it is forgotten with a
   note in the status bar. An unsaved model or an example keeps it until it closes, and
   saving the model remembers it.
 
-With a [feed system](#feed-system) set, **Measured at feedpoint / Measured at radio** beside
-**✕** says where the file was measured, and Workbench remembers it with the file. The model
+With a [feed system](#feed-system) set, **Measured at feedpoint / Measured at radio** in the
+**Measured ▾** menu says where the file was measured, and Workbench remembers it with the file. The model
 and the file are always compared at the same plane: with **Plane: Feedpoint**, a file
 measured at the radio is moved back through the feed system to the feedpoint
 (de-embedded); with **Plane: Radio**, the model is moved forward to the radio and a file
@@ -911,7 +915,7 @@ the SWR thumbnail follows it. At the radio:
   antennas rather than their feedlines.
 - The readout adds **Chain loss** at the point read out (at either plane): the power from
   the radio over the power into the feedpoint, mismatch loss in the line included.
-- **CSV…** exports the values at the plane shown (at the radio, for the fed source only),
+- **Export ▾ → CSV…** exports the values at the plane shown (at the radio, for the fed source only),
   with a `plane` column and the chain loss.
 
 ### Currents

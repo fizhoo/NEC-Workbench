@@ -5,6 +5,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/analysis/SmithChartWidget.h"
 
+#include <QActionGroup>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -13,6 +14,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QPushButton>
 #include <QSettings>
 #include <QTextStream>
@@ -73,16 +75,23 @@ SmithChartView::SmithChartView(QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(3);
-    auto* controls = new QHBoxLayout;
+    // One row of controls that shrinks, eliding its combos, rather than widen the view: the
+    // chart below takes the largest square that fits.
+    auto* controlRow = new QWidget(this);
+    controlRow->setObjectName(QStringLiteral("smithControls"));
+    auto* controls = new QHBoxLayout(controlRow);
     controls->setContentsMargins(0, 0, 0, 0);
     controls->setSpacing(6);
+    const auto shrinkable = [](QComboBox* box) {
+        box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        box->setMinimumWidth(48);
+    };
     source_ = new QComboBox(this);
     source_->setObjectName(QStringLiteral("smithSource"));
     source_->setToolTip(tr("Which feedpoint to show"));
     range_ = new QComboBox(this);
     range_->setObjectName(QStringLiteral("smithRange"));
     range_->setToolTip(tr("Show only the frequencies of one band or a range"));
-    range_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     fit_ = new QToolButton(this);
     fit_->setObjectName(QStringLiteral("smithFit"));
     fit_->setText(tr("Fit"));
@@ -99,45 +108,66 @@ SmithChartView::SmithChartView(QWidget* parent)
                           "the feed system set in the model tree's Feed row"));
     plane_->addItem(tr("Plane: Feedpoint"), static_cast<int>(analysis::ReferencePlane::Feedpoint));
     plane_->addItem(tr("Plane: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
-    measuredAt_ = new QComboBox(this);
-    measuredAt_->setObjectName(QStringLiteral("smithMeasuredAt"));
-    measuredAt_->setToolTip(tr("Where the measured file was measured: it is moved through the "
-                               "feed system to the plane shown"));
-    measuredAt_->addItem(tr("Measured at feedpoint"),
-        static_cast<int>(analysis::ReferencePlane::Feedpoint));
-    measuredAt_->addItem(tr("Measured at radio"), static_cast<int>(analysis::ReferencePlane::Radio));
-    auto* loadMeasured = new QPushButton(tr("Measured…"), this);
-    loadMeasured->setObjectName(QStringLiteral("smithLoadMeasured"));
-    loadMeasured->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
-    removeMeasured_ = new QToolButton(this);
+    for (auto* box : {source_, range_, swrCircle_, plane_}) shrinkable(box);
+
+    // Measured ▾: load, where it was measured, remove.
+    measuredButton_ = new QToolButton(this);
+    measuredButton_->setObjectName(QStringLiteral("smithMeasured"));
+    measuredButton_->setText(tr("Measured"));
+    measuredButton_->setPopupMode(QToolButton::InstantPopup);
+    measuredButton_->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
+    auto* measuredMenu = new QMenu(measuredButton_);
+    auto* load = measuredMenu->addAction(tr("Load…"));
+    load->setObjectName(QStringLiteral("smithLoadMeasured"));
+    load->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
+    measuredMenu->addSeparator();
+    auto* atGroup = new QActionGroup(measuredMenu);
+    measuredAtFeedpoint_ = measuredMenu->addAction(tr("Measured at Feedpoint"));
+    measuredAtFeedpoint_->setObjectName(QStringLiteral("smithMeasuredAtFeedpoint"));
+    measuredAtRadio_ = measuredMenu->addAction(tr("Measured at Radio"));
+    measuredAtRadio_->setObjectName(QStringLiteral("smithMeasuredAtRadio"));
+    for (auto* action : {measuredAtFeedpoint_, measuredAtRadio_}) {
+        action->setCheckable(true);
+        action->setToolTip(tr("Where the file was measured: it is moved through the feed system "
+                              "to the plane shown"));
+        atGroup->addAction(action);
+    }
+    measuredMenu->setToolTipsVisible(true);
+    measuredMenu->addSeparator();
+    removeMeasured_ = measuredMenu->addAction(tr("Remove"));
     removeMeasured_->setObjectName(QStringLiteral("smithRemoveMeasured"));
-    removeMeasured_->setText(QStringLiteral("✕"));
-    removeMeasured_->setAutoRaise(true);
-    removeMeasured_->setVisible(false);
-    auto* exportImage = new QPushButton(tr("Image…"), this);
+    measuredButton_->setMenu(measuredMenu);
+
+    // Export ▾: the chart as an image, its values as CSV.
+    auto* exportButton = new QToolButton(this);
+    exportButton->setObjectName(QStringLiteral("smithExport"));
+    exportButton->setText(tr("Export"));
+    exportButton->setPopupMode(QToolButton::InstantPopup);
+    auto* exportMenu = new QMenu(exportButton);
+    exportMenu->setToolTipsVisible(true);
+    auto* exportImage = exportMenu->addAction(tr("Image…"));
     exportImage->setObjectName(QStringLiteral("smithExportImage"));
     exportImage->setToolTip(tr("Export the Smith chart as an image, as zoomed"));
-    auto* exportData = new QPushButton(tr("CSV…"), this);
+    auto* exportData = exportMenu->addAction(tr("CSV…"));
     exportData->setObjectName(QStringLiteral("smithExportData"));
     exportData->setToolTip(
         tr("Export the impedance at the plane shown, Γ, SWR, return loss and chain loss in "
            "range as CSV"));
+    exportButton->setMenu(exportMenu);
+
     controls->addWidget(source_);
     controls->addWidget(plane_);
     controls->addWidget(range_);
     controls->addWidget(fit_);
     controls->addWidget(swrCircle_);
-    controls->addWidget(loadMeasured);
-    controls->addWidget(removeMeasured_);
-    controls->addWidget(measuredAt_);
+    controls->addWidget(measuredButton_);
     controls->addStretch();
-    controls->addWidget(exportImage);
-    controls->addWidget(exportData);
+    controls->addWidget(exportButton);
     chart_ = new SmithChartWidget(this);
     chart_->setObjectName(QStringLiteral("smithChart"));
     chart_->setToolTip(tr("Click a point to select its frequency. Wheel to zoom, drag to pan, "
                           "double-click to fit."));
-    layout->addLayout(controls);
+    layout->addWidget(controlRow);
     layout->addWidget(chart_, 1);
 
     const auto saved = QSettings{}.value(SwrCircleKey, 2.0).toDouble();
@@ -152,17 +182,18 @@ SmithChartView::SmithChartView(QWidget* parent)
     const auto planePicked = [this] {
         if (!planeChanged_) return;
         planeChanged_(static_cast<analysis::ReferencePlane>(plane_->currentData().toInt()),
-            static_cast<analysis::ReferencePlane>(measuredAt_->currentData().toInt()));
+            measuredAtRadio_->isChecked() ? analysis::ReferencePlane::Radio
+                                          : analysis::ReferencePlane::Feedpoint);
     };
     connect(plane_, &QComboBox::activated, this, planePicked);
-    connect(measuredAt_, &QComboBox::activated, this, planePicked);
+    connect(atGroup, &QActionGroup::triggered, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
-    connect(loadMeasured, &QPushButton::clicked, this, [this] { if (loadMeasured_) loadMeasured_(); });
-    connect(removeMeasured_, &QToolButton::clicked, this,
+    connect(load, &QAction::triggered, this, [this] { if (loadMeasured_) loadMeasured_(); });
+    connect(removeMeasured_, &QAction::triggered, this,
         [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
-    connect(exportImage, &QPushButton::clicked, this, &SmithChartView::exportImage);
-    connect(exportData, &QPushButton::clicked, this, &SmithChartView::exportData);
+    connect(exportImage, &QAction::triggered, this, &SmithChartView::exportImage);
+    connect(exportData, &QAction::triggered, this, &SmithChartView::exportData);
     refreshPlaneControls();
     refreshSources();
 }
@@ -215,8 +246,10 @@ void SmithChartView::setLivePoints(std::vector<analysis::FeedpointResult> points
 void SmithChartView::setMeasured(MeasuredData::Pointer measured)
 {
     measured_ = std::move(measured);
-    removeMeasured_->setVisible(measured_ != nullptr);
-    removeMeasured_->setToolTip(measured_ ? tr("Remove %1").arg(measured_->name) : QString{});
+    removeMeasured_->setEnabled(measured_ != nullptr);
+    removeMeasured_->setText(measured_ ? tr("Remove %1").arg(measured_->name) : tr("Remove"));
+    measuredButton_->setToolTip(measured_ ? tr("Showing %1").arg(measured_->name)
+                                           : tr("Show a measured .s1p file (S11) over the model"));
     refreshPlaneControls();
     refreshChart();
 }
@@ -237,9 +270,12 @@ void SmithChartView::setPlaneChangedCallback(
 void SmithChartView::refreshPlaneControls()
 {
     plane_->setCurrentIndex(plane_->findData(static_cast<int>(feed_.shown)));
-    measuredAt_->setCurrentIndex(measuredAt_->findData(static_cast<int>(feed_.measuredAt)));
+    (feed_.measuredAt == analysis::ReferencePlane::Radio ? measuredAtRadio_ : measuredAtFeedpoint_)
+        ->setChecked(true);
     plane_->setVisible(feed_.hasChain());
-    measuredAt_->setVisible(feed_.hasChain() && measured_ != nullptr);
+    // Where it was measured matters only with a feed system to move it through.
+    for (auto* action : {measuredAtFeedpoint_, measuredAtRadio_})
+        action->setEnabled(feed_.hasChain() && measured_ != nullptr);
 }
 
 auto SmithChartView::fedSource() const -> std::optional<std::pair<int, int>>

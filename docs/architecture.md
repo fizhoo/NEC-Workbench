@@ -144,11 +144,14 @@ state while another is shown. The collapsible results column is on the right. Th
   forward and back between the planes, chain loss, and the fed source). `FeedPlanes`
   carries the chain, the plane shown and where a measured file was measured; it is
   `ResultState::feed`, which `ResultsController` owns (`setFeedChain` from the deck or the
-  Feed page's live preview, `setPlanes` from the views' Plane and Measured at combos, the
+  Feed page's live preview, `setPlanes` from the views' Plane combos and the Smith chart's Measured ▾ menu, the
   latter remembered per model by `measuredFiles`). The Smith chart and `SweepPlotsView`
   move every trace through it, and the strip adds the SWR at the radio. The Feed row's page
   is `ui/setup/FeedChainEditor`: it previews each change and commits one source edit when a
-  field is left, a choice is made or editing pauses.
+  field is left, a choice is made or editing pauses. A pending edit marks the deck modified
+  at once, and `MainWindow::writeFile` calls `flush()` first, so every save writes it. The
+  comment block a first feed line creates, `CE` included, is left out of the solver deck
+  identity, and removing the last feed line removes the bare `CE` it added.
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a
   variable changes. Its result reaches the column only (`ResultsController::setLivePoint`):
   the column's state merges it into the run, while `data()`, the full view, exports,

@@ -13,6 +13,7 @@
 #include <optional>
 #include <vector>
 
+class QAction;
 class QComboBox;
 class QPixmap;
 class QToolButton;
@@ -52,7 +53,7 @@ public:
     void modelSavedAs(const QString& modelPath);
     // Called with the frequency of a trace point clicked on the chart.
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
-    // Called when Measured… or its ✕ is clicked.
+    // Called when Measured ▾ Load… or Remove is chosen.
     void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
     // Called after Image… or CSV… saved a file, with a note naming the range when it is not
     // every frequency.
@@ -105,10 +106,12 @@ private:
     std::map<QString, RangeChoice> choices_;
     QComboBox* source_{};
     QComboBox* plane_{};
-    QComboBox* measuredAt_{};
+    QAction* measuredAtFeedpoint_{};
+    QAction* measuredAtRadio_{};
     QComboBox* range_{};
     QToolButton* fit_{};
-    QToolButton* removeMeasured_{};
+    QToolButton* measuredButton_{};
+    QAction* removeMeasured_{};
     QComboBox* swrCircle_{};
     SmithChartWidget* chart_{};
 };

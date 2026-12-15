@@ -3,6 +3,7 @@
 #include "analysis/FrequencyComparison.h"
 #include "analysis/HistoricalOverlayCompatibility.h"
 #include "ui/DisplayFormat.h"
+#include "ui/ElidedLabel.h"
 
 #include <QComboBox>
 #include <QCheckBox>
@@ -901,7 +902,8 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
-    auto* headingLabel = new QLabel(tr("Frequency Sweep Plots"), this);
+    // The heading elides and its combos shrink rather than widen the view.
+    auto* headingLabel = new ElidedLabel(tr("Frequency Sweep Plots"), this);
     auto font = headingLabel->font();
     font.setBold(true);
     font.setPointSize(font.pointSize() + 3);
@@ -935,6 +937,7 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     swrScaleControl_->addItem(tr("Limit 1–3"), static_cast<int>(SwrScaleMode::LimitThree));
     swrScaleControl_->addItem(tr("Limit 1–5"), static_cast<int>(SwrScaleMode::LimitFive));
     heading->addWidget(swrScaleControl_);
+    for (auto* box : {planeControl_, swrScaleControl_}) box->setMinimumWidth(48);
     summary_ = new QLabel(tr("Run an analysis to populate sweep plots."), this);
     summary_->setWordWrap(true);
     splitter_ = new QSplitter(Qt::Vertical, this);
