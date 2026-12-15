@@ -101,6 +101,18 @@ void SmithChartWidget::setFrequencyActivatedCallback(std::function<void(double)>
     activated_ = std::move(callback);
 }
 
+void SmithChartWidget::setPath(std::vector<SmithPathPart> path)
+{
+    path_ = std::move(path);
+    update();
+}
+
+void SmithChartWidget::setPathDraggedCallback(
+    std::function<void(int, std::complex<double>, bool)> callback)
+{
+    pathDragged_ = std::move(callback);
+}
+
 void SmithChartWidget::fitView()
 {
     fitPending_ = true;
@@ -163,6 +175,7 @@ void SmithChartWidget::paintEvent(QPaintEvent*)
     setProperty("endLabels", endLabels_);
     setProperty("endLabelPositions", endLabelPositions_);
     drawLonePoints(painter);
+    drawPath(painter);
     drawSelectedMarkers(painter);
     drawMeasuredMarker(painter);
     drawLivePoints(painter);
@@ -175,6 +188,13 @@ void SmithChartWidget::paintEvent(QPaintEvent*)
 
 void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    if (dragPart_) {
+        if (const auto target = impedanceAt(event->position()); target && pathDragged_)
+            pathDragged_(*dragPart_, *target, false);
+        return;
+    }
+    if (pathHandleAt(event->position())) setCursor(Qt::OpenHandCursor);
+    else if (!panFrom_) unsetCursor();
     if (panFrom_) {
         layoutChart();
         const auto moved = event->position() - *panFrom_;
@@ -206,7 +226,13 @@ void SmithChartWidget::leaveEvent(QEvent*)
 void SmithChartWidget::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton) return;
-    // A point within reach selects its frequency; anywhere else starts a pan.
+    // A matching part's end starts a drag; a point within reach selects its frequency;
+    // anywhere else starts a pan.
+    if (const auto part = pathHandleAt(event->position())) {
+        dragPart_ = part;
+        setCursor(Qt::ClosedHandCursor);
+        return;
+    }
     if (const auto hit = nearestPoint(event->position(), false)) {
         if (activated_) activated_(hit->frequencyMHz);
         return;
@@ -217,6 +243,13 @@ void SmithChartWidget::mousePressEvent(QMouseEvent* event)
 
 void SmithChartWidget::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && dragPart_) {
+        const auto part = *std::exchange(dragPart_, std::nullopt);
+        unsetCursor();
+        if (const auto target = impedanceAt(event->position()); target && pathDragged_)
+            pathDragged_(part, *target, true);
+        return;
+    }
     if (event->button() != Qt::LeftButton || !panFrom_) return;
     panFrom_.reset();
     unsetCursor();
@@ -585,6 +618,73 @@ void SmithChartWidget::drawLivePoints(QPainter& painter)
         ++count;
     }
     setProperty("liveMarkerCount", count);
+}
+
+// The chain at At:, part by part, the matching parts in an accent colour with their number
+// and a handle at their end.
+void SmithChartWidget::drawPath(QPainter& painter)
+{
+    QVariantList handles;
+    auto parts = 0;
+    const QColor accent(0xd9, 0x6c, 0x00);
+    auto passive = palette().color(QPalette::Text);
+    passive.setAlpha(150);
+    for (std::size_t index = 0; index < path_.size(); ++index) {
+        const auto& part = path_[index];
+        QPolygonF line;
+        for (const auto impedance : part.impedances) {
+            if (const auto at = place({0.0, impedance, std::nullopt})) line.push_back(*at);
+        }
+        if (line.size() < 2) continue;
+        ++parts;
+        const auto color = part.draggable ? accent : passive;
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(color, part.draggable ? 2.5 : 1.5, Qt::SolidLine, Qt::RoundCap));
+        painter.drawPolyline(line);
+        if (!part.label.isEmpty()) {
+            painter.setFont(smallFont());
+            painter.setPen(color);
+            const auto middle = line[line.size() / 2];
+            painter.drawText(QRectF(middle + QPointF(4, -16), QSizeF(24, 14)),
+                Qt::AlignLeft | Qt::AlignVCenter, part.label);
+            painter.setFont(font());
+        }
+        if (!part.draggable) continue;
+        painter.setPen(QPen(accent, 2));
+        painter.setBrush(palette().color(QPalette::Base));
+        painter.drawEllipse(line.back(), 5.0, 5.0);
+        handles.push_back(line.back());
+    }
+    setProperty("pathPartCount", parts);
+    setProperty("pathHandlePositions", handles);
+}
+
+auto SmithChartWidget::pathHandleAt(QPointF position) -> std::optional<int>
+{
+    if (!pathDragged_) return std::nullopt;
+    layoutChart();
+    std::optional<int> found;
+    auto best = HitRadius * HitRadius;
+    for (std::size_t index = 0; index < path_.size(); ++index) {
+        const auto& part = path_[index];
+        if (!part.draggable || part.impedances.empty()) continue;
+        const auto at = place({0.0, part.impedances.back(), std::nullopt});
+        if (!at) continue;
+        const auto offset = *at - position;
+        const auto distance = offset.x() * offset.x() + offset.y() * offset.y();
+        if (distance > best) continue;
+        best = distance;
+        found = static_cast<int>(index);
+    }
+    return found;
+}
+
+auto SmithChartWidget::impedanceAt(QPointF position) const -> std::optional<std::complex<double>>
+{
+    auto reflection = fromScreen(position);
+    // Past the rim there is no passive impedance: hold to just inside it.
+    if (std::abs(reflection) > 0.999) reflection *= 0.999 / std::abs(reflection);
+    return analysis::impedanceFromReflection(reflection, z0_);
 }
 
 void SmithChartWidget::drawHovered(QPainter& painter)

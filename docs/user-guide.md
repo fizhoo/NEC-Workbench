@@ -603,6 +603,7 @@ the radio, so the results can show what the radio sees. It opens a compact page:
   (dielectric loss). Choosing Custom after a preset starts from that preset's figures.
 - **Source**, for a deck with more than one source: which one the feed system feeds.
   **First source** feeds the lowest wire tag and segment.
+- **Match**: a matching network, described [below](#matching-network).
 
 The line is worked out as a lossy line, its characteristic impedance complex at HF as
 real coax is, so a mismatched line loses more than its matched loss. It is all calculated
@@ -626,7 +627,53 @@ removing the feed system takes the block away again.
 
 The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
 and about a source no `EX` card excites, which then feeds the first source. Choosing None
-for both the balun and the line removes them.
+for both the balun and the line, and removing every match part, removes them.
+
+#### Matching Network
+
+The **Match** list on the Feed page holds a matching network, worked out after the solve
+like the rest of the feed system. Each part sits at the **Feedpoint end** (between the
+feedpoint and the balun or line) or the **Radio end** (between them and the radio):
+
+```
+feedpoint → feedpoint-end parts → balun and line → radio-end parts → radio
+```
+
+- **+** adds a part after the selected one, at the same end: **Series L**, **Shunt L**,
+  **Series C**, **Shunt C**, **Series R**, **Shunt R**, a **Transformer** (an ideal one,
+  ratio antenna side : radio side as for the balun), a **Series line**, or an **Open
+  stub** or **Shorted stub** (a line in shunt). **−** removes the selected part; **↑** and
+  **↓** move it toward the antenna or the radio within its end.
+- The list runs from the antenna toward the radio, numbered as the Smith chart numbers the
+  parts' paths. Below it are the selected part's fields: **At**, its **Value** (µH, pF, Ω
+  or the ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss
+  resistance X/Q; **Ideal** for none, Q stays the same at every frequency). A line or stub
+  has a **Line** type and **Length**; a Custom one has **Z0**, **VF** and a **Loss** in
+  dB/100 ft scaled as √f, 0 for a lossless line. Changing **At** moves the part next to the
+  balun and line at its new end.
+
+On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
+drawn part by part from the feedpoint impedance to the radio's: the balun and line in grey,
+each match part in orange with its number and a handle at its end. Drag a handle to change
+that part's value: a series part slides along its constant-resistance circle, a shunt part
+along its constant-conductance circle, a line or stub changes length (keeping the half-wave
+turns it has), a transformer its ratio. The readout, the SWR plots, the strip and the Feed
+page follow while you drag, with no new run, and releasing writes the deck as one Undo
+step. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
+lossy stub the handle lands slightly off it.
+
+The network is saved as `CM NECWB match` lines, each place's parts in order from the
+antenna toward the radio:
+
+```
+CM NECWB match feedpoint series-l 1.2uH q=200
+CM NECWB match feedpoint shunt-c 120pF
+CM NECWB match radio short-stub custom z0=50 vf=0.66 loss=0.5dB/100ft@10MHz length=1.6m
+```
+
+The kinds are `series-l`, `shunt-l`, `series-c`, `shunt-c`, `series-r`, `shunt-r`,
+`transformer`, `line`, `open-stub` and `short-stub`; values take units (`pH` to `H`, `pF`
+to `F`, `ohm` or `kohm`, a ratio such as `2.25:1`).
 
 ### Frequency
 
@@ -917,6 +964,9 @@ the SWR thumbnail follows it. At the radio:
   the radio over the power into the feedpoint, mismatch loss in the line included.
 - **Export ▾ → CSV…** exports the values at the plane shown (at the radio, for the fed source only),
   with a `plane` column and the chain loss.
+
+At either plane, the feed system's path at **At:** is drawn part by part, and a match
+part's handle can be dragged; see [Matching Network](#matching-network).
 
 ### Currents
 

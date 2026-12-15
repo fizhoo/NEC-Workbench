@@ -41,6 +41,8 @@ add_library(necwb_core
     src/analysis/GainDirection.h
     src/analysis/HistoricalOverlayCompatibility.cpp
     src/analysis/HistoricalOverlayCompatibility.h
+    src/analysis/MatchNetwork.cpp
+    src/analysis/MatchNetwork.h
     src/analysis/NecOutputParser.cpp
     src/analysis/NelderMeadSearch.cpp
     src/analysis/NelderMeadSearch.h
@@ -321,6 +323,8 @@ if(NECWB_BUILD_GUI)
         src/ui/start/StartPanel.h
         src/ui/setup/FeedChainEditor.cpp
         src/ui/setup/FeedChainEditor.h
+        src/ui/setup/MatchNetworkEditor.cpp
+        src/ui/setup/MatchNetworkEditor.h
         src/ui/setup/SetupEditor.cpp
         src/ui/setup/SetupEditor.h
     )

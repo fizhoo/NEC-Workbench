@@ -32,7 +32,8 @@ void setFakeSolverMode(const QByteArray& mode, const QString& startedPath = {});
 
 // The feed chain in the main window: the Smith and SWR views fit 1360x900 with a chain and a
 // measured file; adding and removing the first feed line keeps the run current and the deck as
-// it was; a length saved at once is written.
+// it was; a match part dragged on the Smith chart is written when the drag ends, the chart
+// staying in the center; a length saved at once is written.
 [[nodiscard]] auto feedChainInMainWindow(QApplication& application) -> int;
 
 // Run and the AGT: a run that cannot be prepared leaves nothing behind; through the main

@@ -36,6 +36,18 @@ auto sameName(std::string_view first, std::string_view second) -> bool
 
 }
 
+auto isLineElement(MatchKind kind) -> bool
+{
+    return kind == MatchKind::SeriesLine || kind == MatchKind::OpenStub
+        || kind == MatchKind::ShortStub;
+}
+
+auto isReactiveElement(MatchKind kind) -> bool
+{
+    return kind == MatchKind::SeriesInductor || kind == MatchKind::ShuntInductor
+        || kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor;
+}
+
 auto feedLinePresets() -> std::span<const FeedLinePreset>
 {
     return presets;

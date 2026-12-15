@@ -20,9 +20,17 @@ namespace necwb::nec {
 //   CM NECWB feed loss 1.1dB/100ft@10MHz 3.8dB/100ft@100MHz
 //   CM NECWB feed source 1 11
 //
+//   CM NECWB match feedpoint shunt-c 120pF q=500
+//   CM NECWB match feedpoint series-l 1.2uH
+//   CM NECWB match radio short-stub custom z0=50 vf=0.66 loss=0.5dB/100ft@10MHz length=1.6m
+//
 // "loss" belongs to a custom line, its second point being optional; "source" names the
 // source by tag and segment when the deck has more than one. The balun ratio is antenna
-// side : radio side.
+// side : radio side. A "match" line is one part of the matching network: its place
+// (feedpoint or radio), its kind (series-l, shunt-l, series-c, shunt-c, series-r, shunt-r,
+// transformer, line, open-stub, short-stub) and its value, with q= for an inductor or
+// capacitor; a line or stub is written like a feed line, a custom one with an optional
+// loss= (lossless without). Each place's parts are listed from the antenna toward the radio.
 
 // A CM line that starts "NECWB": Workbench's own, which no solver is given.
 [[nodiscard]] auto isWorkbenchComment(std::string_view line) -> bool;
@@ -44,7 +52,7 @@ struct FeedChainRead {
 [[nodiscard]] auto readFeedChain(const NecDocument& document) -> FeedChainRead;
 // The lines that describe a chain, without line endings; none for an empty chain.
 [[nodiscard]] auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>;
-// The source with its feed lines replaced by the chain's, or removed for nothing or an empty
+// The source with its feed and match lines replaced by the chain's, or removed for nothing or an empty
 // chain. New lines go where the first old one was, else at the end of the opening comment
 // block, before its CE; a deck with no opening block gets one, ended by CE. Removing the last
 // feed lines from a block that holds nothing else removes its CE too, giving back the deck as

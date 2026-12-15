@@ -39,6 +39,8 @@ public:
     void setPlaneChangedCallback(
         std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
             callback);
+    // Called while a matching part is dragged on the Smith chart, and when the drag ends.
+    void setChainEditedCallback(std::function<void(model::FeedChain chain, bool done)> callback);
     // Called after any export from these views, with the Smith chart's note on its range.
     void setExportedCallback(std::function<void(const QString& note)> callback);
     // The Smith chart remembers its range per model for the session.

@@ -2350,6 +2350,174 @@ auto feedSystemPage(QApplication& application) -> int
     return 0;
 }
 
+// The matching network on the Smith chart: the chain's path at At: part by part, a handle at
+// each matching part's end, and a drag that changes that part's value live and once more when
+// it ends.
+auto matchingPathAndDrag(QApplication& application) -> int
+{
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("match"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    if (chart == nullptr || swr == nullptr) return NECWB_SMOKE_FAILURE("matching path controls");
+    const auto paint = [&chart] {
+        QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        chart->render(&painter);
+    };
+    const auto handles = [chart] { return chart->property("pathHandlePositions").toList(); };
+
+    // 50 Ω through a 4:1 transformer is 12.5 Ω; an L network takes it back to 50 Ω.
+    using necwb::model::MatchKind;
+    const auto omega = 2.0 * std::numbers::pi * 14.1e6;
+    const auto q = std::sqrt(3.0);
+    const auto part = [](MatchKind kind, double value) {
+        necwb::model::MatchElement element;
+        element.kind = kind;
+        element.value = value;
+        return element;
+    };
+    necwb::model::FeedChain chain;
+    chain.match = {part(MatchKind::Transformer, 4.0), part(MatchKind::SeriesInductor, q * 12.5 / omega),
+        part(MatchKind::ShuntCapacitor, q / 50.0 / omega)};
+    std::vector<std::pair<necwb::model::FeedChain, bool>> edits;
+    results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, bool done) {
+        edits.emplace_back(edited, done);
+        results.setFeedChain(edited);
+    });
+    results.setFeedChain(chain);
+    application.processEvents();
+    paint();
+    const auto centre = QPointF(chart->width() / 2.0, chart->height() / 2.0);
+    const auto near = [](QPointF first, QPointF second) {
+        return std::hypot(first.x() - second.x(), first.y() - second.y()) < 3.0;
+    };
+    const auto drawn = chart->property("pathPartCount").toInt() == 3 && handles().size() == 3
+        && near(handles().value(2).toPointF(), centre)
+        && swr->text().contains(QStringLiteral("radio 1.00"));
+
+    // Drag the shunt C's end a little: each move changes its value, and the release once more.
+    const auto start = handles().value(2).toPointF().toPoint();
+    QTest::mousePress(chart, Qt::LeftButton, {}, start);
+    QTest::mouseMove(chart, start + QPoint(0, -20));
+    application.processEvents();
+    const auto moved = !edits.empty() && !edits.back().second
+        && edits.back().first.match[2].value != chain.match[2].value
+        && edits.back().first.match[1] == chain.match[1];
+    paint();
+    const auto handleFollows = near(handles().value(2).toPointF(), start + QPointF(0, -20));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, start + QPoint(0, -20));
+    application.processEvents();
+    const auto released = !edits.empty() && edits.back().second
+        && !swr->text().contains(QStringLiteral("radio 1.00"));
+    // Off the fed frequency's point, or without a chain, there is no path.
+    results.setFeedChain(std::nullopt);
+    application.processEvents();
+    paint();
+    const auto cleared = chart->property("pathPartCount").toInt() == 0 && handles().isEmpty();
+
+    const std::array checks{std::pair{"drawn", drawn}, std::pair{"moved", moved},
+        std::pair{"handle follows", handleFollows}, std::pair{"released", released},
+        std::pair{"cleared", cleared}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "matching path %s failed: parts %d handles %d edits %zu swr \"%s\"\n",
+            name, chart->property("pathPartCount").toInt(), static_cast<int>(handles().size()),
+            edits.size(), qUtf8Printable(swr->text()));
+        return NECWB_SMOKE_FAILURE("matching path and drag");
+    }
+    return 0;
+}
+
+// The Feed page's matching network: + adds a part after the selected one and writes it, its
+// fields change it, ↑ ↓ and At move it, − removes it; the tree row counts the parts.
+auto matchingNetworkPage(QApplication& application) -> int
+{
+    necwb::ui::MainWindow window;
+    auto* deck = window.findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("modelTree"));
+    QAction* check = nullptr;
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->text() == QStringLiteral("&Check Model")) check = action;
+    }
+    if (deck == nullptr || tree == nullptr || check == nullptr)
+        return NECWB_SMOKE_FAILURE("matching page controls");
+    window.show();
+    const auto source = QStringLiteral("CM dipole\nCE\nGW 1 11 0 -5 10 0 5 10 .001\nGE 0\n"
+                                       "EX 0 1 6 0 1 0\nFR 0 1 0 0 14.1 0\nEN\n");
+    deck->setPlainText(source);
+    check->trigger();
+    application.processEvents();
+    auto* feedRow = tree->findItems(QStringLiteral("Feed"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+    if (feedRow == nullptr) return NECWB_SMOKE_FAILURE("feed row");
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    auto* page = window.findChild<QWidget*>(QStringLiteral("feedChainPage"));
+    auto* list = page ? page->findChild<QListWidget*>(QStringLiteral("matchList")) : nullptr;
+    auto* addShuntC = page ? page->findChild<QAction*>(QStringLiteral("matchAdd3")) : nullptr;
+    auto* addSeriesL = page ? page->findChild<QAction*>(QStringLiteral("matchAdd0")) : nullptr;
+    auto* value = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("matchValue")) : nullptr;
+    auto* qBox = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("matchQ")) : nullptr;
+    auto* place = page ? page->findChild<QComboBox*>(QStringLiteral("matchPlace")) : nullptr;
+    auto* up = page ? page->findChild<QToolButton*>(QStringLiteral("matchUp")) : nullptr;
+    auto* remove = page ? page->findChild<QToolButton*>(QStringLiteral("matchRemove")) : nullptr;
+    if (list == nullptr || addShuntC == nullptr || addSeriesL == nullptr || value == nullptr
+        || qBox == nullptr || place == nullptr || up == nullptr || remove == nullptr)
+        return NECWB_SMOKE_FAILURE("matching page fields");
+    const auto text = [deck] { return deck->toPlainText(); };
+
+    addShuntC->trigger();
+    application.processEvents();
+    const auto added = text().contains(QStringLiteral("CM dipole\nCM NECWB match feedpoint shunt-c 100pF\nCE\n"))
+        && list->count() == 1 && value->isVisible() && qBox->isVisible()
+        && feedRow->text(1) == QStringLiteral("1-part match");
+    value->setValue(150.0);
+    qBox->setValue(400.0);
+    Q_EMIT qBox->editingFinished();
+    application.processEvents();
+    const auto edited = text().contains(QStringLiteral("match feedpoint shunt-c 150pF q=400"))
+        && list->item(0)->text() == QStringLiteral("1 · Shunt C 150 pF · Q 400");
+    // A series L after it, then moved ahead of it, toward the antenna.
+    addSeriesL->trigger();
+    application.processEvents();
+    up->click();
+    application.processEvents();
+    const auto moved = text().contains(QStringLiteral(
+                           "match feedpoint series-l 1uH\nCM NECWB match feedpoint shunt-c 150pF"))
+        && list->currentRow() == 0 && feedRow->text(1) == QStringLiteral("2-part match");
+    // The shunt C to the radio end, then removed.
+    list->setCurrentRow(1);
+    place->setCurrentIndex(1);
+    Q_EMIT place->activated(1);
+    application.processEvents();
+    const auto atRadio = text().contains(QStringLiteral("match radio shunt-c 150pF q=400"))
+        && feedRow->text(1) == QStringLiteral("1-part match · 1-part match at radio");
+    remove->click();
+    list->setCurrentRow(0);
+    remove->click();
+    application.processEvents();
+    const auto removed = text() == source && feedRow->text(1) == QStringLiteral("none");
+
+    const std::array checks{std::pair{"added", added}, std::pair{"edited", edited},
+        std::pair{"moved", moved}, std::pair{"at radio", atRadio}, std::pair{"removed", removed}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "matching page %s failed: row \"%s\" deck:\n%s\n", name,
+            qUtf8Printable(feedRow->text(1)), qUtf8Printable(text()));
+        return NECWB_SMOKE_FAILURE("matching network page");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -2518,6 +2686,8 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"Smith chart range and zoom", &smithRangeAndZoom},
         {"feed system planes", &feedSystemPlanes},
         {"feed system page", &feedSystemPage},
+        {"matching path and drag", &matchingPathAndDrag},
+        {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},

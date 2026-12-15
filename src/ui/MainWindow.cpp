@@ -766,6 +766,8 @@ void MainWindow::createResultsColumn()
     });
     resultsController_->setStatusCallback(
         [this](const QString& message) { statusBar()->showMessage(message, 5000); });
+    resultsController_->setFeedChainEditedCallback(
+        [this](const auto& chain, bool done) { feedChainEditor_->setEditedChain(chain, done); });
     resultsController_->setColumnChangedCallback([this](const ResultState& state, bool stale) {
         geometryWorkspace_->setResults(state, stale);
     });

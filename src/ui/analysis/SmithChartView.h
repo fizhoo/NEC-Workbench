@@ -26,7 +26,9 @@ class SmithChartWidget;
 // current Z0: one trace per source, the selected frequency marked, live points as hollow
 // markers on the last full run's trace, the historical overlay dashed and a measured .s1p
 // file dash-dot. With a feed chain set, every trace can be shown at the radio instead of the
-// feedpoint, the measured file moved to the same plane from where it was measured. A range (all, an amateur band the solve reaches, or a custom range) limits
+// feedpoint, the measured file moved to the same plane from where it was measured, and the
+// chain's path at At: is drawn part by part, a matching part's end draggable to change its
+// value. A range (all, an amateur band the solve reaches, or a custom range) limits
 // every trace to its frequencies; it is remembered per model for the session.
 class SmithChartView final : public QWidget {
 public:
@@ -43,6 +45,9 @@ public:
     void setMeasured(MeasuredData::Pointer measured);
     // The feed chain and the planes; the Plane and Measured at combos show with a chain.
     void setFeedPlanes(analysis::FeedPlanes planes);
+    // Called while a matching part is dragged on the chart, with the chain as dragged, and
+    // once more when the drag ends (done).
+    void setChainEditedCallback(std::function<void(model::FeedChain chain, bool done)> callback);
     // Called with the plane to show and where the measured file was measured, as picked.
     void setPlaneChangedCallback(
         std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
@@ -77,6 +82,9 @@ private:
     [[nodiscard]] auto shownPoint(const analysis::FeedpointResult& point,
         const std::optional<std::pair<int, int>>& fed) const -> std::optional<SmithPoint>;
     void refreshChart();
+    // The chain's path at At: for the fed source, part by part.
+    void refreshPath();
+    void pathDragged(int part, std::complex<double> target, bool done);
     // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
     // as all until a solve reaches it again.
     void refreshRanges();
@@ -97,6 +105,10 @@ private:
     MeasuredData::Pointer measured_;
     analysis::FeedPlanes feed_;
     std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
+    std::function<void(model::FeedChain, bool)> chainEdited_;
+    double selectedFrequencyMHz_{};
+    // The chain's path as drawn: the parts, and where each one starts.
+    std::vector<analysis::ChainPathSegment> path_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;

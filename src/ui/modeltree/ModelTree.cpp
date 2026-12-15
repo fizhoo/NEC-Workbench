@@ -6,6 +6,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/ElidedLabel.h"
 #include "ui/WorkbenchIcon.h"
+#include "ui/setup/MatchNetworkEditor.h"
 
 #include <QAction>
 #include <QHBoxLayout>
@@ -51,7 +52,8 @@ auto compact(double value) -> QString
     return QString::number(value, 'g', 7);
 }
 
-// "4:1 · 66 ft RG-213", with the balun's place and loss in the tooltip.
+// "2-part match · 4:1 · 66 ft RG-213", with the balun's place and loss and each match part in
+// the tooltip.
 auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QString, QString>
 {
     if (!chain || chain->empty()) {
@@ -65,6 +67,15 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
         const auto& balun = *chain->balun;
         return QObject::tr("%1:1").arg(compact(balun.ratio));
     };
+    const auto matchPart = [&chain](model::MatchPlace place) {
+        const auto count = std::ranges::count(chain->match, place, &model::MatchElement::place);
+        if (count == 0) return QString{};
+        return place == model::MatchPlace::Radio
+            ? QObject::tr("%n-part match at radio", nullptr, static_cast<int>(count))
+            : QObject::tr("%n-part match", nullptr, static_cast<int>(count));
+    };
+    if (const auto match = matchPart(model::MatchPlace::Feedpoint); !match.isEmpty())
+        parts.push_back(match);
     if (chain->balun && chain->balun->place == model::BalunPlace::Feedpoint)
         parts.push_back(balunPart());
     if (chain->line) {
@@ -76,6 +87,8 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
     }
     if (chain->balun && chain->balun->place == model::BalunPlace::Radio)
         parts.push_back(balunPart());
+    if (const auto match = matchPart(model::MatchPlace::Radio); !match.isEmpty())
+        parts.push_back(match);
     if (chain->balun) {
         details.push_back(QObject::tr("Balun %1:1 (antenna side : radio side) at the %2 end%3")
             .arg(compact(chain->balun->ratio),
@@ -84,11 +97,18 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
                 chain->balun->lossDb > 0.0
                     ? QObject::tr(", %1 dB loss").arg(compact(chain->balun->lossDb)) : QString{}));
     }
+    for (std::size_t index = 0; index < chain->match.size(); ++index) {
+        const auto& element = chain->match[index];
+        details.push_back(QObject::tr("Match %1: %2 at the %3 end").arg(index + 1)
+            .arg(matchElementText(element),
+                element.place == model::MatchPlace::Radio ? QObject::tr("radio")
+                                                          : QObject::tr("feedpoint")));
+    }
     if (chain->source) {
         details.push_back(QObject::tr("Feeds source W%1:S%2")
             .arg(chain->source->first).arg(chain->source->second));
     }
-    details.push_back(QObject::tr("Feedpoint to radio, from the deck's CM NECWB feed lines"));
+    details.push_back(QObject::tr("Feedpoint to radio, from the deck's CM NECWB lines"));
     return {parts.join(QStringLiteral(" · ")), details.join(QLatin1Char('\n'))};
 }
 

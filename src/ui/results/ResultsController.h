@@ -64,6 +64,9 @@ public:
     // The deck's feed chain, as saved or while its page is being edited: worked out after the
     // solve, so it needs no new run.
     void setFeedChain(std::optional<model::FeedChain> chain);
+    // Called while a matching part is dragged on the Smith chart, with the chain as dragged,
+    // and once more when the drag ends (done): the Feed page previews it and writes it then.
+    void setFeedChainEditedCallback(std::function<void(model::FeedChain chain, bool done)> callback);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,

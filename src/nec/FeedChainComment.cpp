@@ -5,6 +5,7 @@
 #include "nec/ParseNumber.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <sstream>
 
@@ -100,6 +101,205 @@ auto keyValue(std::string_view word) -> std::optional<KeyValue>
     return KeyValue{lower(word.substr(0, equals)), word.substr(equals + 1)};
 }
 
+// A line's words: its type, then length= and, for a custom line, z0= and vf=; inlineLoss also
+// takes a custom line's loss=, without which it is lossless.
+auto readLine(std::span<const std::string_view> words, const std::string& what, bool inlineLoss,
+    model::FeedLine& line) -> std::optional<std::string>
+{
+    if (words.empty()) return what + " needs a type: a preset name or custom";
+    const auto custom = lower(words[0]) == model::CustomLineType;
+    if (custom) {
+        line.type = model::CustomLineType;
+    } else if (const auto* preset = model::findFeedLinePreset(words[0])) {
+        line.type = std::string(preset->name);
+    } else {
+        return "Unknown " + lower(what) + " type \"" + std::string(words[0]) + "\"";
+    }
+    auto hasLength = false;
+    for (const auto word : words.subspan(1)) {
+        const auto pair = keyValue(word);
+        if (pair && pair->key == "length") {
+            const auto feet = lower(pair->value).ends_with("ft");
+            const auto meters = !feet && lower(pair->value).ends_with('m');
+            const auto value = number(pair->value.substr(0, pair->value.size()
+                - (feet ? 2 : meters ? 1 : 0)));
+            if (!value || *value < 0.0 || (!feet && !meters))
+                return what + " length must be 0 or more, in ft or m";
+            line.lengthInFeet = feet;
+            line.lengthMeters = feet ? *value * 0.3048 : *value;
+            hasLength = true;
+        } else if (custom && pair && pair->key == "z0") {
+            const auto value = number(withoutSuffix(pair->value, "ohm"));
+            if (!value || *value <= 0.0) return what + " z0 must be above 0 Ω";
+            line.characteristicImpedanceOhms = *value;
+        } else if (custom && pair && pair->key == "vf") {
+            const auto value = number(pair->value);
+            if (!value || *value <= 0.0 || *value > 1.0)
+                return what + " vf must be above 0 and at most 1";
+            line.velocityFactor = *value;
+        } else if (custom && inlineLoss && pair && pair->key == "loss") {
+            const auto point = lossPoint(pair->value);
+            if (!point) return what + " loss: expected such as loss=1.1dB/100ft@10MHz";
+            line.loss = *point;
+        } else {
+            return what + ": unknown \"" + std::string(word) + "\"; expected length="
+                + (custom ? inlineLoss ? ", z0=, vf= or loss=" : ", z0= or vf=" : "");
+        }
+    }
+    if (!hasLength) return what + " needs length=<ft or m>";
+    return std::nullopt;
+}
+
+struct MatchKindName {
+    model::MatchKind kind;
+    std::string_view name;
+};
+
+constexpr std::array MatchKindNames{
+    MatchKindName{model::MatchKind::SeriesInductor, "series-l"},
+    MatchKindName{model::MatchKind::ShuntInductor, "shunt-l"},
+    MatchKindName{model::MatchKind::SeriesCapacitor, "series-c"},
+    MatchKindName{model::MatchKind::ShuntCapacitor, "shunt-c"},
+    MatchKindName{model::MatchKind::SeriesResistor, "series-r"},
+    MatchKindName{model::MatchKind::ShuntResistor, "shunt-r"},
+    MatchKindName{model::MatchKind::Transformer, "transformer"},
+    MatchKindName{model::MatchKind::SeriesLine, "line"},
+    MatchKindName{model::MatchKind::OpenStub, "open-stub"},
+    MatchKindName{model::MatchKind::ShortStub, "short-stub"},
+};
+
+auto matchKindName(model::MatchKind kind) -> std::string_view
+{
+    return std::ranges::find(MatchKindNames, kind, &MatchKindName::kind)->name;
+}
+
+struct UnitScale {
+    std::string_view suffix;
+    double scale;
+};
+
+// A value with one of its units, such as 1.2uH or 120pF; the longest suffix that fits wins.
+auto withUnit(std::string_view text, std::span<const UnitScale> units) -> std::optional<double>
+{
+    for (const auto& unit : units) {
+        if (text.size() <= unit.suffix.size()
+            || lower(text.substr(text.size() - unit.suffix.size())) != lower(unit.suffix))
+            continue;
+        const auto value = number(text.substr(0, text.size() - unit.suffix.size()));
+        if (value) return *value * unit.scale;
+    }
+    return std::nullopt;
+}
+
+constexpr std::array InductanceUnits{UnitScale{"pH", 1e-12}, UnitScale{"nH", 1e-9},
+    UnitScale{"uH", 1e-6}, UnitScale{"\xC2\xB5H", 1e-6}, UnitScale{"mH", 1e-3}, UnitScale{"H", 1.0}};
+constexpr std::array CapacitanceUnits{UnitScale{"pF", 1e-12}, UnitScale{"nF", 1e-9},
+    UnitScale{"uF", 1e-6}, UnitScale{"\xC2\xB5" "F", 1e-6}, UnitScale{"mF", 1e-3}, UnitScale{"F", 1.0}};
+constexpr std::array ResistanceUnits{UnitScale{"kohm", 1e3}, UnitScale{"ohm", 1.0},
+    UnitScale{"\xCE\xA9", 1.0}};
+
+// "match feedpoint shunt-c 120pF q=500", "match radio line RG-213 length=2m".
+auto readMatch(std::span<const std::string_view> words, model::MatchElement& element)
+    -> std::optional<std::string>
+{
+    if (words.size() < 2)
+        return std::string("Match part needs a place and a kind, such as feedpoint shunt-c 120pF");
+    const auto place = lower(words[0]);
+    if (place == "feedpoint") element.place = model::MatchPlace::Feedpoint;
+    else if (place == "radio") element.place = model::MatchPlace::Radio;
+    else return "Match part: unknown place \"" + std::string(words[0]) + "\"; expected feedpoint or radio";
+    const auto kind = std::ranges::find(MatchKindNames, lower(words[1]), &MatchKindName::name);
+    if (kind == MatchKindNames.end()) {
+        return "Match part: unknown kind \"" + std::string(words[1]) + "\"; expected series-l, "
+               "shunt-l, series-c, shunt-c, series-r, shunt-r, transformer, line, open-stub or short-stub";
+    }
+    element.kind = kind->kind;
+    const auto rest = words.subspan(2);
+    if (model::isLineElement(element.kind)) return readLine(rest, "Match line", true, element.line);
+    if (rest.empty()) return "Match " + std::string(kind->name) + " needs a value";
+    using model::MatchKind;
+    std::optional<double> value;
+    std::string expected;
+    switch (element.kind) {
+    case MatchKind::SeriesInductor:
+    case MatchKind::ShuntInductor:
+        value = withUnit(rest[0], InductanceUnits);
+        expected = "an inductance such as 1.2uH";
+        break;
+    case MatchKind::SeriesCapacitor:
+    case MatchKind::ShuntCapacitor:
+        value = withUnit(rest[0], CapacitanceUnits);
+        expected = "a capacitance such as 120pF";
+        break;
+    case MatchKind::SeriesResistor:
+    case MatchKind::ShuntResistor:
+        value = withUnit(rest[0], ResistanceUnits);
+        expected = "a resistance such as 10ohm";
+        break;
+    default:
+        value = ratio(rest[0]);
+        expected = "a ratio such as 4:1 (antenna side : radio side)";
+        break;
+    }
+    if (!value || !(*value > 0.0))
+        return "Match " + std::string(kind->name) + " needs " + expected + " above 0";
+    element.value = *value;
+    for (const auto word : rest.subspan(1)) {
+        const auto pair = keyValue(word);
+        double q{};
+        if (!model::isReactiveElement(element.kind) || !pair || pair->key != "q"
+            || !parseNumber(pair->value, q) || !(q > 0.0)) {
+            return "Match " + std::string(kind->name) + ": unknown \"" + std::string(word) + "\""
+                + (model::isReactiveElement(element.kind) ? "; expected q=<above 0>" : "");
+        }
+        element.q = q;
+    }
+    return std::nullopt;
+}
+
+auto lineText(const model::FeedLine& line, bool inlineLoss) -> std::string
+{
+    const auto custom = line.type == model::CustomLineType;
+    auto text = line.type;
+    if (custom) {
+        text += " z0=" + format(line.characteristicImpedanceOhms)
+            + " vf=" + format(line.velocityFactor);
+        if (inlineLoss && line.loss.dbPer100Feet > 0.0) {
+            text += " loss=" + format(line.loss.dbPer100Feet) + "dB/100ft@"
+                + format(line.loss.frequencyMHz) + "MHz";
+        }
+    }
+    text += " length=" + (line.lengthInFeet ? format(line.lengthMeters / 0.3048) + "ft"
+                                            : format(line.lengthMeters) + "m");
+    return text;
+}
+
+auto matchText(const model::MatchElement& element) -> std::string
+{
+    using model::MatchKind;
+    auto text = std::string("CM NECWB match ")
+        + (element.place == model::MatchPlace::Radio ? "radio " : "feedpoint ")
+        + std::string(matchKindName(element.kind)) + " ";
+    if (model::isLineElement(element.kind)) return text + lineText(element.line, true);
+    switch (element.kind) {
+    case MatchKind::SeriesInductor:
+    case MatchKind::ShuntInductor:
+        text += element.value < 1e-6 ? format(element.value * 1e9) + "nH"
+                                     : format(element.value * 1e6) + "uH";
+        break;
+    case MatchKind::SeriesCapacitor:
+    case MatchKind::ShuntCapacitor:
+        text += element.value < 1e-9 ? format(element.value * 1e12) + "pF"
+                                     : format(element.value * 1e9) + "nF";
+        break;
+    case MatchKind::SeriesResistor:
+    case MatchKind::ShuntResistor: text += format(element.value) + "ohm"; break;
+    default: text += format(element.value) + ":1"; break;
+    }
+    if (element.q && model::isReactiveElement(element.kind)) text += " q=" + format(*element.q);
+    return text;
+}
+
 class LineReader {
 public:
     LineReader(model::FeedChain& chain, bool& hasLoss, std::vector<model::LineLossPoint>& loss)
@@ -150,44 +350,8 @@ private:
 
     auto line(std::span<const std::string_view> words) -> std::optional<std::string>
     {
-        if (words.empty()) return std::string("Feed line needs a type: a preset name or custom");
         model::FeedLine line;
-        const auto custom = lower(words[0]) == model::CustomLineType;
-        if (custom) {
-            line.type = model::CustomLineType;
-        } else if (const auto* preset = model::findFeedLinePreset(words[0])) {
-            line.type = std::string(preset->name);
-        } else {
-            return "Unknown feed line type \"" + std::string(words[0]) + "\"";
-        }
-        auto hasLength = false;
-        for (const auto word : words.subspan(1)) {
-            const auto pair = keyValue(word);
-            if (pair && pair->key == "length") {
-                const auto feet = lower(pair->value).ends_with("ft");
-                const auto meters = !feet && lower(pair->value).ends_with('m');
-                const auto value = number(pair->value.substr(0, pair->value.size()
-                    - (feet ? 2 : meters ? 1 : 0)));
-                if (!value || *value < 0.0 || (!feet && !meters))
-                    return std::string("Feed line length must be 0 or more, in ft or m");
-                line.lengthInFeet = feet;
-                line.lengthMeters = feet ? *value * 0.3048 : *value;
-                hasLength = true;
-            } else if (custom && pair && pair->key == "z0") {
-                const auto value = number(withoutSuffix(pair->value, "ohm"));
-                if (!value || *value <= 0.0) return std::string("Feed line z0 must be above 0 Ω");
-                line.characteristicImpedanceOhms = *value;
-            } else if (custom && pair && pair->key == "vf") {
-                const auto value = number(pair->value);
-                if (!value || *value <= 0.0 || *value > 1.0)
-                    return std::string("Feed line vf must be above 0 and at most 1");
-                line.velocityFactor = *value;
-            } else {
-                return "Feed line: unknown \"" + std::string(word) + "\"; expected length="
-                    + (custom ? ", z0= or vf=" : "");
-            }
-        }
-        if (!hasLength) return std::string("Feed line needs length=<ft or m>");
+        if (auto error = readLine(words, "Feed line", false, line)) return error;
         chain_.line = line;
         return std::nullopt;
     }
@@ -226,11 +390,12 @@ private:
     std::vector<model::LineLossPoint>& loss_;
 };
 
-// The feed words after "NECWB feed", or nothing for another line.
-auto feedWords(std::string_view line) -> std::optional<std::vector<std::string_view>>
+// The words after "NECWB <item>", or nothing for another line.
+auto workbenchWords(std::string_view line, std::string_view item)
+    -> std::optional<std::vector<std::string_view>>
 {
     auto words = commentWords(line);
-    if (!words || words->size() < 2 || lower((*words)[0]) != "necwb" || lower((*words)[1]) != "feed")
+    if (!words || words->size() < 2 || lower((*words)[0]) != "necwb" || lower((*words)[1]) != item)
         return std::nullopt;
     words->erase(words->begin(), words->begin() + 2);
     return words;
@@ -254,7 +419,16 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
     LineReader reader(chain, hasLoss, loss);
     for (const auto& card : document.cards()) {
         if (card.mnemonic != "CM") continue;
-        const auto words = feedWords(card.sourceText);
+        if (const auto words = workbenchWords(card.sourceText, "match")) {
+            read.lineNumbers.push_back(card.lineNumber);
+            model::MatchElement element;
+            if (const auto error = readMatch(*words, element))
+                read.issues.push_back({card.lineNumber, *error});
+            else
+                chain.match.push_back(std::move(element));
+            continue;
+        }
+        const auto words = workbenchWords(card.sourceText, "feed");
         if (!words) continue;
         read.lineNumbers.push_back(card.lineNumber);
         const auto hadLoss = hasLoss;
@@ -290,16 +464,8 @@ auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>
     }
     if (chain.line) {
         const auto& line = *chain.line;
-        const auto custom = line.type == model::CustomLineType;
-        auto text = "CM NECWB feed line " + line.type;
-        if (custom) {
-            text += " z0=" + format(line.characteristicImpedanceOhms)
-                + " vf=" + format(line.velocityFactor);
-        }
-        text += " length=" + (line.lengthInFeet ? format(line.lengthMeters / 0.3048) + "ft"
-                                                : format(line.lengthMeters) + "m");
-        lines.push_back(std::move(text));
-        if (custom) {
+        lines.push_back("CM NECWB feed line " + lineText(line, false));
+        if (line.type == model::CustomLineType) {
             const auto point = [](const model::LineLossPoint& loss) {
                 return format(loss.dbPer100Feet) + "dB/100ft@" + format(loss.frequencyMHz) + "MHz";
             };
@@ -312,6 +478,7 @@ auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>
         lines.push_back("CM NECWB feed source " + std::to_string(chain.source->first) + " "
             + std::to_string(chain.source->second));
     }
+    for (const auto& element : chain.match) lines.push_back(matchText(element));
     return lines;
 }
 

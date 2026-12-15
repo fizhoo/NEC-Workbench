@@ -40,6 +40,15 @@ struct SmithLivePoint {
     SmithPoint point;
 };
 
+// One part's impedance path at At:, from the feedpoint toward the radio.
+struct SmithPathPart {
+    std::vector<std::complex<double>> impedances;
+    // Its number as the Feed page lists it, for a matching part; empty for the balun or line.
+    QString label;
+    // A matching part: its end can be dragged to change its value.
+    bool draggable{};
+};
+
 // Draws the Smith chart, its traces and the readout, and hit-tests hover and clicks. Only the
 // points within the frequency range are drawn and picked; At: is read out wherever it is. The
 // wheel zooms about the pointer, a drag from empty chart pans, and a double-click fits.
@@ -55,6 +64,11 @@ public:
     void setSelectedFrequency(double frequencyMHz);
     void setSwrCircle(double swr);
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
+    // The feed chain's path at At:, part by part; empty for none.
+    void setPath(std::vector<SmithPathPart> path);
+    // Called while a matching part's end is dragged: its index in the path, the impedance
+    // under the pointer, and whether the drag has ended.
+    void setPathDraggedCallback(std::function<void(int, std::complex<double>, bool)> callback);
     // Frames the points in range, once they are known: at the next paint.
     void fitView();
     // Fit, or the whole chart when the view is already fitted.
@@ -101,6 +115,10 @@ private:
     void drawMeasuredMarker(QPainter& painter);
     void drawSelectedMarkers(QPainter& painter);
     void drawLivePoints(QPainter& painter);
+    void drawPath(QPainter& painter);
+    // The draggable part whose end is within reach of a position.
+    [[nodiscard]] auto pathHandleAt(QPointF position) -> std::optional<int>;
+    [[nodiscard]] auto impedanceAt(QPointF position) const -> std::optional<std::complex<double>>;
     void drawHovered(QPainter& painter);
     void drawTitleAndLegend(QPainter& painter);
     [[nodiscard]] auto readoutEntries() const -> std::vector<ReadoutEntry>;
@@ -131,6 +149,9 @@ private:
     QStringList endLabels_;
     QVariantList endLabelPositions_;
     std::function<void(double)> activated_;
+    std::vector<SmithPathPart> path_;
+    std::optional<int> dragPart_;
+    std::function<void(int, std::complex<double>, bool)> pathDragged_;
 };
 
 }
