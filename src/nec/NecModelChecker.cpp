@@ -2,6 +2,7 @@
 
 #include "nec/SourcePositions.h"
 
+#include "nec/FeedChainComment.h"
 #include "nec/NecCardCatalog.h"
 #include "nec/NecModelConverter.h"
 #include "nec/NecSetupConverter.h"
@@ -57,6 +58,31 @@ void addAdequacyDiagnostic(ModelCheckResult& result, DiagnosticSeverity severity
 void addAdequacyWarning(ModelCheckResult& result, std::size_t lineNumber, std::string message)
 {
     addAdequacyDiagnostic(result, DiagnosticSeverity::Warning, lineNumber, std::move(message));
+}
+
+// The CM NECWB feed lines: each one Workbench cannot read, and a source the deck does not have.
+void checkFeedChain(const NecDocument& document, const model::ModelSetup& setup,
+    ModelCheckResult& result)
+{
+    const auto read = readFeedChain(document);
+    for (const auto& issue : read.issues)
+        result.diagnostics.push_back({DiagnosticSeverity::Warning, issue.lineNumber,
+            issue.message, "Feed system"});
+    if (!read.chain || !read.chain->source) return;
+    const auto [tag, segment] = *read.chain->source;
+    if (std::ranges::none_of(setup.excitations, [tag, segment](const auto& excitation) {
+            return excitation.wireTag == tag && excitation.segment == segment;
+        })) {
+        const auto line = std::ranges::find_if(document.cards(), [](const NecCard& card) {
+            return card.mnemonic == "CM" && card.sourceText.find("source") != std::string::npos
+                && isWorkbenchComment(card.sourceText);
+        });
+        result.diagnostics.push_back({DiagnosticSeverity::Warning,
+            line == document.cards().end() ? read.lineNumbers.front() : line->lineNumber,
+            "The feed system names source " + std::to_string(tag) + " " + std::to_string(segment)
+                + ", which no EX card excites; it feeds the first source instead",
+            "Feed system"});
+    }
 }
 
 // NEC-2 CONECT treats a segment end as touching another end, or the ground at z = 0, within
@@ -1842,6 +1868,7 @@ auto NecModelChecker::check(const NecDocument& document, ModelCheckOptions optio
     checkControlSequence(document, result);
     const auto setup = NecSetupConverter{}.convert(document);
     checkDiscardedNetworkGroups(document, setup, result);
+    checkFeedChain(document, setup, result);
 
     for (const auto& card : document.cards()) {
         switch (card.kind) {

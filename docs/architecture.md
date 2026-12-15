@@ -129,6 +129,29 @@ state while another is shown. The collapsible results column is on the right. Th
   (`ResultState::measured`) and the model path it belongs to (`openModel`, `modelSavedAs`);
   the Smith chart draws it whole and `SweepPlotsView` its SWR within the model's
   frequencies, in the column's thumbnail and the full view alike.
+- The feed system (balun and line between the feedpoint and the radio) is post-solve
+  circuit math, tied to the deck but never given to a solver. `model/FeedChain` holds it
+  and the line presets (datasheet Z0, velocity factor and two matched-loss points);
+  `nec/FeedChainComment` reads and writes it as `CM NECWB feed` lines in the opening comment
+  block (`withFeedChain` places them before `CE`, adding the block when there is none), and
+  `NecSetupConverter` puts it in `ModelSetup::feedChain`; Model Check reports lines it
+  cannot read. `normalizedDeck` strips every `CM NECWB` line, like `Z0`, so the solver input
+  and `solverDeckIdentity` ignore them and editing the chain never makes results stale.
+  The math is Qt-free in `analysis`: `TwoPort` (ABCD matrices: cascade, input and load
+  impedance, power loss, ideal transformer, matched pad), `TransmissionLine` (R, L, G, C
+  per meter from Z0, velocity factor and the √f + f loss fit, giving the complex Zc and
+  propagation constant) and `FeedChain` (the chain's two-port with the radio at port 1,
+  forward and back between the planes, chain loss, and the fed source). `FeedPlanes`
+  carries the chain, the plane shown and where a measured file was measured; it is
+  `ResultState::feed`, which `ResultsController` owns (`setFeedChain` from the deck or the
+  Feed page's live preview, `setPlanes` from the views' Plane combos and the Smith chart's Measured ▾ menu, the
+  latter remembered per model by `measuredFiles`). The Smith chart and `SweepPlotsView`
+  move every trace through it, and the strip adds the SWR at the radio. The Feed row's page
+  is `ui/setup/FeedChainEditor`: it previews each change and commits one source edit when a
+  field is left, a choice is made or editing pauses. A pending edit marks the deck modified
+  at once, and `MainWindow::writeFile` calls `flush()` first, so every save writes it. The
+  comment block a first feed line creates, `CE` included, is left out of the solver deck
+  identity, and removing the last feed line removes the bare `CE` it added.
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a
   variable changes. Its result reaches the column only (`ResultsController::setLivePoint`):
   the column's state merges it into the run, while `data()`, the full view, exports,

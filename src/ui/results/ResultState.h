@@ -1,5 +1,6 @@
 #pragma once
 
+#include "analysis/FeedChain.h"
 #include "model/AntennaModel.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
@@ -49,6 +50,10 @@ struct ResultState {
     // A measured .s1p file, shown over every solve until it is removed.
     MeasuredData::Pointer measured;
     int measuredVersion{};
+    // The deck's feed chain, the plane the Smith chart and SWR plots show, and where the
+    // measured file was measured.
+    analysis::FeedPlanes feed;
+    int feedVersion{};
     // The last full run, for the sweep curve, which live points never change.
     ResultData::Pointer fullRunData;
     int fullRunVersion{};
@@ -62,6 +67,7 @@ struct AppliedResultState {
     int referenceVersion{-1};
     int liveVersion{-1};
     int measuredVersion{-1};
+    int feedVersion{-1};
     std::optional<double> frequencyMHz;
     std::optional<double> referenceImpedanceOhms;
 };
@@ -96,6 +102,12 @@ void applyResultState(View& view, AppliedResultState& applied, const ResultState
         if (applied.measuredVersion != state.measuredVersion) {
             view.setMeasured(state.measured);
             applied.measuredVersion = state.measuredVersion;
+        }
+    }
+    if constexpr (requires { view.setFeedPlanes(state.feed); }) {
+        if (applied.feedVersion != state.feedVersion) {
+            view.setFeedPlanes(state.feed);
+            applied.feedVersion = state.feedVersion;
         }
     }
     if constexpr (requires { view.setReferenceImpedance(state.referenceImpedanceOhms); }) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/FeedChain.h"
 #include "model/Point3D.h"
 
 #include <cstddef>
@@ -130,6 +131,8 @@ struct ModelSetup {
     std::optional<GroundDefinition> ground;
     std::optional<ExecutionRequest> executionRequest;
     std::optional<ReferenceImpedanceDefinition> referenceImpedance;
+    // From the deck's "CM NECWB feed" lines; nothing when it has none.
+    std::optional<FeedChain> feedChain;
     std::vector<RadiationPatternRequest> radiationPatterns;
     std::vector<Excitation> excitations;
     std::vector<LoadDefinition> loads;

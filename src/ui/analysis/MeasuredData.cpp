@@ -10,6 +10,18 @@ namespace necwb::ui {
 namespace {
 
 const auto MeasuredFilesKey = QStringLiteral("results/measuredFiles");
+// The models whose measured file was measured at the radio.
+const auto MeasuredAtRadioKey = QStringLiteral("results/measuredAtRadio");
+
+void setInMap(const QString& key, const QString& modelPath, const QVariant& value)
+{
+    QSettings settings;
+    auto map = settings.value(key).toMap();
+    if (value.isValid()) map.insert(modelPath, value);
+    else if (map.remove(modelPath) == 0) return;
+    if (map.isEmpty()) settings.remove(key);
+    else settings.setValue(key, map);
+}
 // A one-port sweep is a few thousand lines at most; anything this big is not one.
 constexpr qint64 MaximumFileBytes = 16 * 1024 * 1024;
 
@@ -59,20 +71,26 @@ auto remembered(const QString& modelPath) -> QString
 void remember(const QString& modelPath, const QString& filePath)
 {
     if (modelPath.isEmpty()) return;
-    QSettings settings;
-    auto files = settings.value(MeasuredFilesKey).toMap();
-    files.insert(modelPath, filePath);
-    settings.setValue(MeasuredFilesKey, files);
+    setInMap(MeasuredFilesKey, modelPath, filePath);
 }
 
 void forget(const QString& modelPath)
 {
     if (modelPath.isEmpty()) return;
-    QSettings settings;
-    auto files = settings.value(MeasuredFilesKey).toMap();
-    if (files.remove(modelPath) == 0) return;
-    if (files.isEmpty()) settings.remove(MeasuredFilesKey);
-    else settings.setValue(MeasuredFilesKey, files);
+    setInMap(MeasuredFilesKey, modelPath, {});
+    setInMap(MeasuredAtRadioKey, modelPath, {});
+}
+
+auto measuredAtRadio(const QString& modelPath) -> bool
+{
+    return !modelPath.isEmpty()
+        && QSettings{}.value(MeasuredAtRadioKey).toMap().value(modelPath).toBool();
+}
+
+void rememberMeasuredAtRadio(const QString& modelPath, bool atRadio)
+{
+    if (modelPath.isEmpty()) return;
+    setInMap(MeasuredAtRadioKey, modelPath, atRadio ? QVariant(true) : QVariant{});
 }
 
 }

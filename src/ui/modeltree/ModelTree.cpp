@@ -51,6 +51,47 @@ auto compact(double value) -> QString
     return QString::number(value, 'g', 7);
 }
 
+// "4:1 · 66 ft RG-213", with the balun's place and loss in the tooltip.
+auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QString, QString>
+{
+    if (!chain || chain->empty()) {
+        return {QObject::tr("none"),
+            QObject::tr("No feed system: the results are at the feedpoint. Click to add a balun "
+                        "or a line to see what the radio sees.")};
+    }
+    QStringList parts;
+    QStringList details;
+    const auto balunPart = [&chain] {
+        const auto& balun = *chain->balun;
+        return QObject::tr("%1:1").arg(compact(balun.ratio));
+    };
+    if (chain->balun && chain->balun->place == model::BalunPlace::Feedpoint)
+        parts.push_back(balunPart());
+    if (chain->line) {
+        const auto& line = *chain->line;
+        parts.push_back(QObject::tr("%1 %2 %3").arg(compact(line.lengthInFeet
+                    ? line.lengthMeters / 0.3048 : line.lengthMeters),
+            line.lengthInFeet ? QObject::tr("ft") : QObject::tr("m"),
+            QString::fromStdString(line.type)));
+    }
+    if (chain->balun && chain->balun->place == model::BalunPlace::Radio)
+        parts.push_back(balunPart());
+    if (chain->balun) {
+        details.push_back(QObject::tr("Balun %1:1 (antenna side : radio side) at the %2 end%3")
+            .arg(compact(chain->balun->ratio),
+                chain->balun->place == model::BalunPlace::Radio ? QObject::tr("radio")
+                                                                : QObject::tr("feedpoint"),
+                chain->balun->lossDb > 0.0
+                    ? QObject::tr(", %1 dB loss").arg(compact(chain->balun->lossDb)) : QString{}));
+    }
+    if (chain->source) {
+        details.push_back(QObject::tr("Feeds source W%1:S%2")
+            .arg(chain->source->first).arg(chain->source->second));
+    }
+    details.push_back(QObject::tr("Feedpoint to radio, from the deck's CM NECWB feed lines"));
+    return {parts.join(QStringLiteral(" · ")), details.join(QLatin1Char('\n'))};
+}
+
 auto groundText(const std::optional<model::GroundDefinition>& ground) -> std::pair<QString, QString>
 {
     const auto type = ground ? ground->type : model::GroundType::FreeSpace;
@@ -112,6 +153,7 @@ ModelTree::ModelTree(QWidget* parent) : QTreeWidget(parent)
     addGroup(ModelNode::Ground, tr("Ground"), "ground");
     addGroup(ModelNode::Requests, tr("Requests"), "requests");
     addGroup(ModelNode::ReferenceImpedance, tr("Z0"), "analysis");
+    addGroup(ModelNode::FeedChain, tr("Feed"), "transmission-lines");
     addGroup(ModelNode::OtherCards, tr("Other"), "structured-cards");
     addGroup(ModelNode::Variables, tr("Variables"), "variables");
     addGroup(ModelNode::Deck, tr("Deck"), "nec-deck");
@@ -299,6 +341,8 @@ void ModelTree::setModel(const model::AntennaModel& model, const model::ModelSet
     setValue(ModelNode::ReferenceImpedance, tr("%1 Ω").arg(compact(model::referenceImpedanceOhms(setup))),
         setup.referenceImpedance ? tr("Reference impedance for SWR, from the Z0 card")
                                  : tr("Reference impedance for SWR: the default 50 Ω"));
+    const auto [feed, feedDetail] = feedChainText(setup.feedChain);
+    setValue(ModelNode::FeedChain, feed, feedDetail);
     setCount(ModelNode::Deck, summary.cardCount,
         tr("%1: click to open the NEC Deck").arg(countText(summary.cardCount, tr("card"), tr("cards"))));
 

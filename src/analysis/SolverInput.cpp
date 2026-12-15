@@ -2,6 +2,7 @@
 
 #include "analysis/PatternRequests.h"
 #include "analysis/SolveGroups.h"
+#include "nec/FeedChainComment.h"
 #include "nec/NecParser.h"
 #include "nec/NecSetupConverter.h"
 #include "nec/NecWriter.h"
@@ -89,13 +90,22 @@ auto normalizedDeck(std::string_view source, bool keepStrippedLines) -> std::str
 {
     const auto document = nec::NecParser{}.parse(source);
     auto openingCommentBlock = true;
+    // An opening CM block of only Workbench's own lines: its CE may be one Workbench added to
+    // hold them, so the deck's identity leaves it out, as it does them.
+    auto openingComments = false;
     std::ostringstream output;
     const auto cards = document.cards();
     for (std::size_t index = 0; index < cards.size(); ++index) {
         const auto& card = cards[index];
         const auto inlineComment = card.mnemonic == "CM" && !openingCommentBlock;
-        const auto compatibilityMetadata = card.kind == nec::NecCardKind::ReferenceImpedance;
-        const auto stripped = inlineComment || compatibilityMetadata;
+        // Z0 and Workbench's own CM NECWB lines, such as the feed chain, are for Workbench.
+        const auto compatibilityMetadata = card.kind == nec::NecCardKind::ReferenceImpedance
+            || (card.mnemonic == "CM" && nec::isWorkbenchComment(card.sourceText));
+        if (openingCommentBlock && card.mnemonic == "CM" && !compatibilityMetadata)
+            openingComments = true;
+        const auto workbenchBlockEnd = !keepStrippedLines && openingCommentBlock
+            && card.mnemonic == "CE" && !openingComments;
+        const auto stripped = inlineComment || compatibilityMetadata || workbenchBlockEnd;
         // NEC-2 solvers do not read 4nec2 ' comments; a line that is only one stays, empty.
         if (!stripped) {
             auto text = std::string_view(card.sourceText);

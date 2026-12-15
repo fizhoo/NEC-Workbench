@@ -34,6 +34,8 @@ enum class ModelNode {
     Ground,
     Requests,
     ReferenceImpedance,
+    // The feed system between the feedpoint and the radio, from the deck's CM NECWB lines.
+    FeedChain,
     // Cards with no group of their own: arcs, helices, patches, GS, GN, FR, RP and the rest.
     OtherCards,
     Variables,
@@ -54,7 +56,7 @@ struct ModelSelection {
     auto operator==(const ModelSelection&) const -> bool = default;
 };
 
-// The model as a tree: the frequency, ground, requests and reference impedance with their
+// The model as a tree: the frequency, ground, requests, reference impedance and feed system with their
 // values, each group with its count (details in its tooltip; an empty group is one dim line),
 // expanding to its wires, sources, loads, lines and networks, and the model-quality studies
 // with Run buttons. Right-clicking a card group or its rows offers Add.

@@ -3,6 +3,7 @@
 #include "analysis/AdaptiveSearch.h"
 #include "analysis/AverageGainTest.h"
 #include "analysis/DifferentialEvolutionSearch.h"
+#include "analysis/FeedChain.h"
 #include "analysis/FrequencyBands.h"
 #include "analysis/FrequencyPlan.h"
 #include "analysis/GainDirection.h"
@@ -18,6 +19,7 @@
 #include "analysis/SegmentationConvergence.h"
 #include "analysis/SmithChart.h"
 #include "analysis/Touchstone.h"
+#include "analysis/TransmissionLine.h"
 #include "analysis/SolverInput.h"
 #include "analysis/SolveGroups.h"
 #include "analysis/SolveOutcome.h"
@@ -31,6 +33,7 @@
 #include "model/WireGeometry.h"
 #include "model/WireGauge.h"
 #include "nec/DeckGeometryUnits.h"
+#include "nec/FeedChainComment.h"
 #include "nec/NecCardCatalog.h"
 #include "nec/NecCardFieldEditor.h"
 #include "nec/NecModelConverter.h"
@@ -365,6 +368,279 @@ void testSmithView()
         "Smith view: views compare by centre and scale");
 }
 
+
+void testTransmissionLineMath()
+{
+    using namespace necwb::analysis;
+    constexpr auto c = 299'792'458.0;
+    const auto close = [](std::complex<double> first, std::complex<double> second,
+                           double tolerance) { return std::abs(first - second) <= tolerance; };
+    const auto lossless = LineSpec{50.0, 0.66, 0.0, 0.0};
+    const auto wavelength = 0.66 * c / 14.0e6;
+    const std::complex<double> load{120.0, -35.0};
+
+    // A half wave repeats the load, a quarter wave inverts it about Z0.
+    const auto half = inputImpedance(lineTwoPort(lossless, wavelength / 2.0, 14.0), load);
+    expect(half && close(*half, load, 1.0e-6), "Line: a lossless half wave repeats the load");
+    const auto quarter = inputImpedance(lineTwoPort(lossless, wavelength / 4.0, 14.0), load);
+    expect(quarter && close(*quarter, 2500.0 / load, 1.0e-6),
+        "Line: a lossless quarter wave gives Z0²/Z");
+    // An eighth-wave stub: shorted it is +jZ0, open it is −jZ0 (B/D and A/C of its two-port).
+    const auto stub = lineTwoPort(lossless, wavelength / 8.0, 14.0);
+    const auto shorted = inputImpedance(stub, 0.0);
+    expect(shorted && close(*shorted, {0.0, 50.0}, 1.0e-6), "Line: a shorted λ/8 stub is +jZ0");
+    expect(close(stub.a / stub.c, {0.0, -50.0}, 1.0e-6), "Line: an open λ/8 stub is −jZ0");
+    // A 300 Ω line λ/4 long at 7 MHz: shorted, nearly open; open, nearly a short.
+    const auto quarterStub = lineTwoPort(LineSpec{300.0, 0.9, 0.0, 0.0}, 0.9 * c / 7.0e6 / 4.0, 7.0);
+    const auto quarterShorted = inputImpedance(quarterStub, 0.0);
+    expect((!quarterShorted || std::abs(*quarterShorted) > 1.0e6)
+            && std::abs(quarterStub.a / quarterStub.c) < 1.0e-6,
+        "Line: a shorted λ/4 stub is an open, an open one a short");
+
+    // A matched line keeps Z = its own Zc, which is complex when lossy, and loses its rated loss.
+    const auto* rg58 = necwb::model::findFeedLinePreset("RG-58");
+    const auto rg58Spec = rg58 ? lineSpec(rg58->characteristicImpedanceOhms, rg58->velocityFactor,
+                                     rg58->loss, rg58->secondLoss)
+                               : LineSpec{};
+    const auto zc = characteristicImpedance(rg58Spec, 3.5);
+    const auto hundredFeet = lineTwoPort(rg58Spec, 30.48, 3.5);
+    const auto matched = inputImpedance(hundredFeet, zc);
+    const auto matchedLoss = powerLossDb(hundredFeet, zc);
+    const auto rated = matchedLossDbPer100Feet(rg58Spec, 3.5);
+    expect(matched && close(*matched, zc, 1.0e-9) && zc.imag() < -0.5 && std::abs(zc - 50.0) < 2.0,
+        "Line: a matched line keeps its complex Zc, a little capacitive at HF");
+    expect(matchedLoss && std::abs(*matchedLoss - rated) < 0.01 * rated,
+        "Line: a matched line loses its rated loss");
+    // Mismatch adds loss: SWR 5 into 100 ft of RG-58 at 14 MHz loses more than matched.
+    const auto mismatched = powerLossDb(lineTwoPort(rg58Spec, 30.48, 14.0), 250.0);
+    expect(mismatched && *mismatched > matchedLossDbPer100Feet(rg58Spec, 14.0) + 0.5,
+        "Line: a mismatched line loses more than its matched loss");
+
+    // Published matched loss, dB/100 ft: Belden 8240, 9258 and 8267 at 10 and 50 MHz (the fit
+    // uses 10 and 100), Times Microwave LMR-400 and LMR-240 at 10 and 30 MHz.
+    struct Published {
+        const char* name;
+        double frequencyMHz;
+        double dbPer100Feet;
+    };
+    for (const auto& published : {Published{"RG-58", 10.0, 1.1}, Published{"RG-58", 50.0, 2.5},
+             Published{"RG-8X", 10.0, 0.9}, Published{"RG-8X", 50.0, 2.1},
+             Published{"RG-213", 10.0, 0.55}, Published{"RG-213", 50.0, 1.3},
+             Published{"LMR-400", 10.0, 0.39}, Published{"LMR-400", 30.0, 0.7},
+             Published{"LMR-240", 10.0, 0.77}, Published{"LMR-240", 30.0, 1.3}}) {
+        const auto* preset = necwb::model::findFeedLinePreset(published.name);
+        const auto spec = preset ? lineSpec(preset->characteristicImpedanceOhms,
+                                       preset->velocityFactor, preset->loss, preset->secondLoss)
+                                 : LineSpec{};
+        // Through the whole line model: 100 ft terminated in its own Zc.
+        const auto line = lineTwoPort(spec, 30.48, published.frequencyMHz);
+        const auto loss = powerLossDb(line, characteristicImpedance(spec, published.frequencyMHz));
+        expect(preset && loss && std::abs(*loss - published.dbPer100Feet)
+                    <= 0.05 * published.dbPer100Feet + 0.02,
+            "Line: preset loss matches the published figure within 5 %");
+    }
+
+    // One loss point is all √f; two split it.
+    const auto oneRoot = lineSpec(50.0, 0.66, {10.0, 1.0});
+    expect(std::abs(matchedLossDbPer100Feet(oneRoot, 40.0) - 2.0) < 1.0e-12,
+        "Line: one loss point scales as √f");
+    const auto split = lineSpec(50.0, 0.66, {10.0, 1.1}, necwb::model::LineLossPoint{100.0, 3.8});
+    expect(std::abs(matchedLossDbPer100Feet(split, 10.0) - 1.1) < 1.0e-12
+            && std::abs(matchedLossDbPer100Feet(split, 100.0) - 3.8) < 1.0e-12
+            && split.linearCoefficient > 0.0,
+        "Line: two loss points fix both terms");
+    // Points that would need a negative term drop it.
+    const auto falling = lineSpec(50.0, 0.66, {10.0, 2.0}, necwb::model::LineLossPoint{100.0, 3.0});
+    expect(falling.linearCoefficient == 0.0
+            && std::abs(matchedLossDbPer100Feet(falling, 10.0) - 2.0) < 1.0e-12,
+        "Line: a fit with a negative f term keeps √f only");
+}
+
+void testFeedChainMath()
+{
+    using namespace necwb::analysis;
+    using necwb::model::BalunPlace;
+    using necwb::model::FeedBalun;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    const auto close = [](std::complex<double> first, std::complex<double> second,
+                           double tolerance) { return std::abs(first - second) <= tolerance; };
+
+    // An ideal 4:1 balun alone: 200 Ω at the feedpoint is 50 Ω at the radio, and back.
+    const FeedChain balunOnly{FeedBalun{4.0, 0.0, BalunPlace::Feedpoint}, std::nullopt, std::nullopt};
+    const auto radio = impedanceAtPlane(balunOnly, 14.0, 50.0, {200.0, 40.0},
+        ReferencePlane::Feedpoint, ReferencePlane::Radio);
+    expect(radio && close(*radio, {50.0, 10.0}, 1.0e-9), "Feed: a 4:1 balun divides Z by 4");
+    const auto back = impedanceAtPlane(balunOnly, 14.0, 50.0, {50.0, 10.0},
+        ReferencePlane::Radio, ReferencePlane::Feedpoint);
+    expect(back && close(*back, {200.0, 40.0}, 1.0e-9), "Feed: de-embedding a balun multiplies by 4");
+    const auto lossless = feedChainLossDb(balunOnly, 14.0, 50.0, {200.0, 40.0});
+    expect(lossless && std::abs(*lossless) < 1.0e-9, "Feed: an ideal balun loses nothing");
+    // Its loss is a matched pad: 1 dB into a matched load.
+    FeedChain lossy = balunOnly;
+    lossy.balun->lossDb = 1.0;
+    const auto padLoss = feedChainLossDb(lossy, 14.0, 50.0, 200.0);
+    const auto padded = impedanceAtPlane(lossy, 14.0, 50.0, 200.0, ReferencePlane::Feedpoint,
+        ReferencePlane::Radio);
+    expect(padLoss && std::abs(*padLoss - 1.0) < 1.0e-9 && padded && close(*padded, 50.0, 1.0e-9),
+        "Feed: a balun's loss is matched loss at its radio side");
+
+    // Forward then back returns the feedpoint impedance, with a lossy line and either balun place.
+    FeedLine coax;
+    coax.type = "RG-213";
+    coax.lengthMeters = 20.0;
+    for (const auto place : {BalunPlace::Feedpoint, BalunPlace::Radio}) {
+        const FeedChain chain{FeedBalun{4.0, 0.3, place}, coax, std::nullopt};
+        const std::complex<double> feedpoint{180.0, -90.0};
+        const auto atRadio = impedanceAtPlane(chain, 7.1, 50.0, feedpoint,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        const auto atFeedpoint = atRadio ? impedanceAtPlane(chain, 7.1, 50.0, *atRadio,
+                                               ReferencePlane::Radio, ReferencePlane::Feedpoint)
+                                         : std::nullopt;
+        expect(atRadio && atFeedpoint && close(*atFeedpoint, feedpoint, 1.0e-7),
+            "Feed: de-embedding undoes moving to the radio");
+    }
+    // A balun at the radio end transforms after the line: 450 Ω line, matched at 450 Ω, then
+    // 9:1 at the tuner is 50 Ω at the radio.
+    FeedLine ladder;
+    ladder.type = "450-ladder";
+    ladder.lengthMeters = 15.0;
+    const FeedChain tuner{FeedBalun{9.0, 0.0, BalunPlace::Radio}, ladder, std::nullopt};
+    const auto zc = characteristicImpedance(*lineSpec(ladder), 14.0);
+    const auto atTuner = impedanceAtPlane(tuner, 14.0, 50.0, zc, ReferencePlane::Feedpoint,
+        ReferencePlane::Radio);
+    expect(atTuner && close(*atTuner, zc / 9.0, 1.0e-6),
+        "Feed: a balun at the radio end transforms what the line gives");
+    // An unknown line type has no two-port.
+    FeedLine unknown;
+    unknown.type = "RG-999";
+    expect(!feedChainTwoPort(FeedChain{std::nullopt, unknown, std::nullopt}, 14.0, 50.0),
+        "Feed: an unknown line type cannot be worked out");
+
+    // The source fed: the named one, else the lowest.
+    std::vector<FeedpointResult> feedpoints(2);
+    feedpoints[0].wireTag = 3;
+    feedpoints[0].segment = 5;
+    feedpoints[1].wireTag = 1;
+    feedpoints[1].segment = 9;
+    expect(fedSource(FeedChain{}, feedpoints) == std::pair{1, 9},
+        "Feed: without a named source the lowest tag and segment is fed");
+    expect(fedSource(FeedChain{std::nullopt, std::nullopt, std::pair{3, 5}}, feedpoints)
+            == std::pair{3, 5},
+        "Feed: the named source is fed");
+    expect(fedSource(FeedChain{std::nullopt, std::nullopt, std::pair{7, 1}}, feedpoints)
+            == std::pair{1, 9},
+        "Feed: a named source the run does not have falls back to the lowest");
+
+    // The views' planes: the model moves to the radio, a measured file to the plane shown.
+    FeedPlanes planes{balunOnly, ReferencePlane::Radio, ReferencePlane::Radio};
+    const auto modelAtRadio = planes.model(14.0, 50.0, 200.0);
+    const auto measuredAtRadio = planes.measured(14.0, 50.0, 50.0);
+    expect(planes.atRadio() && modelAtRadio && close(*modelAtRadio, 50.0, 1.0e-9)
+            && measuredAtRadio && close(*measuredAtRadio, 50.0, 1.0e-9),
+        "Planes: at the radio, the model moves and a file measured there stays");
+    planes.shown = ReferencePlane::Feedpoint;
+    const auto modelAtFeedpoint = planes.model(14.0, 50.0, 200.0);
+    const auto measuredAtFeedpoint = planes.measured(14.0, 50.0, 50.0);
+    expect(!planes.atRadio() && modelAtFeedpoint && close(*modelAtFeedpoint, 200.0, 1.0e-9)
+            && measuredAtFeedpoint && close(*measuredAtFeedpoint, 200.0, 1.0e-9),
+        "Planes: at the feedpoint, a file measured at the radio is de-embedded");
+    const FeedPlanes none{std::nullopt, ReferencePlane::Radio, ReferencePlane::Radio};
+    const auto unchanged = none.measured(14.0, 50.0, 50.0);
+    expect(!none.hasChain() && !none.atRadio() && unchanged && close(*unchanged, 50.0, 0.0),
+        "Planes: without a chain every impedance shows as it is");
+}
+
+void testFeedChainComments()
+{
+    using namespace necwb::nec;
+    using necwb::model::BalunPlace;
+    const std::string deck = "CM 40 m dipole\n"
+                             "CM NECWB feed balun 4:1 at=radio loss=0.2dB\n"
+                             "CM NECWB feed line custom z0=450 vf=0.91 length=66ft\n"
+                             "CM NECWB feed loss 0.08dB/100ft@10MHz 0.27dB/100ft@100MHz\n"
+                             "CM NECWB feed source 1 11\n"
+                             "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\n"
+                             "FR 0 1 0 0 7.1 0\nEN\n";
+    const auto document = NecParser{}.parse(deck);
+    const auto read = readFeedChain(document);
+    expect(read.chain && read.issues.empty() && read.lineNumbers.size() == 4,
+        "Feed lines: a full chain reads without issues");
+    const auto& chain = *read.chain;
+    expect(chain.balun && chain.balun->ratio == 4.0 && chain.balun->lossDb == 0.2
+            && chain.balun->place == BalunPlace::Radio,
+        "Feed lines: the balun's ratio, loss and place");
+    expect(chain.line && chain.line->type == "custom" && chain.line->lengthInFeet
+            && std::abs(chain.line->lengthMeters - 66.0 * 0.3048) < 1.0e-12
+            && chain.line->characteristicImpedanceOhms == 450.0 && chain.line->velocityFactor == 0.91
+            && chain.line->loss.dbPer100Feet == 0.08 && chain.line->secondLoss
+            && chain.line->secondLoss->frequencyMHz == 100.0,
+        "Feed lines: a custom line with its two loss points");
+    expect(chain.source == std::pair{1, 11}, "Feed lines: the named source");
+    expect(NecSetupConverter{}.convert(document).feedChain == read.chain,
+        "Feed lines: the setup carries the chain");
+    // Written back, the chain reads the same.
+    const auto rewritten = withFeedChain(deck, chain);
+    expect(rewritten == deck, "Feed lines: rewriting the same chain changes nothing");
+    // The solver never sees them, and they do not change the deck's identity.
+    const auto plain = std::string("CM 40 m dipole\nCE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\n"
+                                   "EX 0 1 11 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n");
+    expect(necwb::analysis::solverDeckIdentity(deck) == necwb::analysis::solverDeckIdentity(plain)
+            && necwb::analysis::normalizeSolverDeck(deck).find("NECWB") == std::string::npos,
+        "Feed lines: no solver sees them and they leave the deck's identity alone");
+    // Removing the chain removes the lines and only them.
+    expect(withFeedChain(deck, std::nullopt) == plain
+            && withFeedChain(deck, necwb::model::FeedChain{}) == plain,
+        "Feed lines: no chain removes them");
+    // A new chain goes before CE; a deck with no opening block gets one.
+    necwb::model::FeedChain preset;
+    preset.line = necwb::model::FeedLine{};
+    preset.line->type = "RG-213";
+    preset.line->lengthMeters = 20.0;
+    expect(withFeedChain(plain, preset)
+            == "CM 40 m dipole\nCM NECWB feed line RG-213 length=20m\nCE\n" + plain.substr(18),
+        "Feed lines: a new chain ends the opening comment block");
+    const std::string bare = "GW 1 1 0 0 0 1 0 0 .001\nGE 0\nEX 0 1 1 0 1 0\nEN\n";
+    const auto withBlock = withFeedChain(bare, preset);
+    expect(withBlock == "CM NECWB feed line RG-213 length=20m\nCE\n" + bare,
+        "Feed lines: a deck without an opening block gets one");
+    // The block Workbench adds leaves the deck's identity alone, and goes when the chain does.
+    expect(necwb::analysis::solverDeckIdentity(withBlock) == necwb::analysis::solverDeckIdentity(bare),
+        "Feed lines: adding the opening block keeps the deck's identity");
+    expect(withFeedChain(withBlock, std::nullopt) == bare,
+        "Feed lines: removing the chain removes the block it added");
+    // A block with a comment of its own keeps its CE, in the identity and the deck.
+    const std::string commented = "CM note\nCE\n" + bare;
+    expect(necwb::analysis::solverDeckIdentity(commented) != necwb::analysis::solverDeckIdentity(bare)
+            && withFeedChain(withFeedChain(commented, preset), std::nullopt) == commented,
+        "Feed lines: a block with its own comments keeps its CE");
+    // Other NECWB lines are not feed lines, and are not the solver's either.
+    expect(!readFeedChain(NecParser{}.parse("CM NECWB match series L 1u\nCE\nEN\n")).chain
+            && isWorkbenchComment("cm necwb match") && !isWorkbenchComment("CM necwbx")
+            && !isWorkbenchComment("CM 40 m NECWB"),
+        "Feed lines: other NECWB lines are Workbench's but not the feed's");
+
+    // Lines that cannot be read are reported, with the rest kept.
+    const auto bad = readFeedChain(NecParser{}.parse(
+        "CM NECWB feed balun four\nCM NECWB feed line RG-999 length=3m\n"
+        "CM NECWB feed line RG-58 length=10\nCM NECWB feed loss 1@10MHz\nCM NECWB feed tuner\n"
+        "CE\nEN\n"));
+    expect(bad.issues.size() == 5 && bad.chain && !bad.chain->balun && !bad.chain->line,
+        "Feed lines: each unreadable line is reported");
+    const auto custom = readFeedChain(NecParser{}.parse(
+        "CM NECWB feed line custom z0=75 vf=0.8 length=5m\nCE\nEN\n"));
+    expect(custom.issues.size() == 1 && custom.issues[0].message.find("needs its loss")
+            != std::string::npos,
+        "Feed lines: a custom line without its loss is reported");
+    const auto checked = NecModelChecker{}.check(NecParser{}.parse(
+        "CM NECWB feed source 2 1\nCM NECWB feed balun 2\nCE\nGW 1 3 0 0 0 1 0 0 .001\nGE 0\n"
+        "EX 0 1 2 0 1 0\nFR 0 1 0 0 14 0\nEN\n"));
+    expect(std::ranges::count_if(checked.diagnostics, [](const auto& diagnostic) {
+               return diagnostic.category == "Feed system" && diagnostic.lineNumber == 1
+                   && diagnostic.message.find("no EX card") != std::string::npos;
+           }) == 1,
+        "Feed lines: a source no EX card excites is reported on its line");
+}
 
 void testTouchstoneParsing()
 {
@@ -5517,6 +5793,9 @@ auto main() -> int
     testSmithView();
     testOverlayFeedpointMatching();
     testTouchstoneParsing();
+    testTransmissionLineMath();
+    testFeedChainMath();
+    testFeedChainComments();
 
     if (failures != 0) {
         std::cerr << failures << " test assertion(s) failed\n";

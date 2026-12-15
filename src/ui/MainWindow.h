@@ -48,6 +48,7 @@ class RunReviewWindow;
 class OptimizerWindow;
 class AverageGainResultsView;
 class ConvergenceWorkspace;
+class FeedChainEditor;
 class SetupEditor;
 class WireCardEditor;
 class StartPanel;
@@ -89,6 +90,7 @@ private:
         Requests,
         Solver,
         ReferenceImpedance,
+        FeedChain,
         Optimize
     };
 
@@ -308,6 +310,7 @@ private:
     QAction* revertAction_{};
     GeometryWorkspace* geometryWorkspace_{};
     SetupEditor* setupEditor_{};
+    FeedChainEditor* feedChainEditor_{};
     AnalysisSetupEditor* analysisSetupEditor_{};
     AnalysisRequestEditor* analysisRequestEditor_{};
     RunReviewWindow* runReviewWindow_{};

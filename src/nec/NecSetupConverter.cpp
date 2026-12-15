@@ -1,5 +1,6 @@
 #include "nec/NecSetupConverter.h"
 
+#include "nec/FeedChainComment.h"
 #include "nec/ParseNumber.h"
 
 #include <algorithm>
@@ -240,6 +241,7 @@ auto NecSetupConverter::convert(const NecDocument& document) const -> model::Mod
         freeSpace.geometryEndSourceLine = geometryEndSourceLine;
         setup.ground = freeSpace;
     }
+    setup.feedChain = readFeedChain(document).chain;
     return setup;
 }
 

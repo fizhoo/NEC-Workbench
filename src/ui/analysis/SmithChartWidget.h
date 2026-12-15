@@ -21,6 +21,8 @@ namespace necwb::ui {
 struct SmithPoint {
     double frequencyMHz{};
     std::complex<double> impedance;
+    // The feed chain's loss there, read out when a chain is set.
+    std::optional<double> chainLossDb;
 };
 
 struct SmithTrace {
@@ -45,8 +47,9 @@ class SmithChartWidget final : public QWidget {
 public:
     explicit SmithChartWidget(QWidget* parent = nullptr);
 
+    // The plane names where the impedances are read, in the title; empty for the feedpoint.
     void setTraces(std::vector<SmithTrace> traces, std::vector<SmithLivePoint> live,
-        double referenceImpedanceOhms);
+        double referenceImpedanceOhms, const QString& plane = {});
     // Nothing: every frequency.
     void setRange(std::optional<analysis::FrequencySpan> range);
     void setSelectedFrequency(double frequencyMHz);
