@@ -350,7 +350,16 @@ auto withFeedChain(std::string_view source, const std::optional<model::FeedChain
         [&insertAt](std::size_t line) { return line - 1 < *insertAt; }));
     auto index = *insertAt - removedBefore;
     auto lines = chain ? feedChainLines(*chain) : std::vector<std::string>{};
-    if (lines.empty()) return result;
+    if (lines.empty()) {
+        // A CE right where the lines were, now first in the deck, ended a block of only them.
+        if (!existing.empty() && index == 0) {
+            const auto after = NecParser{}.parse(result);
+            const auto cards = after.cards();
+            if (!cards.empty() && cards.front().mnemonic == "CE" && cards.front().fields.empty())
+                result = removeSourceLine(result, 1).value_or(result);
+        }
+        return result;
+    }
     if (needsEnd) lines.emplace_back("CE");
     for (const auto& line : lines) result = insertSourceLine(result, index++, line).value_or(result);
     return result;

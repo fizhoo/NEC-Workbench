@@ -46,7 +46,9 @@ struct FeedChainRead {
 [[nodiscard]] auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>;
 // The source with its feed lines replaced by the chain's, or removed for nothing or an empty
 // chain. New lines go where the first old one was, else at the end of the opening comment
-// block, before its CE; a deck with no opening block gets one, ended by CE.
+// block, before its CE; a deck with no opening block gets one, ended by CE. Removing the last
+// feed lines from a block that holds nothing else removes its CE too, giving back the deck as
+// it was before the chain was added.
 [[nodiscard]] auto withFeedChain(std::string_view source,
     const std::optional<model::FeedChain>& chain) -> std::string;
 

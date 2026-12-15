@@ -600,9 +600,20 @@ void testFeedChainComments()
     expect(withFeedChain(plain, preset)
             == "CM 40 m dipole\nCM NECWB feed line RG-213 length=20m\nCE\n" + plain.substr(18),
         "Feed lines: a new chain ends the opening comment block");
-    expect(withFeedChain("GW 1 1 0 0 0 1 0 0 .001\nEN\n", preset)
-            == "CM NECWB feed line RG-213 length=20m\nCE\nGW 1 1 0 0 0 1 0 0 .001\nEN\n",
+    const std::string bare = "GW 1 1 0 0 0 1 0 0 .001\nGE 0\nEX 0 1 1 0 1 0\nEN\n";
+    const auto withBlock = withFeedChain(bare, preset);
+    expect(withBlock == "CM NECWB feed line RG-213 length=20m\nCE\n" + bare,
         "Feed lines: a deck without an opening block gets one");
+    // The block Workbench adds leaves the deck's identity alone, and goes when the chain does.
+    expect(necwb::analysis::solverDeckIdentity(withBlock) == necwb::analysis::solverDeckIdentity(bare),
+        "Feed lines: adding the opening block keeps the deck's identity");
+    expect(withFeedChain(withBlock, std::nullopt) == bare,
+        "Feed lines: removing the chain removes the block it added");
+    // A block with a comment of its own keeps its CE, in the identity and the deck.
+    const std::string commented = "CM note\nCE\n" + bare;
+    expect(necwb::analysis::solverDeckIdentity(commented) != necwb::analysis::solverDeckIdentity(bare)
+            && withFeedChain(withFeedChain(commented, preset), std::nullopt) == commented,
+        "Feed lines: a block with its own comments keeps its CE");
     // Other NECWB lines are not feed lines, and are not the solver's either.
     expect(!readFeedChain(NecParser{}.parse("CM NECWB match series L 1u\nCE\nEN\n")).chain
             && isWorkbenchComment("cm necwb match") && !isWorkbenchComment("CM necwbx")
