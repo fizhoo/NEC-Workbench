@@ -16,6 +16,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
 class QLabel;
+class QTextDocument;
 
 namespace necwb::ui {
 
@@ -23,10 +24,14 @@ namespace necwb::ui {
 // (ratio antenna side : radio side, at the feedpoint or the radio end, with a fixed loss) and a
 // line (a preset or custom, its length in feet or meters as the app's length unit). Every change
 // shows at once in the results; it is written to the deck's CM NECWB lines as one Undo step when
-// a field is left, a choice is made, or editing pauses.
+// a field is left, a choice is made, or editing pauses. An edit not yet written marks the deck
+// modified, so Save is offered at once; flush writes it before the deck is saved.
 class FeedChainEditor final : public QWidget {
 public:
-    explicit FeedChainEditor(QWidget* parent = nullptr);
+    FeedChainEditor(QTextDocument* deck, QWidget* parent = nullptr);
+
+    // Writes an edit that is waiting for editing to pause.
+    void flush();
 
     // The deck's chain and sources. A chain being edited is kept until it is written.
     void setData(const model::ModelSetup& setup);
@@ -47,6 +52,7 @@ private:
     void commit();
     void lineTypePicked();
 
+    QTextDocument* deck_{};
     std::optional<model::FeedChain> deckChain_;
     // The line length as shown, in meters and in its written unit, so an untouched length is
     // written back as it was.

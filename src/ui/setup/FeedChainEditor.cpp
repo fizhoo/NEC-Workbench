@@ -6,8 +6,10 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPoint>
 #include <QSignalBlocker>
+#include <QTextDocument>
 
 #include <algorithm>
 #include <cmath>
@@ -62,8 +64,9 @@ auto ratioText(double ratio) -> QString
 
 }
 
-FeedChainEditor::FeedChainEditor(QWidget* parent)
+FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     : QWidget(parent)
+    , deck_(deck)
 {
     setObjectName(QStringLiteral("feedChainPage"));
     hide();
@@ -163,6 +166,13 @@ FeedChainEditor::FeedChainEditor(QWidget* parent)
              lossFrequency_, secondLoss_, secondLossFrequency_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { edited(); });
         connect(box, &QDoubleSpinBox::editingFinished, this, [this] { commit(); });
+        // A value typed but not entered yet is a pending edit: Save is ready at once.
+        // The box emits nothing while typing, as keyboard tracking is off; its line edit does.
+        if (auto* text = box->findChild<QLineEdit*>()) {
+            connect(text, &QLineEdit::textEdited, this, [this] {
+                if (deck_ != nullptr) deck_->setModified(true);
+            });
+        }
     }
     connect(secondPoint_, &QCheckBox::toggled, this, [this] {
         updateRows();
@@ -320,10 +330,19 @@ void FeedChainEditor::updateRows()
     line_->setToolTip(line_->itemData(line_->currentIndex(), Qt::ToolTipRole).toString());
 }
 
+void FeedChainEditor::flush()
+{
+    // A value typed but not entered yet counts, as Ctrl+S leaves the focus in its field.
+    for (auto* box : findChildren<QDoubleSpinBox*>()) box->interpretText();
+    if (commitTimer_.isActive()) commit();
+}
+
 void FeedChainEditor::edited()
 {
     if (updating_) return;
-    if (preview_) preview_(chain());
+    const auto edited = chain();
+    if (preview_) preview_(edited);
+    if (edited != deckChain_ && deck_ != nullptr) deck_->setModified(true);
     commitTimer_.start();
 }
 

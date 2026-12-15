@@ -621,7 +621,7 @@ void MainWindow::createWorkspace()
         });
     connect(setupEditor_, &SetupEditor::referenceImpedanceDeleteRequested, this,
         [this](std::size_t sourceLine) { deleteReferenceImpedance(sourceLine); });
-    feedChainEditor_ = new FeedChainEditor(windowHost_);
+    feedChainEditor_ = new FeedChainEditor(editor_->document(), windowHost_);
     feedChainEditor_->setLengthUnit(geometrySettings_.lengthUnit);
     // Shown at once while editing; written to the deck's CM NECWB lines as one Undo step.
     feedChainEditor_->setPreviewCallback([this](auto chain) { resultsController_->setFeedChain(chain); });
@@ -1584,6 +1584,7 @@ auto MainWindow::saveFileAs() -> bool
 
 auto MainWindow::writeFile(const QString& path) -> bool
 {
+    feedChainEditor_->flush();
     // A failed save leaves the file, its name here and the modified flag as they were. The
     // shipped examples are never written, even where their folder is writable.
     if (auto problem = exampleModels::isExample(path) ? exampleModels::readOnlyReason() : QString{};
