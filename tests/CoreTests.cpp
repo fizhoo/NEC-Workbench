@@ -3,6 +3,7 @@
 #include "analysis/AdaptiveSearch.h"
 #include "analysis/AverageGainTest.h"
 #include "analysis/DifferentialEvolutionSearch.h"
+#include "analysis/FrequencyBands.h"
 #include "analysis/FrequencyPlan.h"
 #include "analysis/GainDirection.h"
 #include "analysis/HistoricalOverlayCompatibility.h"
@@ -285,6 +286,85 @@ void testSmithChartMath()
             "Smith: a constant-reactance circle");
     }
 }
+
+void testFrequencyBands()
+{
+    using namespace necwb::analysis;
+    const auto bands = amateurBands();
+    expect(bands.size() == 12 && bands.front().name == "160 m" && bands.back().name == "2 m"
+            && std::ranges::is_sorted(bands, {}, [](const auto& band) { return band.range.lowMHz; })
+            && std::ranges::all_of(bands,
+                [](const auto& band) { return band.range.lowMHz < band.range.highMHz; }),
+        "bands: 160 m to 2 m, low to high, each with a low and a high edge");
+    const auto band = [&bands](std::string_view name) {
+        return *std::ranges::find(bands, name, &AmateurBand::name);
+    };
+    expect(band("20 m").range.lowMHz == 14.0 && band("20 m").range.highMHz == 14.35
+            && band("80 m").range.highMHz == 4.0 && band("40 m").range.highMHz == 7.3
+            && band("17 m").range.lowMHz == 18.068 && band("10 m").range.highMHz == 29.7
+            && band("6 m").range.highMHz == 54.0 && band("2 m").range.highMHz == 148.0,
+        "bands: IARU Region 2 / US edges");
+    // Edges are inside, to within the solver's printed precision.
+    const FrequencySpan twenty{14.0, 14.35};
+    expect(twenty.contains(14.0) && twenty.contains(14.35) && twenty.contains(14.35 + 1.0e-12)
+            && twenty.contains(14.2) && !twenty.contains(13.999) && !twenty.contains(14.351),
+        "bands: a range holds its edges and nothing beyond them");
+    // A 3–50 MHz sweep in 0.25 MHz steps lands in the bands it reaches; 60 m, 30 m, 17 m and
+    // 12 m lie between its steps, and 160 m and 2 m outside it.
+    std::vector<double> sweep;
+    for (auto step = 0; step <= 188; ++step) sweep.push_back(3.0 + 0.25 * step);
+    std::vector<std::string_view> names;
+    for (const auto& found : bandsWithPoints(sweep)) names.push_back(found.name);
+    expect(names == std::vector<std::string_view>{"80 m", "40 m", "20 m", "15 m", "10 m", "6 m"},
+        "bands: only those holding a solved frequency are offered");
+    const std::vector<double> lone{7.1};
+    expect(bandsWithPoints(lone).size() == 1 && bandsWithPoints({}).empty(),
+        "bands: one point is enough for a band, none gives none");
+}
+
+void testSmithView()
+{
+    using namespace necwb::analysis;
+    const auto close = [](double first, double second) { return std::abs(first - second) < 1.0e-9; };
+    // The whole chart is scale 1 about the centre; nothing zooms out past it or pans away.
+    const auto whole = clampSmithView({{0.4, -0.3}, 0.5});
+    expect(whole.scale == 1.0 && whole.center == std::complex<double>{},
+        "Smith view: never more than the whole chart");
+    const auto edge = clampSmithView({{5.0, -5.0}, 2.0});
+    expect(close(edge.center.real(), 0.5) && close(edge.center.imag(), -0.5),
+        "Smith view: a zoomed view stays inside the whole chart");
+    expect(clampSmithView({{}, 1000.0}).scale == SmithMaxZoom, "Smith view: zoom is limited");
+    // Zooming keeps the point under the pointer where it is.
+    const std::complex<double> anchor{0.3, 0.2};
+    const auto zoomed = zoomSmithView({}, anchor, 2.0);
+    const auto onScreen = [](const SmithView& view, std::complex<double> reflection) {
+        return (reflection - view.center) * view.scale;
+    };
+    expect(zoomed.scale == 2.0 && std::abs(onScreen(zoomed, anchor) - onScreen({}, anchor)) < 1.0e-9,
+        "Smith view: zoom keeps its anchor in place");
+    const auto back = zoomSmithView(zoomed, {-0.5, 0.5}, 0.25);
+    expect(back.scale == 1.0 && back.center == std::complex<double>{},
+        "Smith view: zooming out stops at the whole chart");
+    // Fit: the bounding box with its margin, its centre the box's.
+    const std::vector<std::complex<double>> cluster{{0.1, 0.1}, {0.3, 0.0}, {0.2, -0.1}};
+    const auto fitted = fitSmithView(cluster, 0.1);
+    expect(close(fitted.center.real(), 0.2) && close(fitted.center.imag(), 0.0)
+            && close(fitted.scale, 1.0 / (0.1 * 1.2)),
+        "Smith view: Fit frames the bounding box with a margin");
+    // A lone point keeps a small neighbourhood; a full trace gets the whole chart.
+    const std::vector<std::complex<double>> lone{{0.5, 0.5}};
+    const auto loneView = fitSmithView(lone);
+    expect(std::isfinite(loneView.scale) && loneView.scale > 1.0 && loneView.scale <= SmithMaxZoom
+            && close(loneView.center.real(), 0.5),
+        "Smith view: Fit of a lone point zooms in only so far");
+    const std::vector<std::complex<double>> full{{-1.0, 0.0}, {1.0, 0.0}, {0.0, 0.9}, {0.0, -0.9}};
+    expect(sameSmithView(fitSmithView(full), {}),
+        "Smith view: Fit never goes past the whole chart when the traces fill it");
+    expect(sameSmithView(fitSmithView({}), {}), "Smith view: Fit of nothing is the whole chart");
+    expect(!sameSmithView(fitted, {}) && sameSmithView(fitted, fitSmithView(cluster, 0.1)),
+        "Smith view: views compare by centre and scale");
+}
+
 
 void testTouchstoneParsing()
 {
@@ -5433,6 +5513,8 @@ auto main() -> int
     testRearBoundaryAndHighAngleSteps();
     testSourceChanges();
     testSmithChartMath();
+    testFrequencyBands();
+    testSmithView();
     testOverlayFeedpointMatching();
     testTouchstoneParsing();
 

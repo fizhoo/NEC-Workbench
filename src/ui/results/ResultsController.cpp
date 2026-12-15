@@ -77,9 +77,12 @@ ResultsController::ResultsController(QWidget* parent)
     });
     fullView_->setBackCallback([this] { if (showFullView_) showFullView_(false); });
     fullView_->setMeasuredCallbacks([this] { chooseMeasured(); }, [this] { removeMeasured(); });
-    fullView_->setExportedCallback([this] {
-        if (hasLivePoints() && status_)
-            status_(QObject::tr("Exported the last full run; live values are display-only."));
+    fullView_->setExportedCallback([this](const QString& note) {
+        QStringList parts;
+        if (!note.isEmpty()) parts.push_back(QObject::tr("Exported %1.").arg(note));
+        if (hasLivePoints())
+            parts.push_back(QObject::tr("Exported the last full run; live values are display-only."));
+        if (!parts.isEmpty() && status_) status_(parts.join(QLatin1Char(' ')));
     });
     liveSolve_ = new LiveSolve(column_);
     liveSolve_->setStatusCallback([this](const QString& message) { if (status_) status_(message); });
@@ -293,6 +296,7 @@ void ResultsController::removeMeasured()
 void ResultsController::openModel(const QString& modelPath)
 {
     modelPath_ = modelPath;
+    fullView_->openModel(modelPath);
     setMeasured(nullptr);
     const auto remembered = measuredFiles::remembered(modelPath);
     if (remembered.isEmpty()) return;
@@ -313,6 +317,7 @@ void ResultsController::modelSavedAs(const QString& modelPath)
 {
     if (modelPath == modelPath_) return;
     modelPath_ = modelPath;
+    fullView_->modelSavedAs(modelPath);
     // The saved model replaces whatever was at that path, measured file association included.
     if (state_.measured) measuredFiles::remember(modelPath_, state_.measured->path);
     else measuredFiles::forget(modelPath_);

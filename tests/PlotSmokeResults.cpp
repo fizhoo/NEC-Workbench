@@ -1744,6 +1744,251 @@ auto smithChart(QApplication& application) -> int
     return 0;
 }
 
+// The Smith chart's range and zoom: a band limits the model, the measured file and the end
+// labels to its frequencies, At: outside it is still read out, a custom range is asked for,
+// the range is remembered per model and named in the export status; the wheel zooms, a drag
+// pans, a click still selects, and Fit or a double-click toggle between fitted and whole.
+auto smithRangeAndZoom(QApplication& application) -> int
+{
+    const auto measuredKey = QStringLiteral("results/measuredFiles");
+    QSettings{}.remove(measuredKey);
+    const auto cleanup = qScopeGuard([&measuredKey] { QSettings{}.remove(measuredKey); });
+    QTemporaryDir folder;
+    const auto write = [&folder](const char* name, const char* text) {
+        const auto path = folder.filePath(QString::fromUtf8(name));
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) file.write(text);
+        return path;
+    };
+    // Seven measured points, four of them in 20 m.
+    const auto measuredPath = write("wide.s1p", "# MHz S RI R 50\n13.9 0.3 0\n14.0 0.2 0.1\n"
+        "14.1 0.1 0.1\n14.2 0 0.1\n14.3 -0.1 0.1\n14.4 -0.2 0\n14.5 -0.3 -0.1\n");
+    const auto modelPath = folder.filePath(QStringLiteral("wide.nec"));
+    const auto otherPath = folder.filePath(QStringLiteral("other.nec"));
+    const auto paint = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        widget.render(&painter);
+    };
+    // A 3–30 MHz sweep in 0.25 MHz steps that circles the chart, and 18.1 MHz, the only
+    // point in 17 m.
+    necwb::analysis::AnalysisResult wide;
+    for (auto step = 0; step <= 108; ++step) {
+        const auto frequency = 3.0 + 0.25 * step;
+        wide.feedpoints.push_back({frequency, 1, 6, {1.0, 0.0}, {0.01, 0.0},
+            {60.0 + 40.0 * std::sin(frequency), 150.0 * std::cos(frequency * 1.3)}, 0.005});
+    }
+    wide.feedpoints.push_back({18.1, 1, 6, {1.0, 0.0}, {0.01, 0.0}, {80.0, 20.0}, 0.005});
+    std::ranges::sort(wide.feedpoints, {}, &necwb::analysis::FeedpointResult::frequencyMHz);
+    const auto total = static_cast<int>(wide.feedpoints.size());
+
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    QString status;
+    results.setStatusCallback([&status](const QString& message) { status = message; });
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.openModel(modelPath);
+    results.setResults(necwb::ui::ResultData::make(wide), QStringLiteral("wide"), {});
+    results.setFrequency(14.0);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    results.loadMeasured(measuredPath);
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* range = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithRange"));
+    auto* fit = results.fullView()->findChild<QToolButton*>(QStringLiteral("smithFit"));
+    if (chart == nullptr || range == nullptr || fit == nullptr)
+        return NECWB_SMOKE_FAILURE("Smith chart range and zoom controls");
+    const auto property = [chart](const char* name) { return chart->property(name); };
+    const auto pick = [&](const QString& key) {
+        const auto index = range->findData(key);
+        range->setCurrentIndex(index);
+        emit range->activated(index);
+        application.processEvents();
+        paint(*chart);
+        return index >= 0;
+    };
+    paint(*chart);
+    // The bands the sweep lands in, and no others; the whole sweep shown.
+    QStringList offered;
+    for (auto index = 0; index < range->count(); ++index) offered.push_back(range->itemText(index));
+    const auto bandsOffered = offered == QStringList{QStringLiteral("All"), QStringLiteral("80 m"),
+        QStringLiteral("40 m"), QStringLiteral("20 m"), QStringLiteral("17 m"), QStringLiteral("15 m"),
+        QStringLiteral("10 m"), QString::fromUtf8("Custom…")};
+    const auto wholeShown = property("pointCount").toInt() == total
+        && property("measuredPointCount").toInt() == 7 && property("zoomScale").toDouble() == 1.0
+        && property("endLabels").toStringList()
+            == QStringList{QStringLiteral("3.000"), QStringLiteral("30.000")};
+    const auto wholeEnds = property("endLabelPositions").toList();
+
+    // 20 m: two model points, four measured, the end labels on 14.0 and 14.25, fitted.
+    const auto band = pick(QStringLiteral("20 m"));
+    const auto filtered = band && property("pointCount").toInt() == 2
+        && property("measuredPointCount").toInt() == 4
+        && property("endLabels").toStringList()
+            == QStringList{QStringLiteral("14.000"), QStringLiteral("14.250")}
+        && property("endLabelPositions").toList() != wholeEnds;
+    const auto fittedOnFilter = property("viewFitted").toBool()
+        && property("zoomScale").toDouble() > 1.0;
+    // At: outside the band is still read out, marked as such; the markers stay off the chart.
+    results.setFrequency(7.0);
+    application.processEvents();
+    paint(*chart);
+    const auto outside = property("readout").toString().contains(QStringLiteral("7.000 MHz · outside range"))
+        && property("selectedMarkerCount").toInt() == 0
+        && std::isnan(property("measuredMarkerFrequencyMHz").toDouble());
+    results.setFrequency(14.0);
+    application.processEvents();
+    // A band of one point gets the lone-point marker.
+    pick(QStringLiteral("17 m"));
+    const auto lone = property("pointCount").toInt() == 1 && property("loneMarkerCount").toInt() == 1;
+
+    // The wheel zooms about the pointer; a click on a point still selects its frequency.
+    pick(QStringLiteral("All"));
+    const auto allScale = property("zoomScale").toDouble();
+    const auto wheel = [&](QPointF at, int delta) {
+        QWheelEvent event(at, chart->mapToGlobal(at), {}, {0, delta}, Qt::NoButton, Qt::NoModifier,
+            Qt::NoScrollPhase, false);
+        QApplication::sendEvent(chart, &event);
+        paint(*chart);
+    };
+    pick(QStringLiteral("20 m"));
+    const auto bandScale = property("zoomScale").toDouble();
+    const auto target = property("pointPositions").toList().value(1).toPointF();
+    wheel(target, 240);
+    const auto zoomScale = property("zoomScale").toDouble();
+    const auto zoomed = zoomScale > bandScale * 1.4 && !property("viewFitted").toBool()
+        && QLineF(property("pointPositions").toList().value(1).toPointF(), target).length() < 1.0;
+    const auto point = property("pointPositions").toList().value(1).toPointF();
+    QTest::mouseClick(chart, Qt::LeftButton, {}, (point + QPointF(3, 2)).toPoint());
+    application.processEvents();
+    paint(*chart);
+    const auto clickSelects = property("selectedFrequencyMHz").toDouble() == 14.25
+        && property("zoomScale").toDouble() == zoomScale;
+    // A drag from empty chart pans and selects nothing.
+    const auto centre = property("viewCenter").toPointF();
+    const QPoint empty(40, chart->height() - 40);
+    QTest::mousePress(chart, Qt::LeftButton, {}, empty);
+    QTest::mouseMove(chart, empty + QPoint(-30, -20));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, empty + QPoint(-30, -20));
+    paint(*chart);
+    const auto panned = property("viewCenter").toPointF() != centre
+        && property("selectedFrequencyMHz").toDouble() == 14.25;
+    // Fit fits, and again shows the whole chart; a double-click does the same.
+    fit->click();
+    paint(*chart);
+    const auto fitFits = property("viewFitted").toBool() && property("zoomScale").toDouble() == bandScale;
+    fit->click();
+    paint(*chart);
+    const auto fitWhole = property("zoomScale").toDouble() == 1.0;
+    QTest::mouseDClick(chart, Qt::LeftButton, {}, empty);
+    paint(*chart);
+    const auto doubleFits = property("viewFitted").toBool() && property("zoomScale").toDouble() == bandScale;
+    QTest::mouseDClick(chart, Qt::LeftButton, {}, empty);
+    paint(*chart);
+    const auto doubleWhole = property("zoomScale").toDouble() == 1.0;
+    // A change of range fits again.
+    wheel(QPointF(chart->width() / 2.0, chart->height() / 2.0), 480);
+    pick(QStringLiteral("All"));
+    const auto resetOnFilter = property("viewFitted").toBool()
+        && property("zoomScale").toDouble() == allScale && property("gridLabelCount").toInt() > 0;
+
+    // Custom… asks for a range; Cancel keeps the one shown.
+    QObject answering;
+    const std::function<void(double, double, bool, int)> answer
+        = [&](double start, double stop, bool accept, int tries) {
+              QTimer::singleShot(30, &answering, [&, start, stop, accept, tries] {
+                  auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                  if (dialog == nullptr || dialog->objectName() != QStringLiteral("smithCustomRange")) {
+                      if (tries > 0) answer(start, stop, accept, tries - 1);
+                      return;
+                  }
+                  dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStart"))->setValue(start);
+                  dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStop"))->setValue(stop);
+                  if (accept) dialog->accept();
+                  else dialog->reject();
+              });
+          };
+    answer(7.0, 7.3, false, 30);
+    pick(QStringLiteral("choose"));
+    const auto cancelKept = range->currentText() == QStringLiteral("All")
+        && property("pointCount").toInt() == total;
+    answer(7.0, 7.3, true, 30);
+    pick(QStringLiteral("choose"));
+    const auto custom = range->currentText() == QString::fromUtf8("7.000–7.300 MHz")
+        && property("pointCount").toInt() == 2 && property("viewFitted").toBool();
+
+    // The export status names the range, and the CSV holds only its rows.
+    const auto csvPath = folder.filePath(QStringLiteral("smith.csv"));
+    QTimer::singleShot(50, &answering, [&csvPath] {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            // Typed, as its folder may not be listed yet.
+            if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+                name->setText(csvPath);
+            QMetaObject::invokeMethod(dialog, &QDialog::accept, Qt::QueuedConnection);
+        }
+    });
+    results.fullView()->findChild<QPushButton*>(QStringLiteral("smithExportData"))->click();
+    QFile csv(csvPath);
+    const auto rows = csv.open(QIODevice::ReadOnly | QIODevice::Text)
+        ? QString::fromUtf8(csv.readAll()).trimmed().split(QLatin1Char('\n')).size() : 0;
+    const auto exported = rows == 3
+        && status == QString::fromUtf8("Exported 7.000–7.300 MHz only.");
+
+    // Remembered per model for the session: another model starts at All, and this one's
+    // range comes back with its results. As in the main window, the results go first.
+    results.clear();
+    results.openModel(otherPath);
+    results.setResults(necwb::ui::ResultData::make(wide), QStringLiteral("other"), {});
+    application.processEvents();
+    paint(*chart);
+    const auto otherAll = range->currentText() == QStringLiteral("All")
+        && property("pointCount").toInt() == total && property("zoomScale").toDouble() == 1.0;
+    pick(QStringLiteral("20 m"));
+    results.clear();
+    results.openModel(modelPath);
+    results.setResults(necwb::ui::ResultData::make(wide), QStringLiteral("wide"), {});
+    application.processEvents();
+    paint(*chart);
+    const auto remembered = range->currentText() == QString::fromUtf8("7.000–7.300 MHz")
+        && property("pointCount").toInt() == 2;
+    results.clear();
+    results.openModel(otherPath);
+    application.processEvents();
+    const auto otherRemembered = range->currentText() == QStringLiteral("All");
+    results.setResults(necwb::ui::ResultData::make(wide), QStringLiteral("other"), {});
+    application.processEvents();
+    paint(*chart);
+    const auto bandBack = range->currentText() == QStringLiteral("20 m")
+        && property("pointCount").toInt() == 2 && property("viewFitted").toBool();
+
+    const std::array checks{std::pair{"bands offered", bandsOffered},
+        std::pair{"whole shown", wholeShown}, std::pair{"band filters", filtered},
+        std::pair{"fitted on filter", fittedOnFilter}, std::pair{"At: outside range", outside},
+        std::pair{"lone point in band", lone}, std::pair{"wheel zooms", zoomed},
+        std::pair{"click selects zoomed", clickSelects}, std::pair{"drag pans", panned},
+        std::pair{"Fit fits", fitFits}, std::pair{"Fit again whole", fitWhole},
+        std::pair{"double-click fits", doubleFits}, std::pair{"double-click whole", doubleWhole},
+        std::pair{"filter resets zoom", resetOnFilter}, std::pair{"custom cancelled", cancelKept},
+        std::pair{"custom range", custom}, std::pair{"export names range", exported},
+        std::pair{"other model all", otherAll}, std::pair{"range remembered", remembered},
+        std::pair{"other model's range waits", otherRemembered},
+        std::pair{"band back with results", bandBack}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "Smith range and zoom %s failed: points %d scale %g range \"%s\" "
+                             "status \"%s\" readout \"%s\"\n",
+            name, property("pointCount").toInt(), property("zoomScale").toDouble(),
+            qUtf8Printable(range->currentText()), qUtf8Printable(status),
+            qUtf8Printable(property("readout").toString()));
+        return NECWB_SMOKE_FAILURE("Smith chart range and zoom");
+    }
+    return 0;
+}
+
 // A measured .s1p file: drawn whole on the Smith chart and as SWR within the model's
 // frequencies on both SWR plots, following At:, remembered for its model and removable;
 // saving another model over that path forgets it.
@@ -2052,6 +2297,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"results column", &resultsColumn},
         {"Smith chart", &smithChart},
         {"measured file", &measuredFile},
+        {"Smith chart range and zoom", &smithRangeAndZoom},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };

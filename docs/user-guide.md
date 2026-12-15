@@ -797,9 +797,32 @@ none), and Workbench remembers the choice.
   chart: such a point is drawn on the rim with an open triangle pointing out, and a note
   under the chart counts them. Its SWR reads ∞ and its return loss is negative.
 
-**Image…** saves the chart as PNG or JPEG, as the last full run: without live markers or
-their readout. **CSV…** saves every feedpoint of the full run with R, X, Z0, |Γ|, its angle,
-SWR and return loss.
+A wide sweep circles the chart once per resonance. The **range** combo (**All** at
+first) shows less of it at once:
+
+- It lists each amateur band (160 m to 2 m, IARU Region 2 / US edges) that holds at least
+  one frequency of the shown solve; hover an entry for its edges. **Custom…** asks for a
+  start and stop in MHz, and the range then gets an entry of its own.
+- The range applies to every trace: the model, the historical overlay, live markers and
+  the measured file. The start and end labels and the arrowhead follow it, and a band of one
+  frequency is a single marker.
+- When **At:** is outside the range, the readout still shows its values, marked
+  "outside range".
+- Workbench remembers the range for each model until it closes. Another model starts at
+  **All**. A remembered band that the current run doesn't reach shows as **All** until a
+  run reaches it again.
+
+To zoom, use the mouse wheel: the chart zooms around the pointer. Drag from an empty part
+of the chart to pan; a click on a trace point still selects its frequency. **Fit** (or a
+double-click) zooms to the traces with a small margin, never further out than the whole
+chart. Pressed again when the chart is already fitted, it shows the whole chart. Picking
+another range fits the chart to it. Grid labels that would overlap are left out, so the
+ones shown stay readable at any zoom.
+
+**Image…** saves the chart as PNG or JPEG, as zoomed, as the last full run: without live
+markers or their readout. **CSV…** saves every feedpoint of the full run in the range,
+with R, X, Z0, |Γ|, its angle, SWR and return loss. With a range other than **All**, the
+status bar names it after either export.
 
 #### Measured Data
 
@@ -811,8 +834,8 @@ the message says which line and why.
 
 - The measured S11 becomes an impedance using the file's own reference, then is drawn
   against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.
-- On the Smith chart it is a dash-dot trace of its own colour across the whole file, even
-  outside the model's frequencies, named in the legend by its file name. A diamond marks
+- On the Smith chart it is a dash-dot trace of its own colour across the whole file (or
+  the chosen range), even outside the model's frequencies, named in the legend by its file name. A diamond marks
   the measured point nearest **At:**, and the readout adds its values and frequency. A file
   of one point is a single diamond. Clicking it selects nothing, since its frequencies are
   not the model's.

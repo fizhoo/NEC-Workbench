@@ -1,11 +1,14 @@
 #pragma once
 
+#include "analysis/FrequencyBands.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
 
 #include <QWidget>
 
 #include <functional>
+#include <map>
+#include <optional>
 #include <vector>
 
 class QComboBox;
@@ -19,7 +22,8 @@ class SmithChartWidget;
 // The feedpoint impedance of the shown solve on an impedance Smith chart normalized to the
 // current Z0: one trace per source, the selected frequency marked, live points as hollow
 // markers on the last full run's trace, the historical overlay dashed and a measured .s1p
-// file dash-dot.
+// file dash-dot. A range (all, an amateur band the solve reaches, or a custom range) limits
+// every trace to its frequencies; it is remembered per model for the session.
 class SmithChartView final : public QWidget {
 public:
     explicit SmithChartView(QWidget* parent = nullptr);
@@ -33,16 +37,36 @@ public:
     // The feedpoints solved live since the last full run; each shows as a hollow marker.
     void setLivePoints(std::vector<analysis::FeedpointResult> points);
     void setMeasured(MeasuredData::Pointer measured);
+    // Another model, by its path (empty while untitled): its range for this session, or all.
+    void openModel(const QString& modelPath);
+    // The model saved under another path keeps its range.
+    void modelSavedAs(const QString& modelPath);
     // Called with the frequency of a trace point clicked on the chart.
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
     // Called when Measured… or its ✕ is clicked.
     void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
-    // The chart as Image… saves it: the last full run, without live points or their readout.
+    // Called after Image… or CSV… saved a file, with a note naming the range when it is not
+    // every frequency.
+    void setExportedCallback(std::function<void(const QString& note)> callback);
+    // The chart as Image… saves it, at its zoom: the last full run in range, without live
+    // points or their readout.
     [[nodiscard]] auto exportedImage() const -> QPixmap;
 
 private:
+    struct RangeChoice {
+        QString key;
+        std::optional<analysis::FrequencySpan> custom;
+    };
+
     void refreshSources();
     void refreshChart();
+    // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
+    // as all until a solve reaches it again.
+    void refreshRanges();
+    void rangePicked();
+    [[nodiscard]] auto chooseCustomRange() -> std::optional<analysis::FrequencySpan>;
+    [[nodiscard]] auto shownRange() const -> std::optional<analysis::FrequencySpan>;
+    [[nodiscard]] auto rangeNote() const -> QString;
     void exportImage();
     void exportData();
 
@@ -56,7 +80,14 @@ private:
     MeasuredData::Pointer measured_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
+    std::function<void(const QString&)> exported_;
+    // The model's chosen range, and every model's this session by path.
+    QString modelPath_;
+    RangeChoice choice_;
+    std::map<QString, RangeChoice> choices_;
     QComboBox* source_{};
+    QComboBox* range_{};
+    QToolButton* fit_{};
     QToolButton* removeMeasured_{};
     QComboBox* swrCircle_{};
     SmithChartWidget* chart_{};

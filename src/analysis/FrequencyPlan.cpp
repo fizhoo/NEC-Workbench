@@ -1,8 +1,12 @@
 #include "analysis/FrequencyPlan.h"
 
+#include "analysis/FrequencyBands.h"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace necwb::analysis {
 namespace {
@@ -56,19 +60,20 @@ auto frequencyPlanPoints(const FrequencyPlan& plan) -> std::vector<double>
 
 auto amateurBandPresets() -> const std::vector<AmateurBandPreset>&
 {
-    static const std::vector<AmateurBandPreset> presets{
-        {"160 m", 1.8, 2.0, 0.025},
-        {"80 m", 3.5, 4.0, 0.05},
-        {"40 m", 7.0, 7.3, 0.05},
-        {"30 m", 10.1, 10.15, 0.01},
-        {"20 m", 14.0, 14.35, 0.05},
-        {"17 m", 18.068, 18.168, 0.025},
-        {"15 m", 21.0, 21.45, 0.05},
-        {"12 m", 24.89, 24.99, 0.025},
-        {"10 m", 28.0, 29.7, 0.1},
-        {"6 m", 50.0, 54.0, 0.2},
-        {"2 m", 144.0, 148.0, 0.5},
-    };
+    // The sweep step per band; the edges are the band table's. 60 m is channelized, so it is
+    // no sweep preset.
+    static const auto presets = [] {
+        constexpr std::array<std::pair<std::string_view, double>, 11> steps{{{"160 m", 0.025},
+            {"80 m", 0.05}, {"40 m", 0.05}, {"30 m", 0.01}, {"20 m", 0.05}, {"17 m", 0.025},
+            {"15 m", 0.05}, {"12 m", 0.025}, {"10 m", 0.1}, {"6 m", 0.2}, {"2 m", 0.5}}};
+        std::vector<AmateurBandPreset> built;
+        for (const auto& band : amateurBands()) {
+            const auto step = std::ranges::find(steps, band.name, &std::pair<std::string_view, double>::first);
+            if (step != steps.end())
+                built.push_back({band.name, band.range.lowMHz, band.range.highMHz, step->second});
+        }
+        return built;
+    }();
     return presets;
 }
 

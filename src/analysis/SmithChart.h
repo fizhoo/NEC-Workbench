@@ -2,6 +2,7 @@
 
 #include <complex>
 #include <optional>
+#include <span>
 
 namespace necwb::analysis {
 
@@ -43,5 +44,27 @@ struct SmithCircle {
 [[nodiscard]] auto constantReactanceCircle(double normalizedReactance) -> SmithCircle;
 // |Γ| of a given SWR (≥ 1), the radius of its circle about the centre.
 [[nodiscard]] auto reflectionMagnitudeForSwr(double swr) -> double;
+
+// The part of the Γ plane the chart shows: its centre and a scale, 1 being the whole chart
+// (|Γ| ≤ 1 fills the view) and higher values zooming in; the view shows Γ within 1/scale of
+// its centre along the shorter side.
+struct SmithView {
+    std::complex<double> center;
+    double scale{1.0};
+};
+inline constexpr double SmithMaxZoom = 50.0;
+// Keeps the scale between the whole chart and SmithMaxZoom, and the view inside the whole
+// chart's square, so it never shows more than the whole chart.
+[[nodiscard]] auto clampSmithView(SmithView view) -> SmithView;
+// The view around the reflections' bounding box with a margin of that fraction of its size on
+// each side; a lone point or a tight cluster gets at least a small span, and reflections that
+// fill the chart get the whole chart. No reflections: the whole chart.
+[[nodiscard]] auto fitSmithView(std::span<const std::complex<double>> reflections,
+    double margin = 0.1) -> SmithView;
+// Zooms by a factor (above 1 in, below 1 out) keeping the anchor where it is on screen.
+[[nodiscard]] auto zoomSmithView(SmithView view, std::complex<double> anchor, double factor)
+    -> SmithView;
+// The same view, to within a fraction of a pixel on any screen.
+[[nodiscard]] auto sameSmithView(const SmithView& first, const SmithView& second) -> bool;
 
 }

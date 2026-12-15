@@ -117,7 +117,12 @@ state while another is shown. The collapsible results column is on the right. Th
   also takes the live feedpoints (`ResultState::liveFeedpoints`, given while the last solve
   is shown) and marks them over that run's trace. Its arithmetic (Γ, SWR, return loss, the
   inverse, and the grid's circles) is the Qt-free `analysis/SmithChart`, which
-  `standingWaveRatio` also uses, so the chart and the SWR plot agree.
+  `standingWaveRatio` also uses, so the chart and the SWR plot agree; it also holds the
+  zoom (`SmithView`: fit, zoom about a point, clamped to the whole chart). The view's range
+  combo offers the bands of `analysis/FrequencyBands` (whose edges the sweep presets of
+  `amateurBandPresets` share) that the shown solve reaches. `SmithChartWidget` draws only
+  the points in range but reads out At: from all of them. The range is kept per model path
+  for the session (`ResultsController::openModel` and `modelSavedAs` pass the path on).
 - A measured `.s1p` file: the Qt-free `analysis/Touchstone` parses it and turns S11 into
   impedances with the file's reference; `ui/analysis/MeasuredData` loads it and remembers
   it per saved model in the settings. `ResultsController` owns the one shown
