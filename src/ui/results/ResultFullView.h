@@ -34,8 +34,11 @@ public:
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
     // Called when Measured… or its ✕ is clicked on the Smith chart.
     void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
-    // Called after any export from these views.
-    void setExportedCallback(std::function<void()> callback);
+    // Called after any export from these views, with the Smith chart's note on its range.
+    void setExportedCallback(std::function<void(const QString& note)> callback);
+    // The Smith chart remembers its range per model for the session.
+    void openModel(const QString& modelPath);
+    void modelSavedAs(const QString& modelPath);
 
 private:
     struct Page {
@@ -47,7 +50,7 @@ private:
     void refreshHeader();
 
     const ResultState& state_;
-    std::function<void()> exported_;
+    std::function<void(const QString&)> exported_;
     ResultView view_{ResultView::Swr};
     CenterViewHeader* header_{};
     QLabel* frequency_{};

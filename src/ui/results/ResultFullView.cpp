@@ -96,9 +96,11 @@ ResultFullView::ResultFullView(const ResultState& state, QWidget* parent)
     };
     pattern_->setForwardDirectionCallback(useAsForwardDirection);
     pattern3D_->setForwardDirectionCallback(useAsForwardDirection);
+    // The Smith chart reports its exports once saved, with its range.
+    smith_->setExportedCallback([this](const QString& note) { if (exported_) exported_(note); });
     for (auto* button : pages_->findChildren<QPushButton*>()) {
-        if (button->objectName().contains(QStringLiteral("Export")))
-            connect(button, &QPushButton::clicked, this, [this] { if (exported_) exported_(); });
+        if (button->objectName().contains(QStringLiteral("Export")) && !smith_->isAncestorOf(button))
+            connect(button, &QPushButton::clicked, this, [this] { if (exported_) exported_({}); });
     }
 }
 
@@ -177,9 +179,19 @@ void ResultFullView::refreshHeader()
         ? tr("%1 MHz").arg(formatDecimal(*state_.frequencyMHz)) : QString{});
 }
 
-void ResultFullView::setExportedCallback(std::function<void()> callback)
+void ResultFullView::setExportedCallback(std::function<void(const QString&)> callback)
 {
     exported_ = std::move(callback);
+}
+
+void ResultFullView::openModel(const QString& modelPath)
+{
+    smith_->openModel(modelPath);
+}
+
+void ResultFullView::modelSavedAs(const QString& modelPath)
+{
+    smith_->modelSavedAs(modelPath);
 }
 
 void ResultFullView::setBackCallback(std::function<void()> callback)

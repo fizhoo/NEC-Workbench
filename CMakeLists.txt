@@ -56,6 +56,8 @@ add_library(necwb_core
     src/analysis/SegmentCurrentDisplay.h
     src/analysis/ResultSummary.h
     src/analysis/SegmentationConvergence.cpp
+    src/analysis/FrequencyBands.cpp
+    src/analysis/FrequencyBands.h
     src/analysis/SmithChart.cpp
     src/analysis/SmithChart.h
     src/analysis/SolveGroups.cpp
@@ -223,6 +225,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/SolverProcessRunner.h
         src/ui/analysis/SolverRun.cpp
         src/ui/analysis/SolverRun.h
+        src/ui/analysis/SmithChartWidget.cpp
+        src/ui/analysis/SmithChartWidget.h
         src/ui/analysis/SmithChartView.cpp
         src/ui/analysis/SmithChartView.h
         src/ui/analysis/SweepPlotsView.cpp
