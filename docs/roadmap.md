@@ -36,6 +36,11 @@ runs every engine as a separate program, and can use others the user installs.
   impedance with the selected frequency, live points and the historical overlay
 - A measured `.s1p` file over the model: whole on the Smith chart, as SWR on the SWR
   plots within the model's frequencies, remembered for each saved model
+- A feed system between the feedpoint and the radio (a balun or unun at either end of the
+  line, and a lossy line from presets or datasheet figures), saved in the deck as
+  `CM NECWB` lines and worked out after the solve; the Smith chart and SWR plots show
+  either plane, the results column the SWR at the radio, and a measured file is compared
+  at the same plane, moved through the feed system from where it was measured
 - Currents on a 2D view of the antenna as magnitude, feed-relative phase, or an
   animated RF cycle, with a common straight-wire direction, along-wire plots, and a
   segment table; the 2D and 3D geometry views and the 3D pattern colour the wires by
@@ -88,8 +93,11 @@ untitled copies, and adds 4nec2's math functions and a built-in `pi` to `SY` exp
 
 Next steps:
 
-- Matching: transmission-line, stub and lumped matching from the feedpoint impedance, and
-  moving a measured `.s1p` file through the feedline to the feedpoint
+- Matching, after the feed system: a matching network of series and shunt L and C (with
+  Q), resistors, a transformer, series lines and open or short stubs, at the feedpoint or
+  the radio end, its values editable and draggable on the Smith chart with each part's
+  path drawn, live without a new solve; then, optionally, exporting the feed system and
+  network as NEC `TL`/`NT` cards (a lossless approximation) for other NEC programs
 - An engine adapter layer, so each engine's command, input, capabilities and model
   checks live in one place and further engines plug in without touching the rest
 - A parallel optimizer that solves several candidates at once
@@ -119,6 +127,7 @@ is documented as a backend issue.
 - Refine the one-candidate/one-baseline comparison from field testing; broader
   multi-candidate overlays remain deferred unless they demonstrate clear value
 - Continue validating objective calculations and search stopping reasons with tests
+- Objectives at the radio plane: SWR and impedance through the deck's feed system
 
 Additional search algorithms should be added only when they offer a clear advantage
 over the existing reproducible methods.

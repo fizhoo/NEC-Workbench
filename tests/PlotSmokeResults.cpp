@@ -2132,6 +2132,225 @@ auto measuredFile(QApplication& application) -> int
     return 0;
 }
 
+// A feed chain shows the impedance at the radio: the plane combos on the Smith chart and the SWR
+// plots, the strip's SWR at the radio, the chain's loss in the readout, and a measured file
+// moved to the plane shown from where it was measured, remembered with it.
+auto feedSystemPlanes(QApplication& application) -> int
+{
+    const auto atRadioKey = QStringLiteral("results/measuredAtRadio");
+    const auto filesKey = QStringLiteral("results/measuredFiles");
+    QSettings{}.remove(atRadioKey);
+    QSettings{}.remove(filesKey);
+    const auto cleanup = qScopeGuard([&] {
+        QSettings{}.remove(atRadioKey);
+        QSettings{}.remove(filesKey);
+    });
+    QTemporaryDir folder;
+    // Γ 0 against 75 Ω at 14.1 MHz: 75 Ω.
+    const auto measuredPath = folder.filePath(QStringLiteral("radio.s1p"));
+    {
+        QFile file(measuredPath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+            file.write("# MHz S RI R 75\n14.0 0.1 0\n14.1 0 0\n14.2 0.1 0\n");
+    }
+    const auto modelPath = folder.filePath(QStringLiteral("dipole.nec"));
+    const auto paint = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        widget.render(&painter);
+    };
+
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.openModel(modelPath);
+    // 50 Ω at 14.1 MHz, so a 4:1 balun gives 12.5 Ω at the radio: SWR 4.
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("feed"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* plane = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithPlane"));
+    auto* measuredAt = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithMeasuredAt"));
+    auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    auto* thumbnail = results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    if (chart == nullptr || plane == nullptr || measuredAt == nullptr || swr == nullptr
+        || thumbnail == nullptr)
+        return NECWB_SMOKE_FAILURE("feed system controls");
+    const auto property = [chart](const char* name) { return chart->property(name).toString(); };
+    const auto swrText = [swr] { return swr->text(); };
+
+    paint(*chart);
+    const auto noChain = plane->isHidden() && measuredAt->isHidden()
+        && !swrText().contains(QStringLiteral("radio"))
+        && !property("readout").contains(QStringLiteral("Chain loss"));
+
+    necwb::model::FeedChain chain;
+    chain.balun = necwb::model::FeedBalun{4.0, 0.0, necwb::model::BalunPlace::Feedpoint};
+    results.setFeedChain(chain);
+    application.processEvents();
+    paint(*chart);
+    const auto chainShown = plane->isVisible() && measuredAt->isHidden()
+        && swrText().contains(QStringLiteral("radio 4"))
+        && property("readout").contains(QStringLiteral("Chain loss 0.00 dB"))
+        && property("readout").contains(QStringLiteral("SWR 1.00"))
+        && !property("title").contains(QStringLiteral("at radio"));
+
+    plane->setCurrentIndex(1);
+    Q_EMIT plane->activated(1);
+    application.processEvents();
+    paint(*chart);
+    const auto atRadio = property("title").contains(QStringLiteral("at radio"))
+        && property("readout").contains(QStringLiteral("SWR 4.00"))
+        && thumbnail->property("title").toString().contains(QStringLiteral("at radio"));
+    // The SWR plots follow, and their own combo shows the same plane.
+    results.showView(necwb::ui::ResultView::Swr);
+    application.processEvents();
+    auto* sweepPlane = results.fullView()->findChild<QComboBox*>(QStringLiteral("sweepPlane"));
+    auto* fullSwr = results.fullView()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
+    const auto sweepFollows = sweepPlane != nullptr && sweepPlane->isVisible()
+        && sweepPlane->currentIndex() == 1 && fullSwr != nullptr
+        && fullSwr->property("title").toString().contains(QStringLiteral("at radio"));
+
+    // A file measured at the radio: shown as it is at the radio, de-embedded to 300 Ω (SWR 6)
+    // at the feedpoint; the choice is remembered for the model.
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    results.loadMeasured(measuredPath);
+    application.processEvents();
+    measuredAt->setCurrentIndex(1);
+    Q_EMIT measuredAt->activated(1);
+    application.processEvents();
+    paint(*chart);
+    const auto measuredAtRadio = measuredAt->isVisible()
+        && property("readout").contains(QStringLiteral("radio.s1p · 14.100 MHz"))
+        && property("readout").contains(QStringLiteral("SWR 1.50"))
+        && QSettings{}.value(atRadioKey).toMap().value(modelPath).toBool();
+    plane->setCurrentIndex(0);
+    Q_EMIT plane->activated(0);
+    application.processEvents();
+    paint(*chart);
+    const auto deEmbedded = property("readout").contains(QStringLiteral("SWR 6.00"));
+    auto remembered = false;
+    {
+        QWidget otherHost;
+        necwb::ui::ResultsController again(&otherHost);
+        again.openModel(modelPath);
+        auto* otherAt = again.fullView()->findChild<QComboBox*>(QStringLiteral("smithMeasuredAt"));
+        again.setFeedChain(chain);
+        again.showView(necwb::ui::ResultView::SmithChart);
+        remembered = again.measured() && otherAt != nullptr && otherAt->currentIndex() == 1;
+    }
+    // Without a chain both planes are the feedpoint: the controls go and the file shows as is.
+    results.setFeedChain(std::nullopt);
+    application.processEvents();
+    paint(*chart);
+    const auto chainRemoved = plane->isHidden() && measuredAt->isHidden()
+        && !swrText().contains(QStringLiteral("radio"))
+        && property("readout").contains(QStringLiteral("SWR 1.50"));
+
+    const std::array checks{std::pair{"no chain", noChain}, std::pair{"chain shown", chainShown},
+        std::pair{"at radio", atRadio}, std::pair{"sweep follows", sweepFollows},
+        std::pair{"measured at radio", measuredAtRadio}, std::pair{"de-embedded", deEmbedded},
+        std::pair{"remembered", remembered}, std::pair{"chain removed", chainRemoved}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed system %s failed: readout \"%s\" title \"%s\" swr \"%s\"\n",
+            name, qUtf8Printable(property("readout")), qUtf8Printable(property("title")),
+            qUtf8Printable(swrText()));
+        return NECWB_SMOKE_FAILURE("feed system planes");
+    }
+    return 0;
+}
+
+// The Feed row opens the feed page; a choice writes the deck's CM NECWB lines as one Undo
+// step, which the tree row names, and a raw edit of the lines shows on the page.
+auto feedSystemPage(QApplication& application) -> int
+{
+    necwb::ui::MainWindow window;
+    auto* deck = window.findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("modelTree"));
+    QAction* check = nullptr;
+    QAction* undo = nullptr;
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->text() == QStringLiteral("&Check Model")) check = action;
+        if (action->text().startsWith(QStringLiteral("&Undo"))) undo = action;
+    }
+    if (deck == nullptr || tree == nullptr || check == nullptr || undo == nullptr)
+        return NECWB_SMOKE_FAILURE("feed page controls");
+    window.show();
+    const auto source = QStringLiteral("CM dipole\nCE\nGW 1 11 0 -5 10 0 5 10 .001\nGE 0\n"
+                                       "EX 0 1 6 0 1 0\nFR 0 1 0 0 14.1 0\nEN\n");
+    deck->setPlainText(source);
+    check->trigger();
+    application.processEvents();
+    auto* feedRow = tree->findItems(QStringLiteral("Feed"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+    if (feedRow == nullptr) return NECWB_SMOKE_FAILURE("feed row");
+    const auto noneShown = feedRow->text(1) == QStringLiteral("none");
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    auto* page = window.findChild<QWidget*>(QStringLiteral("feedChainPage"));
+    auto* balun = page ? page->findChild<QComboBox*>(QStringLiteral("feedBalun")) : nullptr;
+    auto* place = page ? page->findChild<QComboBox*>(QStringLiteral("feedBalunPlace")) : nullptr;
+    auto* line = page ? page->findChild<QComboBox*>(QStringLiteral("feedLine")) : nullptr;
+    auto* length = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength")) : nullptr;
+    if (balun == nullptr || place == nullptr || line == nullptr || length == nullptr)
+        return NECWB_SMOKE_FAILURE("feed page fields");
+    const auto pageShown = page->isVisible() && place->isHidden() && length->isHidden();
+
+    const auto choose = [&application](QComboBox* box, const QString& text) {
+        box->setCurrentIndex(box->findText(text));
+        Q_EMIT box->activated(box->currentIndex());
+        application.processEvents();
+    };
+    choose(balun, QStringLiteral("4:1"));
+    const auto balunWritten = deck->toPlainText().contains(
+            QStringLiteral("CM dipole\nCM NECWB feed balun 4:1 at=feedpoint\nCE\n"))
+        && place->isVisible() && feedRow->text(1) == QStringLiteral("4:1");
+    choose(line, QStringLiteral("450-ladder"));
+    length->setValue(20.0);
+    Q_EMIT length->editingFinished();
+    choose(place, QStringLiteral("Radio end"));
+    application.processEvents();
+    const auto chainWritten = deck->toPlainText().contains(
+            QStringLiteral("CM NECWB feed balun 4:1 at=radio\nCM NECWB feed line 450-ladder "))
+        && feedRow->text(1).startsWith(QStringLiteral("20 "))
+        && feedRow->text(1).endsWith(QStringLiteral("450-ladder · 4:1"));
+    // Each choice is one Undo step.
+    undo->trigger();
+    application.processEvents();
+    const auto undone = deck->toPlainText().contains(QStringLiteral("feed balun 4:1 at=feedpoint"))
+        && place->currentText() == QStringLiteral("Feedpoint end");
+    // A raw edit of the lines shows on the page.
+    auto text = deck->toPlainText();
+    text.replace(QStringLiteral("balun 4:1"), QStringLiteral("balun 9:1"));
+    deck->setPlainText(text);
+    check->trigger();
+    application.processEvents();
+    const auto rawEditShown = balun->currentText() == QStringLiteral("9:1")
+        && feedRow->text(1) == QStringLiteral("9:1 · 20 m 450-ladder");
+    // None and None removes the lines.
+    choose(balun, QStringLiteral("None"));
+    choose(line, QStringLiteral("None"));
+    const auto removed = deck->toPlainText() == source && feedRow->text(1) == QStringLiteral("none");
+
+    const std::array checks{std::pair{"none shown", noneShown}, std::pair{"page shown", pageShown},
+        std::pair{"balun written", balunWritten}, std::pair{"chain written", chainWritten},
+        std::pair{"undone", undone}, std::pair{"raw edit shown", rawEditShown},
+        std::pair{"removed", removed}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed page %s failed: row \"%s\" deck:\n%s\n", name,
+            qUtf8Printable(feedRow->text(1)), qUtf8Printable(deck->toPlainText()));
+        return NECWB_SMOKE_FAILURE("feed system page");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -2298,6 +2517,8 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"Smith chart", &smithChart},
         {"measured file", &measuredFile},
         {"Smith chart range and zoom", &smithRangeAndZoom},
+        {"feed system planes", &feedSystemPlanes},
+        {"feed system page", &feedSystemPage},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };

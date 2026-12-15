@@ -11,8 +11,8 @@
 namespace necwb::ui {
 
 // A measured .s1p file shown over the model's results: on the Smith chart in full, and as
-// SWR on the SWR plots within the model's frequencies. It is drawn at the plane where it was
-// measured; nothing moves it to the feedpoint.
+// SWR on the SWR plots within the model's frequencies. With a feed chain set it is moved from
+// where it was measured (analysis::FeedPlanes) to the plane shown.
 struct MeasuredData {
     using Pointer = std::shared_ptr<const MeasuredData>;
 
@@ -33,6 +33,9 @@ namespace measuredFiles {
 [[nodiscard]] auto remembered(const QString& modelPath) -> QString;
 void remember(const QString& modelPath, const QString& filePath);
 void forget(const QString& modelPath);
+// Whether the model's measured file was measured at the radio rather than the feedpoint.
+[[nodiscard]] auto measuredAtRadio(const QString& modelPath) -> bool;
+void rememberMeasuredAtRadio(const QString& modelPath, bool atRadio);
 }
 
 }

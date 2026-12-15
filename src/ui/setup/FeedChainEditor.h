@@ -1,0 +1,81 @@
+#pragma once
+
+#include "model/LengthUnit.h"
+#include "model/ModelSetup.h"
+
+#include <QTimer>
+#include <QWidget>
+
+#include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QFormLayout;
+class QLabel;
+
+namespace necwb::ui {
+
+// The feed system page of the properties pane, from the model tree's Feed row: a balun or unun
+// (ratio antenna side : radio side, at the feedpoint or the radio end, with a fixed loss) and a
+// line (a preset or custom, its length in feet or meters as the app's length unit). Every change
+// shows at once in the results; it is written to the deck's CM NECWB lines as one Undo step when
+// a field is left, a choice is made, or editing pauses.
+class FeedChainEditor final : public QWidget {
+public:
+    explicit FeedChainEditor(QWidget* parent = nullptr);
+
+    // The deck's chain and sources. A chain being edited is kept until it is written.
+    void setData(const model::ModelSetup& setup);
+    // Feet for imperial display units, meters otherwise.
+    void setLengthUnit(model::LengthUnit unit);
+    // Called with the chain as edited, at every change; nothing for no balun and no line.
+    void setPreviewCallback(std::function<void(std::optional<model::FeedChain>)> callback);
+    // Called with the chain to write to the deck.
+    void setCommitCallback(std::function<void(std::optional<model::FeedChain>)> callback);
+
+private:
+    [[nodiscard]] auto chain() const -> std::optional<model::FeedChain>;
+    void showChain(const std::optional<model::FeedChain>& chain);
+    void showLength();
+    void updateRows();
+    // A value changed: preview it, and write it once editing pauses.
+    void edited();
+    void commit();
+    void lineTypePicked();
+
+    std::optional<model::FeedChain> deckChain_;
+    // The line length as shown, in meters and in its written unit, so an untouched length is
+    // written back as it was.
+    std::optional<std::pair<double, bool>> shownLength_;
+    double shownLengthValue_{};
+    bool feet_{};
+    bool updating_{};
+    QString lastLineType_;
+    QTimer commitTimer_;
+    std::function<void(std::optional<model::FeedChain>)> preview_;
+    std::function<void(std::optional<model::FeedChain>)> commit_;
+    QFormLayout* form_{};
+    QComboBox* balun_{};
+    QDoubleSpinBox* ratio_{};
+    QComboBox* balunPlace_{};
+    QDoubleSpinBox* balunLoss_{};
+    QComboBox* line_{};
+    QDoubleSpinBox* length_{};
+    QDoubleSpinBox* lineImpedance_{};
+    QDoubleSpinBox* velocityFactor_{};
+    QWidget* lossRow_{};
+    QDoubleSpinBox* loss_{};
+    QDoubleSpinBox* lossFrequency_{};
+    QCheckBox* secondPoint_{};
+    QWidget* secondLossRow_{};
+    QDoubleSpinBox* secondLoss_{};
+    QDoubleSpinBox* secondLossFrequency_{};
+    QComboBox* source_{};
+    QLabel* note_{};
+};
+
+}

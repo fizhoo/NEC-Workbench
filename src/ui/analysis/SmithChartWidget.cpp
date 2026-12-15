@@ -50,12 +50,13 @@ SmithChartWidget::SmithChartWidget(QWidget* parent)
 }
 
 void SmithChartWidget::setTraces(std::vector<SmithTrace> traces, std::vector<SmithLivePoint> live,
-    double referenceImpedanceOhms)
+    double referenceImpedanceOhms, const QString& plane)
 {
     traces_ = std::move(traces);
     live_ = std::move(live);
     z0_ = referenceImpedanceOhms;
-    title_ = tr("Smith · Z0 %1").arg(formatReferenceImpedance(z0_));
+    title_ = tr("Smith · Z0 %1").arg(formatReferenceImpedance(z0_))
+        + (plane.isEmpty() ? QString{} : QStringLiteral(" · ") + plane);
     filter();
 }
 
@@ -686,6 +687,8 @@ void SmithChartWidget::drawReadout(QPainter& painter)
             lines.push_back(tr("SWR %1 · RL %2 dB").arg(formatValue(values->swr, 2),
                 formatValue(values->returnLossDb, 1)));
         }
+        if (entry.point.chainLossDb)
+            lines.push_back(tr("Chain loss %1 dB").arg(formatValue(*entry.point.chainLossDb, 2)));
     }
     setProperty("readout", lines.join(QLatin1Char('\n')));
     if (lines.isEmpty()) return;

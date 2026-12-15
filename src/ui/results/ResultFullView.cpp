@@ -199,6 +199,13 @@ void ResultFullView::setBackCallback(std::function<void()> callback)
     header_->setBackCallback(std::move(callback));
 }
 
+void ResultFullView::setPlaneChangedCallback(
+    std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> callback)
+{
+    sweep_->setPlaneChangedCallback(callback);
+    smith_->setPlaneChangedCallback(std::move(callback));
+}
+
 void ResultFullView::setMeasuredCallbacks(std::function<void()> load,
     std::function<void()> remove)
 {

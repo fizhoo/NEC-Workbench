@@ -24,6 +24,7 @@
 #include "nec/NecModelChecker.h"
 #include "nec/NecCardCatalog.h"
 #include "nec/DeckGeometryUnits.h"
+#include "nec/FeedChainComment.h"
 #include "nec/NecModelConverter.h"
 #include "nec/NecCardFieldEditor.h"
 #include "nec/NecParser.h"
@@ -70,6 +71,7 @@
 #include "ui/start/StartPanel.h"
 #include "ui/results/ResultsColumn.h"
 #include "ui/results/ResultsController.h"
+#include "ui/setup/FeedChainEditor.h"
 #include "ui/setup/SetupEditor.h"
 
 #include <QAction>
@@ -619,6 +621,14 @@ void MainWindow::createWorkspace()
         });
     connect(setupEditor_, &SetupEditor::referenceImpedanceDeleteRequested, this,
         [this](std::size_t sourceLine) { deleteReferenceImpedance(sourceLine); });
+    feedChainEditor_ = new FeedChainEditor(windowHost_);
+    feedChainEditor_->setLengthUnit(geometrySettings_.lengthUnit);
+    // Shown at once while editing; written to the deck's CM NECWB lines as one Undo step.
+    feedChainEditor_->setPreviewCallback([this](auto chain) { resultsController_->setFeedChain(chain); });
+    feedChainEditor_->setCommitCallback([this](const auto& chain) {
+        pushGeometrySourceEdit(tr("Edit feed system"), QString::fromStdString(nec::withFeedChain(
+            editor_->toPlainText().toStdString(), chain)), EditorDestination::FeedChain);
+    });
     cardTables_ = new CardTables(windowHost_);
     wireCardEditor_ = cardTables_->wires();
     connect(cardTables_->deckUnits(), &QComboBox::currentIndexChanged, this, [this] {
@@ -1043,6 +1053,7 @@ void MainWindow::applyGeometrySettings(const GeometrySettings& settings)
     geometrySettings_.minorGridDivisions = std::clamp(geometrySettings_.minorGridDivisions, 1, 10);
     geometrySettings_.endpointTolerancePixels = std::clamp(geometrySettings_.endpointTolerancePixels, 1.0, 50.0);
     geometryWorkspace_->setSettings(geometrySettings_);
+    if (feedChainEditor_) feedChainEditor_->setLengthUnit(geometrySettings_.lengthUnit);
 }
 
 void MainWindow::showGeometrySettings()
@@ -1687,6 +1698,7 @@ void MainWindow::checkModel(bool presentReport)
     parameterEditor_->setResolution(resolution);
     modelColumn_->variables()->setVariables(resolution.definitions);
     setupEditor_->setData(currentModel_, currentSetup_);
+    feedChainEditor_->setData(currentSetup_);
     analysisRequestEditor_->setData(currentSetup_);
     cardTables_->setDocument(document, resolution.ok() ? cache.resolvedDocument() : nullptr,
         resolution.definitions);
@@ -1757,6 +1769,7 @@ void MainWindow::clearCheckResults()
         dashboardSetup = nec::NecSetupConverter{}.convert(*resolved);
     }
     modelColumn_->tree()->setModel(dashboardModel, dashboardSetup, cache.document());
+    resultsController_->setFeedChain(dashboardSetup.feedChain);
     averageGainResultsView_->markStale();
     convergenceWorkspace_->markStale();
     modelColumn_->tree()->setStudyStatus(ModelTree::Study::AverageGain,
@@ -1982,6 +1995,7 @@ auto MainWindow::paneContent(ModelNode node) const -> std::pair<QWidget*, QStrin
     case ModelNode::Solver: return {analysisSetupEditor_, tr("Solver")};
     case ModelNode::ReferenceImpedance:
         return {setupEditor_->referenceImpedancePage(), tr("Reference impedance")};
+    case ModelNode::FeedChain: return {feedChainEditor_, tr("Feed system")};
     default: return {nullptr, {}};
     }
 }
@@ -1996,6 +2010,7 @@ auto MainWindow::paneDestination() const -> EditorDestination
     if (page == parameterEditor_) return EditorDestination::Parameters;
     if (page == setupEditor_->frequencyPage()) return EditorDestination::Frequency;
     if (page == setupEditor_->referenceImpedancePage()) return EditorDestination::ReferenceImpedance;
+    if (page == feedChainEditor_) return EditorDestination::FeedChain;
     return EditorDestination::Geometry;
 }
 
@@ -2007,6 +2022,7 @@ void MainWindow::showSetupPage(EditorDestination destination)
         : destination == EditorDestination::Environment ? ModelNode::Ground
         : destination == EditorDestination::Requests ? ModelNode::Requests
         : destination == EditorDestination::ReferenceImpedance ? ModelNode::ReferenceImpedance
+        : destination == EditorDestination::FeedChain ? ModelNode::FeedChain
                                                      : ModelNode::Solver;
     // Already on that page (an item in the group, say): leave the selection alone.
     if (modelColumn_->pane()->currentPage() != paneContent(node).first) selectInModel({node});

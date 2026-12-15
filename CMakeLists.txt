@@ -33,6 +33,8 @@ add_library(necwb_core
     src/analysis/AverageGainTest.cpp
     src/analysis/DifferentialEvolutionSearch.cpp
     src/analysis/DifferentialEvolutionSearch.h
+    src/analysis/FeedChain.cpp
+    src/analysis/FeedChain.h
     src/analysis/FrequencyPlan.cpp
     src/analysis/FrequencyComparison.h
     src/analysis/GainDirection.cpp
@@ -66,6 +68,10 @@ add_library(necwb_core
     src/analysis/SolveOutcome.h
     src/analysis/Touchstone.cpp
     src/analysis/Touchstone.h
+    src/analysis/TransmissionLine.cpp
+    src/analysis/TransmissionLine.h
+    src/analysis/TwoPort.cpp
+    src/analysis/TwoPort.h
     src/analysis/SolverCommand.cpp
     src/analysis/SolverInput.cpp
     src/geometry/OrthographicProjection.cpp
@@ -77,12 +83,16 @@ add_library(necwb_core
     src/model/LengthUnit.cpp
     src/model/ModelBounds.cpp
     src/model/ModelBounds.h
+    src/model/FeedChain.cpp
+    src/model/FeedChain.h
     src/model/ModelSetup.cpp
     src/model/ModelSummary.cpp
     src/model/ModelSummary.h
     src/model/SegmentSharing.cpp
     src/model/SegmentSharing.h
     src/model/WireGauge.cpp
+    src/nec/FeedChainComment.cpp
+    src/nec/FeedChainComment.h
     src/nec/NecDocument.cpp
     src/nec/NecCardCatalog.cpp
     src/nec/NecCardCatalog.h
@@ -309,6 +319,8 @@ if(NECWB_BUILD_GUI)
         src/ui/start/ExampleModels.h
         src/ui/start/StartPanel.cpp
         src/ui/start/StartPanel.h
+        src/ui/setup/FeedChainEditor.cpp
+        src/ui/setup/FeedChainEditor.h
         src/ui/setup/SetupEditor.cpp
         src/ui/setup/SetupEditor.h
     )

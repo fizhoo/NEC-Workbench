@@ -1435,7 +1435,7 @@ auto modelTree(QApplication& application) -> int
     const auto modelTreeGroups = groupNames == QStringList{QStringLiteral("Frequency"),
         QStringLiteral("Wires"), QStringLiteral("Sources"), QStringLiteral("Loads"),
         QStringLiteral("Trans. lines"), QStringLiteral("Networks"), QStringLiteral("Ground"),
-        QStringLiteral("Requests"), QStringLiteral("Z0"), QStringLiteral("Other"),
+        QStringLiteral("Requests"), QStringLiteral("Z0"), QStringLiteral("Feed"), QStringLiteral("Other"),
         QStringLiteral("Variables"), QStringLiteral("Deck"), QStringLiteral("Validation")};
     // Counts only, the detail in tooltips; an empty group is its name alone, dim.
     const auto dim = modelTree->palette().color(QPalette::PlaceholderText);
@@ -1482,6 +1482,7 @@ auto modelTree(QApplication& application) -> int
         && summary(QStringLiteral("Ground")) == QStringLiteral("Free space")
         && summary(QStringLiteral("Requests")) == QStringLiteral("Pattern 19×37")
         && summary(QStringLiteral("Z0")) == QStringLiteral("50 Ω")
+        && summary(QStringLiteral("Feed")) == QStringLiteral("none")
         && group(QStringLiteral("Z0"))->toolTip(0) == QStringLiteral("Reference impedance for SWR: the default 50 Ω")
         && group(QStringLiteral("Ground"))->foreground(0).color() != dim;
     modelTree->setStudyStatus(Study::AverageGain, StudyState::Complete,

@@ -93,6 +93,19 @@ SmithChartView::SmithChartView(QWidget* parent)
     swrCircle_->addItem(tr("No SWR circle"), 0.0);
     for (const auto swr : {1.5, 2.0, 3.0})
         swrCircle_->addItem(tr("SWR %1 circle").arg(formatAxisTick(swr, 0.1)), swr);
+    plane_ = new QComboBox(this);
+    plane_->setObjectName(QStringLiteral("smithPlane"));
+    plane_->setToolTip(tr("Show the impedance at the antenna's feedpoint, or at the radio end of "
+                          "the feed system set in the model tree's Feed row"));
+    plane_->addItem(tr("Plane: Feedpoint"), static_cast<int>(analysis::ReferencePlane::Feedpoint));
+    plane_->addItem(tr("Plane: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
+    measuredAt_ = new QComboBox(this);
+    measuredAt_->setObjectName(QStringLiteral("smithMeasuredAt"));
+    measuredAt_->setToolTip(tr("Where the measured file was measured: it is moved through the "
+                               "feed system to the plane shown"));
+    measuredAt_->addItem(tr("Measured at feedpoint"),
+        static_cast<int>(analysis::ReferencePlane::Feedpoint));
+    measuredAt_->addItem(tr("Measured at radio"), static_cast<int>(analysis::ReferencePlane::Radio));
     auto* loadMeasured = new QPushButton(tr("Measured…"), this);
     loadMeasured->setObjectName(QStringLiteral("smithLoadMeasured"));
     loadMeasured->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
@@ -107,13 +120,16 @@ SmithChartView::SmithChartView(QWidget* parent)
     auto* exportData = new QPushButton(tr("CSV…"), this);
     exportData->setObjectName(QStringLiteral("smithExportData"));
     exportData->setToolTip(
-        tr("Export the feedpoint impedance, Γ, SWR and return loss in range as CSV"));
+        tr("Export the impedance at the plane shown, Γ, SWR, return loss and chain loss in "
+           "range as CSV"));
     controls->addWidget(source_);
+    controls->addWidget(plane_);
     controls->addWidget(range_);
     controls->addWidget(fit_);
     controls->addWidget(swrCircle_);
     controls->addWidget(loadMeasured);
     controls->addWidget(removeMeasured_);
+    controls->addWidget(measuredAt_);
     controls->addStretch();
     controls->addWidget(exportImage);
     controls->addWidget(exportData);
@@ -133,6 +149,13 @@ SmithChartView::SmithChartView(QWidget* parent)
         chart_->setSwrCircle(swr);
     });
     connect(source_, &QComboBox::currentIndexChanged, this, [this] { refreshChart(); });
+    const auto planePicked = [this] {
+        if (!planeChanged_) return;
+        planeChanged_(static_cast<analysis::ReferencePlane>(plane_->currentData().toInt()),
+            static_cast<analysis::ReferencePlane>(measuredAt_->currentData().toInt()));
+    };
+    connect(plane_, &QComboBox::activated, this, planePicked);
+    connect(measuredAt_, &QComboBox::activated, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
     connect(loadMeasured, &QPushButton::clicked, this, [this] { if (loadMeasured_) loadMeasured_(); });
@@ -140,6 +163,7 @@ SmithChartView::SmithChartView(QWidget* parent)
         [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
     connect(exportImage, &QPushButton::clicked, this, &SmithChartView::exportImage);
     connect(exportData, &QPushButton::clicked, this, &SmithChartView::exportData);
+    refreshPlaneControls();
     refreshSources();
 }
 
@@ -193,7 +217,50 @@ void SmithChartView::setMeasured(MeasuredData::Pointer measured)
     measured_ = std::move(measured);
     removeMeasured_->setVisible(measured_ != nullptr);
     removeMeasured_->setToolTip(measured_ ? tr("Remove %1").arg(measured_->name) : QString{});
+    refreshPlaneControls();
     refreshChart();
+}
+
+void SmithChartView::setFeedPlanes(analysis::FeedPlanes planes)
+{
+    feed_ = std::move(planes);
+    refreshPlaneControls();
+    refreshSources();
+}
+
+void SmithChartView::setPlaneChangedCallback(
+    std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> callback)
+{
+    planeChanged_ = std::move(callback);
+}
+
+void SmithChartView::refreshPlaneControls()
+{
+    plane_->setCurrentIndex(plane_->findData(static_cast<int>(feed_.shown)));
+    measuredAt_->setCurrentIndex(measuredAt_->findData(static_cast<int>(feed_.measuredAt)));
+    plane_->setVisible(feed_.hasChain());
+    measuredAt_->setVisible(feed_.hasChain() && measured_ != nullptr);
+}
+
+auto SmithChartView::fedSource() const -> std::optional<std::pair<int, int>>
+{
+    if (!feed_.hasChain()) return std::nullopt;
+    auto feedpoints = data_->result().feedpoints;
+    feedpoints.insert(feedpoints.end(), livePoints_.begin(), livePoints_.end());
+    return analysis::fedSource(*feed_.chain, feedpoints);
+}
+
+auto SmithChartView::shownPoint(const analysis::FeedpointResult& point,
+    const std::optional<std::pair<int, int>>& fed) const -> std::optional<SmithPoint>
+{
+    const auto impedance = feed_.model(point.frequencyMHz, referenceImpedanceOhms_, point.impedance);
+    if (!impedance) return std::nullopt;
+    SmithPoint shown{point.frequencyMHz, *impedance, std::nullopt};
+    if (feed_.hasChain() && fed == std::pair{point.wireTag, point.segment}) {
+        shown.chainLossDb = analysis::feedChainLossDb(*feed_.chain, point.frequencyMHz,
+            referenceImpedanceOhms_, point.impedance);
+    }
+    return shown;
 }
 
 void SmithChartView::openModel(const QString& modelPath)
@@ -354,15 +421,22 @@ void SmithChartView::refreshSources()
     for (const auto& [tag, segment] : sources)
         source_->addItem(sourceName(tag, segment), QPoint(tag, segment));
     source_->setCurrentIndex(std::max(0, source_->findData(selected)));
-    source_->setVisible(sources.size() > 1);
+    // At the radio only the fed source shows.
+    source_->setVisible(sources.size() > 1 && !feed_.atRadio());
     refreshChart();
 }
 
 void SmithChartView::refreshChart()
 {
-    const auto picked = source_->currentData();
+    const auto fed = fedSource();
+    const auto picked = feed_.atRadio() && fed ? QVariant(QPoint(fed->first, fed->second))
+                                               : source_->currentData();
     const auto shown = [&picked](const analysis::FeedpointResult& point) {
         return !picked.isValid() || picked.toPoint() == QPoint(point.wireTag, point.segment);
+    };
+    const auto add = [this, &fed](std::vector<SmithPoint>& points,
+                         const analysis::FeedpointResult& point) {
+        if (const auto at = shownPoint(point, fed)) points.push_back(*at);
     };
     std::map<std::pair<int, int>, std::vector<analysis::FeedpointResult>> bySource;
     for (const auto& point : data_->result().feedpoints) {
@@ -379,12 +453,12 @@ void SmithChartView::refreshChart()
         std::ranges::stable_sort(points, {}, &analysis::FeedpointResult::frequencyMHz);
         const auto color = traceColor(palette(), colorIndex++);
         SmithTrace trace{several ? sourceName(source.first, source.second) : tr("Model"), color, {}};
-        for (const auto& point : points) trace.points.push_back({point.frequencyMHz, point.impedance});
+        for (const auto& point : points) add(trace.points, point);
         const auto index = static_cast<int>(traces.size());
         traces.push_back(std::move(trace));
         for (const auto& point : livePoints_) {
-            if (point.wireTag == source.first && point.segment == source.second)
-                live.push_back({index, {point.frequencyMHz, point.impedance}});
+            if (point.wireTag != source.first || point.segment != source.second) continue;
+            if (const auto at = shownPoint(point, fed)) live.push_back({index, *at});
         }
         if (!referenceVisible_ || !referenceData_) continue;
         SmithTrace overlay{tr("Overlay %1%2").arg(referenceLabel_,
@@ -394,18 +468,22 @@ void SmithChartView::refreshChart()
         auto matched = analysis::matchingReferenceFeedpoints(points,
             referenceData_->result().feedpoints);
         std::ranges::stable_sort(matched, {}, &analysis::FeedpointResult::frequencyMHz);
-        for (const auto& point : matched)
-            overlay.points.push_back({point.frequencyMHz, point.impedance});
+        // The overlay goes through the current chain, so the antennas compare, not the feedlines.
+        for (const auto& point : matched) add(overlay.points, point);
         if (!overlay.points.empty()) traces.push_back(std::move(overlay));
     }
     // The whole file, whichever source is picked: it measured one port.
     if (measured_) {
         SmithTrace trace{measured_->name, measuredTraceColor(), {}, false, true};
-        for (const auto& point : measured_->points)
-            trace.points.push_back({point.frequencyMHz, point.impedance});
+        for (const auto& point : measured_->points) {
+            if (const auto at = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
+                    point.impedance))
+                trace.points.push_back({point.frequencyMHz, *at, std::nullopt});
+        }
         traces.push_back(std::move(trace));
     }
-    chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_);
+    chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_,
+        feed_.atRadio() ? tr("at radio") : QString{});
 }
 
 void SmithChartView::exportImage()
@@ -423,20 +501,26 @@ void SmithChartView::exportData()
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return;
     QTextStream output(&file);
-    output << "frequency_mhz,wire_tag,segment,r_ohms,x_ohms,z0_ohms,gamma_magnitude,"
-              "gamma_angle_degrees,swr,return_loss_db\n";
+    output << "frequency_mhz,wire_tag,segment,plane,r_ohms,x_ohms,z0_ohms,gamma_magnitude,"
+              "gamma_angle_degrees,swr,return_loss_db,chain_loss_db\n";
     auto points = data_->result().feedpoints;
-    if (const auto range = shownRange()) {
-        std::erase_if(points, [&range](const auto& point) { return !range->contains(point.frequencyMHz); });
-    }
+    const auto fed = fedSource();
+    std::erase_if(points, [this, &fed, range = shownRange()](const auto& point) {
+        return (range && !range->contains(point.frequencyMHz))
+            || (feed_.atRadio() && fed && *fed != std::pair{point.wireTag, point.segment});
+    });
+    const auto plane = feed_.atRadio() ? QStringLiteral("radio") : QStringLiteral("feedpoint");
     std::ranges::stable_sort(points, {}, [](const auto& point) {
         return std::tuple{point.wireTag, point.segment, point.frequencyMHz};
     });
     const auto number = [](double value) { return QString::number(value, 'g', 10); };
-    for (const auto& point : points) {
-        const auto values = analysis::reflectionValues(point.impedance, referenceImpedanceOhms_);
-        output << number(point.frequencyMHz) << ',' << point.wireTag << ',' << point.segment << ','
-               << number(point.impedance.real()) << ',' << number(point.impedance.imag()) << ','
+    for (const auto& feedpoint : points) {
+        const auto point = shownPoint(feedpoint, fed);
+        if (!point) continue;
+        const auto values = analysis::reflectionValues(point->impedance, referenceImpedanceOhms_);
+        output << number(point->frequencyMHz) << ',' << feedpoint.wireTag << ','
+               << feedpoint.segment << ',' << plane << ','
+               << number(point->impedance.real()) << ',' << number(point->impedance.imag()) << ','
                << number(referenceImpedanceOhms_) << ','
                << (values ? number(values->magnitude) : QString{}) << ','
                << (values ? number(values->angleDegrees) : QString{}) << ','
@@ -444,7 +528,7 @@ void SmithChartView::exportData()
                << ','
                << (values && std::isfinite(values->returnLossDb) ? number(values->returnLossDb)
                                                                   : QStringLiteral("inf"))
-               << '\n';
+               << ',' << (point->chainLossDb ? number(*point->chainLossDb) : QString{}) << '\n';
     }
     output.flush();
     if (file.error() == QFileDevice::NoError && exported_) exported_(rangeNote());

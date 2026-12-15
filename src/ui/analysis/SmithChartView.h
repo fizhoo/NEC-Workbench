@@ -1,8 +1,10 @@
 #pragma once
 
+#include "analysis/FeedChain.h"
 #include "analysis/FrequencyBands.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
+#include "ui/analysis/SmithChartWidget.h"
 
 #include <QWidget>
 
@@ -22,7 +24,8 @@ class SmithChartWidget;
 // The feedpoint impedance of the shown solve on an impedance Smith chart normalized to the
 // current Z0: one trace per source, the selected frequency marked, live points as hollow
 // markers on the last full run's trace, the historical overlay dashed and a measured .s1p
-// file dash-dot. A range (all, an amateur band the solve reaches, or a custom range) limits
+// file dash-dot. With a feed chain set, every trace can be shown at the radio instead of the
+// feedpoint, the measured file moved to the same plane from where it was measured. A range (all, an amateur band the solve reaches, or a custom range) limits
 // every trace to its frequencies; it is remembered per model for the session.
 class SmithChartView final : public QWidget {
 public:
@@ -37,6 +40,12 @@ public:
     // The feedpoints solved live since the last full run; each shows as a hollow marker.
     void setLivePoints(std::vector<analysis::FeedpointResult> points);
     void setMeasured(MeasuredData::Pointer measured);
+    // The feed chain and the planes; the Plane and Measured at combos show with a chain.
+    void setFeedPlanes(analysis::FeedPlanes planes);
+    // Called with the plane to show and where the measured file was measured, as picked.
+    void setPlaneChangedCallback(
+        std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
+            callback);
     // Another model, by its path (empty while untitled): its range for this session, or all.
     void openModel(const QString& modelPath);
     // The model saved under another path keeps its range.
@@ -59,6 +68,13 @@ private:
     };
 
     void refreshSources();
+    void refreshPlaneControls();
+    // The source the chain feeds, among the run's and the live feedpoints.
+    [[nodiscard]] auto fedSource() const -> std::optional<std::pair<int, int>>;
+    // A feedpoint at the plane shown, with the chain's loss when it is the fed source; nothing
+    // where the chain cannot be worked out.
+    [[nodiscard]] auto shownPoint(const analysis::FeedpointResult& point,
+        const std::optional<std::pair<int, int>>& fed) const -> std::optional<SmithPoint>;
     void refreshChart();
     // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
     // as all until a solve reaches it again.
@@ -78,6 +94,8 @@ private:
     double referenceImpedanceOhms_{50.0};
     std::vector<analysis::FeedpointResult> livePoints_;
     MeasuredData::Pointer measured_;
+    analysis::FeedPlanes feed_;
+    std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;
@@ -86,6 +104,8 @@ private:
     RangeChoice choice_;
     std::map<QString, RangeChoice> choices_;
     QComboBox* source_{};
+    QComboBox* plane_{};
+    QComboBox* measuredAt_{};
     QComboBox* range_{};
     QToolButton* fit_{};
     QToolButton* removeMeasured_{};

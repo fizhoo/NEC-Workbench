@@ -34,6 +34,11 @@ public:
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
     // Called when Measured… or its ✕ is clicked on the Smith chart.
     void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
+    // Called when the plane shown, or where the measured file was measured, is picked on the
+    // Smith chart or the SWR plots.
+    void setPlaneChangedCallback(
+        std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
+            callback);
     // Called after any export from these views, with the Smith chart's note on its range.
     void setExportedCallback(std::function<void(const QString& note)> callback);
     // The Smith chart remembers its range per model for the session.

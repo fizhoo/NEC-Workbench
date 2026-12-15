@@ -140,11 +140,11 @@ void KeyNumberStrip::setSummary(const analysis::ResultSummary& summary,
     reactance_->setText(valueText(feedpoint
         ? std::optional{feedpoint->impedance.imag()} : std::nullopt, tr(" Ω")));
     const auto referenceImpedance = formatReferenceImpedance(referenceImpedanceOhms);
-    swr_->setText(feedpoint ? tr("%1 (Z0 %2)").arg(formatDecimal(feedpoint->swr),
-                                 referenceImpedance)
-                            : QString::fromUtf8("—"));
-    swr_->setToolTip(tr("SWR against the Z0 %1 reference impedance, set in the model tree's Z0 row.")
-        .arg(referenceImpedance));
+    swrText_ = feedpoint ? tr("%1 (Z0 %2)").arg(formatDecimal(feedpoint->swr), referenceImpedance)
+                         : QString::fromUtf8("—");
+    swrToolTip_ = tr("SWR at the feedpoint against the Z0 %1 reference impedance, set in the "
+                     "model tree's Z0 row.").arg(referenceImpedance);
+    setRadio(std::nullopt);
 
     const auto selectedGain = summary.selectedGain
         ? std::optional{gainText(*summary.selectedGain)} : std::nullopt;
@@ -193,6 +193,20 @@ void KeyNumberStrip::setSummary(const analysis::ResultSummary& summary,
     extrema_->setText(extrema.join(QStringLiteral(" · ")));
     extrema_->setToolTip(extremaToolTips.join(QStringLiteral("\n")));
     extrema_->setVisible(!extrema.isEmpty());
+}
+
+void KeyNumberStrip::setRadio(const std::optional<RadioValues>& radio)
+{
+    if (!radio) {
+        swr_->setText(swrText_);
+        swr_->setToolTip(swrToolTip_);
+        return;
+    }
+    swr_->setText(tr("%1 · radio %2").arg(swrText_, formatDecimal(radio->swr)));
+    swr_->setToolTip(swrToolTip_ + QLatin1Char('\n')
+        + tr("At the radio, through the feed system in the model tree's Feed row: SWR %1, "
+             "chain loss %2.").arg(formatDecimal(radio->swr), radio->chainLossDb
+                 ? tr("%1 dB").arg(formatDecimal(*radio->chainLossDb)) : QString::fromUtf8("—")));
 }
 
 void KeyNumberStrip::setStale(bool stale)

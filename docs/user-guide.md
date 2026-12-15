@@ -157,10 +157,10 @@ the application font size. Use Compact on smaller displays.
 The left column shows the model tree, the variables, and the properties pane.
 
 The tree lists **Frequency**, **Wires**, **Sources**, **Loads**, **Trans. lines**,
-**Networks**, **Ground**, **Requests**, **Z0**, **Other**, **Variables**, **Deck**, and
-**Validation**. Frequency, Ground, Requests, and Z0 (the reference impedance SWR is
-measured against) show their values, such as "144–148 MHz · 41 pts" or "Free space"; the
-groups show their counts. Hover a row for the details. A group with nothing in it is one
+**Networks**, **Ground**, **Requests**, **Z0**, **Feed**, **Other**, **Variables**, **Deck**,
+and **Validation**. Frequency, Ground, Requests, Z0 (the reference impedance SWR is
+measured against) and Feed (the feed system to the radio) show their values, such as
+"144–148 MHz · 41 pts", "Free space" or "4:1 · 66 ft RG-213"; the groups show their counts. Hover a row for the details. A group with nothing in it is one
 dim line. Right-click **Wires**,
 **Sources**, **Loads**, **Trans. lines**, or **Networks**, or any row in them, and choose
 **Add** to add one; its row opens selected in the group's table. Expand a group to see its wires, sources,
@@ -507,8 +507,8 @@ stability between levels, not universal model correctness.
 
 ## Setup
 
-Frequency, Ground, Requests, and the reference impedance (Z0) open in the properties pane
-from their rows in the model tree, and Solver from **Configure…** in the engine list
+Frequency, Ground, Requests, the reference impedance (Z0) and the feed system open in the
+properties pane from their rows in the model tree, and Solver from **Configure…** in the engine list
 beside Run; sources, loads, transmission lines, and networks are tables and forms in the
 pane, opened from the model tree.
 
@@ -581,6 +581,48 @@ explanation shows in the line under the table. Hovering
 the segment in a Geometry view shows the same text. Model Check warns about loads on a
 line end or network port, and suggests the `TL` shunt admittance, an `NT` network, or a
 short parallel wire to put the load across the port instead.
+
+### Feed System
+
+The **Feed** row in the model tree describes what lies between the antenna's feedpoint and
+the radio, so the results can show what the radio sees. It opens a compact page:
+
+- **Balun**: None, 1:1, 4:1, 9:1, 49:1 or Custom (any ratio). The ratio is always
+  **antenna side : radio side**, as impedances: a 4:1 balun turns a 200 Ω antenna into 50 Ω
+  at the radio. **At** places it at the **Feedpoint end** (feedpoint → balun → line →
+  radio, the usual coax-fed balun) or the **Radio end** (feedpoint → line → balun → radio,
+  as for ladder line into a 4:1 balun at the tuner). **Loss** is a fixed loss in dB, taken
+  as a matched pad on the balun's radio side.
+- **Line**: None, a preset, or Custom, and its **Length** in feet or meters, following the
+  geometry's display unit (feet for feet and inches). The presets, from their datasheets:
+  RG-58 (Belden 8240), RG-8X (Belden 9258), RG-213 (Belden 8267), LMR-400 and LMR-240 (Times
+  Microwave) and 450 Ω window line (ARRL Handbook, dry); hover one for its Z0, velocity
+  factor and loss. **Custom** asks for Z0, the velocity factor and the matched loss in
+  dB/100 ft at one frequency, which then grows as √f (conductor loss); tick **Second
+  point** to give a loss at another frequency, which splits it between √f and f
+  (dielectric loss). Choosing Custom after a preset starts from that preset's figures.
+- **Source**, for a deck with more than one source: which one the feed system feeds.
+  **First source** feeds the lowest wire tag and segment.
+
+The line is worked out as a lossy line, its characteristic impedance complex at HF as
+real coax is, so a mismatched line loses more than its matched loss. It is all calculated
+after the solve: every change shows at once on the Smith chart, the SWR plots and the
+results column, with no new run, and the results never go stale for it. The page writes
+the deck when you leave a field, make a choice, or pause, as one Undo step.
+
+The feed system is saved in the deck as comment lines in its opening comment block, which
+every NEC program reads past and no solver is given:
+
+```
+CM NECWB feed balun 4:1 at=radio loss=0.2dB
+CM NECWB feed line custom z0=450 vf=0.91 length=66ft
+CM NECWB feed loss 0.08dB/100ft@10MHz 0.27dB/100ft@100MHz
+CM NECWB feed source 1 11
+```
+
+The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
+and about a source no `EX` card excites, which then feeds the first source. Choosing None
+for both the balun and the line removes them.
 
 ### Frequency
 
@@ -731,7 +773,9 @@ windows open. From top to bottom it shows:
   removing the `FR` would solve both. Run with explicit pattern frequencies runs such a
   deck as written.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
-  at the selected frequency, then the band's minimum SWR and peak gain. Gain and F/B
+  at the selected frequency; with a [feed system](#feed-system) set, the SWR at the radio
+  follows the feedpoint's ("1.42 (Z0 50 Ω) · radio 1.31") and its tooltip gives the chain
+  loss. Then the band's minimum SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more
   than 90° behind that peak at the same elevation; it reads **—** when the run has no
   azimuth samples behind the peak, and its tooltip says why. Click a number to open
@@ -847,9 +891,28 @@ the message says which line and why.
   note in the status bar. An unsaved model or an example keeps it until it closes, and
   saving the model remembers it.
 
-The data is shown at the plane where it was measured, usually the analyzer's end of the
-feedline, while the model's trace is at the feedpoint. Moving the measurement through the
-feedline to the feedpoint is part of the planned matching work.
+With a [feed system](#feed-system) set, **Measured at feedpoint / Measured at radio** beside
+**✕** says where the file was measured, and Workbench remembers it with the file. The model
+and the file are always compared at the same plane: with **Plane: Feedpoint**, a file
+measured at the radio is moved back through the feed system to the feedpoint
+(de-embedded); with **Plane: Radio**, the model is moved forward to the radio and a file
+measured at the feedpoint goes with it. Without a feed system, both are shown as they
+are.
+
+#### Feedpoint or Radio
+
+With a [feed system](#feed-system) set, the Smith chart and the SWR plots get a **Plane**
+combo: **Feedpoint** shows the antenna's own impedance, **Radio** the impedance at the
+radio end of the feed system, against the chart's Z0. Both views share the choice, and
+the SWR thumbnail follows it. At the radio:
+
+- The title says "at radio", and only the source the feed system feeds is drawn.
+- The historical overlay goes through the current feed system too, so it compares the
+  antennas rather than their feedlines.
+- The readout adds **Chain loss** at the point read out (at either plane): the power from
+  the radio over the power into the feedpoint, mismatch loss in the line included.
+- **CSV…** exports the values at the plane shown (at the radio, for the fed source only),
+  with a `plane` column and the chain loss.
 
 ### Currents
 

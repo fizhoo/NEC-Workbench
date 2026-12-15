@@ -267,9 +267,11 @@ public:
         setMouseTracking(true);
     }
 
-    void setImpedancePlot(std::vector<PlotSeries> series)
+    void setImpedancePlot(std::vector<PlotSeries> series, bool atRadio = false)
     {
-        title_ = tr("Feedpoint Resistance and Reactance");
+        title_ = atRadio ? tr("Resistance and Reactance at the Radio")
+                         : tr("Feedpoint Resistance and Reactance");
+        setProperty("title", title_);
         xAxisLabel_ = tr("Frequency (MHz)");
         series_ = std::move(series);
         plotKind_ = PlotKind::Impedance;
@@ -915,6 +917,16 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     referenceControl_->setEnabled(false);
     heading->addWidget(referenceControl_);
     heading->addSpacing(12);
+    planeControl_ = new QComboBox(this);
+    planeControl_->setObjectName(QStringLiteral("sweepPlane"));
+    planeControl_->setToolTip(tr("Plot the impedance and SWR at the antenna's feedpoint, or at "
+                                 "the radio end of the feed system set in the model tree's Feed "
+                                 "row"));
+    planeControl_->addItem(tr("Plane: Feedpoint"),
+        static_cast<int>(analysis::ReferencePlane::Feedpoint));
+    planeControl_->addItem(tr("Plane: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
+    planeControl_->setVisible(false);
+    heading->addWidget(planeControl_);
     heading->addWidget(new QLabel(tr("SWR scale:"), this));
     swrScaleControl_ = new QComboBox(this);
     swrScaleControl_->setObjectName(QStringLiteral("swrScaleControl"));
@@ -962,6 +974,11 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     };
     connect(swrScaleControl_, &QComboBox::currentIndexChanged, this, applySwrScale);
     connect(referenceControl_, &QCheckBox::toggled, this, [this] { refreshPlots(); });
+    connect(planeControl_, &QComboBox::activated, this, [this] {
+        if (planeChanged_)
+            planeChanged_(static_cast<analysis::ReferencePlane>(planeControl_->currentData().toInt()),
+                feed_.measuredAt);
+    });
     applySwrScale(swrScaleControl_->currentIndex());
 }
 
@@ -1011,6 +1028,20 @@ void SweepPlotsView::setReferenceImpedance(double ohms)
     if (data_) refreshPlots();
 }
 
+void SweepPlotsView::setFeedPlanes(analysis::FeedPlanes planes)
+{
+    feed_ = std::move(planes);
+    planeControl_->setCurrentIndex(planeControl_->findData(static_cast<int>(feed_.shown)));
+    planeControl_->setVisible(feed_.hasChain());
+    if (data_) refreshPlots();
+}
+
+void SweepPlotsView::setPlaneChangedCallback(
+    std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> callback)
+{
+    planeChanged_ = std::move(callback);
+}
+
 void SweepPlotsView::setCompact(bool compact)
 {
     heading_->setVisible(!compact);
@@ -1048,8 +1079,20 @@ void SweepPlotsView::refreshPlots()
 
     std::map<std::pair<int, int>, std::vector<analysis::FeedpointResult>> feedpoints;
     const auto& result = data_->result();
-    for (const auto& feedpoint : result.feedpoints)
-        feedpoints[{feedpoint.wireTag, feedpoint.segment}].push_back(feedpoint);
+    // At the radio, only the source the chain feeds, its impedances moved through the chain.
+    const auto fed = feed_.atRadio() ? analysis::fedSource(*feed_.chain, result.feedpoints)
+                                     : std::nullopt;
+    for (const auto& feedpoint : result.feedpoints) {
+        if (!fed || *fed == std::pair{feedpoint.wireTag, feedpoint.segment})
+            feedpoints[{feedpoint.wireTag, feedpoint.segment}].push_back(feedpoint);
+    }
+    const auto atPlane = [this](analysis::FeedpointResult point) -> std::optional<analysis::FeedpointResult> {
+        const auto impedance = feed_.model(point.frequencyMHz, referenceImpedanceOhms_, point.impedance);
+        if (!impedance) return std::nullopt;
+        point.impedance = *impedance;
+        return point;
+    };
+    const auto plane = feed_.atRadio() ? tr(" at radio") : QString{};
 
     std::vector<PlotSeries> impedanceSeries;
     std::vector<PlotSeries> swrSeries;
@@ -1083,8 +1126,12 @@ void SweepPlotsView::refreshPlots()
                 tr("Overlay SWR W%1:S%2").arg(source.first).arg(source.second), swrUnit,
                 referenceResistanceColor,
                 AxisSide::Left, {}, Qt::DashLine, false, true};
-            for (const auto& referencePoint : analysis::matchingReferenceFeedpoints(
+            for (const auto& matched : analysis::matchingReferenceFeedpoints(
                      points, referenceData_->result().feedpoints)) {
+                // Through the current chain, so the antennas compare, not the feedlines.
+                const auto moved = atPlane(matched);
+                if (!moved) continue;
+                const auto& referencePoint = *moved;
                 referenceResistance.points.emplace_back(referencePoint.frequencyMHz,
                     referencePoint.impedance.real());
                 referenceReactance.points.emplace_back(referencePoint.frequencyMHz,
@@ -1105,7 +1152,10 @@ void SweepPlotsView::refreshPlots()
                 swrSeries.push_back(std::move(referenceSwr));
             }
         }
-        for (const auto& point : points) {
+        for (const auto& feedpoint : points) {
+            const auto moved = atPlane(feedpoint);
+            if (!moved) continue;
+            const auto& point = *moved;
             resistance.points.emplace_back(point.frequencyMHz, point.impedance.real());
             reactance.points.emplace_back(point.frequencyMHz, point.impedance.imag());
             swr.points.emplace_back(point.frequencyMHz,
@@ -1128,8 +1178,11 @@ void SweepPlotsView::refreshPlots()
             if ((point.frequencyMHz < lowest && !nearlyEqual(point.frequencyMHz, lowest))
                 || (point.frequencyMHz > highest && !nearlyEqual(point.frequencyMHz, highest)))
                 continue;
+            const auto impedance = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
+                point.impedance);
+            if (!impedance) continue;
             measuredSwr.points.emplace_back(point.frequencyMHz,
-                analysis::standingWaveRatio(point.impedance, referenceImpedanceOhms_));
+                analysis::standingWaveRatio(*impedance, referenceImpedanceOhms_));
         }
         if (!measuredSwr.points.empty()) swrSeries.insert(swrSeries.begin(), std::move(measuredSwr));
     }
@@ -1137,10 +1190,10 @@ void SweepPlotsView::refreshPlots()
         [](const auto& series) { return series.reference; });
     std::ranges::stable_partition(swrSeries,
         [](const auto& series) { return series.reference; });
-    impedancePlot_->setImpedancePlot(std::move(impedanceSeries));
+    impedancePlot_->setImpedancePlot(std::move(impedanceSeries), feed_.atRadio());
     const auto referenceImpedance = formatReferenceImpedance(referenceImpedanceOhms_);
-    swrPlot_->setSwrPlot(tr("SWR (%1)").arg(referenceImpedance), std::move(swrSeries),
-        referenceImpedance);
+    swrPlot_->setSwrPlot(tr("SWR%1 (%2)").arg(plane, referenceImpedance), std::move(swrSeries),
+        referenceImpedance + (feed_.atRadio() ? tr(" · at radio") : QString{}));
     const auto referenceNote = referenceData_ && referenceControl_->isChecked()
         ? nearlyEqual(referenceImpedanceOhms_,
                 referenceData_->result().referenceImpedanceOhms)
@@ -1157,7 +1210,10 @@ void SweepPlotsView::refreshPlots()
             : tr("%1 result point(s) from %2. SWR reference Z0 %3. Hover a marker for exact "
                  "engineering values.")
                 .arg(result.feedpoints.size()).arg(runDirectory_).arg(referenceImpedance)
-                + referenceNote + measuredNote);
+                + referenceNote + measuredNote
+                + (feed_.atRadio() ? tr(" Shown at the radio through the feed system, overlay "
+                                        "and measured file included.")
+                                   : QString{}));
 }
 
 void SweepPlotsView::setSelectedFrequency(double frequencyMHz)

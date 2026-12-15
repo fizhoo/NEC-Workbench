@@ -1,6 +1,7 @@
 #pragma once
 
 #include "analysis/AnalysisResult.h"
+#include "analysis/FeedChain.h"
 #include "analysis/OptimizationObjective.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
@@ -61,6 +62,13 @@ public:
     void setMeasured(MeasuredData::Pointer measured);
     void setSelectedFrequency(double frequencyMHz);
     void setReferenceImpedance(double ohms);
+    // The feed chain and the planes; the Plane combo shows with a chain, and at the radio only
+    // the source it feeds is plotted.
+    void setFeedPlanes(analysis::FeedPlanes planes);
+    // Called with the plane picked in the Plane combo, and where the measured file was measured.
+    void setPlaneChangedCallback(
+        std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
+            callback);
     void configureForCompactReview();
     // Compact shows only the SWR plot, with no controls or labels around it.
     void setCompact(bool compact);
@@ -74,12 +82,15 @@ private:
     QLabel* summary_{};
     QCheckBox* referenceControl_{};
     QComboBox* swrScaleControl_{};
+    QComboBox* planeControl_{};
     SweepPlotWidget* impedancePlot_{};
     SweepPlotWidget* swrPlot_{};
     QSplitter* splitter_{};
     ResultData::Pointer data_;
     ResultData::Pointer referenceData_;
     MeasuredData::Pointer measured_;
+    analysis::FeedPlanes feed_;
+    std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
     // Follows Setup's Z0, which can change after the run without a new one.
     double referenceImpedanceOhms_{50.0};
     QString runDirectory_;

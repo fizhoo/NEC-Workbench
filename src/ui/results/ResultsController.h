@@ -61,6 +61,9 @@ public:
     void openModel(const QString& modelPath);
     // The model was saved, perhaps under a new name, which then remembers its measured file.
     void modelSavedAs(const QString& modelPath);
+    // The deck's feed chain, as saved or while its page is being edited: worked out after the
+    // solve, so it needs no new run.
+    void setFeedChain(std::optional<model::FeedChain> chain);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
@@ -94,6 +97,9 @@ public:
 private:
     void showSelectedSolve();
     void setMeasured(MeasuredData::Pointer measured);
+    // The plane the Smith chart and SWR plots show, and where the measured file was measured,
+    // which is remembered with it.
+    void setPlanes(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt);
     // Measured… on the Smith chart: picks a file and shows it, or says why it cannot.
     void chooseMeasured();
     // Gives the center views the live feedpoints, while the last solve is shown.

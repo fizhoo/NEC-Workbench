@@ -77,6 +77,10 @@ ResultsController::ResultsController(QWidget* parent)
     });
     fullView_->setBackCallback([this] { if (showFullView_) showFullView_(false); });
     fullView_->setMeasuredCallbacks([this] { chooseMeasured(); }, [this] { removeMeasured(); });
+    fullView_->setPlaneChangedCallback(
+        [this](analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt) {
+            setPlanes(shown, measuredAt);
+        });
     fullView_->setExportedCallback([this](const QString& note) {
         QStringList parts;
         if (!note.isEmpty()) parts.push_back(QObject::tr("Exported %1.").arg(note));
@@ -298,6 +302,8 @@ void ResultsController::openModel(const QString& modelPath)
     modelPath_ = modelPath;
     fullView_->openModel(modelPath);
     setMeasured(nullptr);
+    setPlanes(analysis::ReferencePlane::Feedpoint, measuredFiles::measuredAtRadio(modelPath)
+            ? analysis::ReferencePlane::Radio : analysis::ReferencePlane::Feedpoint);
     const auto remembered = measuredFiles::remembered(modelPath);
     if (remembered.isEmpty()) return;
     QString error = QObject::tr("it is no longer there");
@@ -319,8 +325,34 @@ void ResultsController::modelSavedAs(const QString& modelPath)
     modelPath_ = modelPath;
     fullView_->modelSavedAs(modelPath);
     // The saved model replaces whatever was at that path, measured file association included.
-    if (state_.measured) measuredFiles::remember(modelPath_, state_.measured->path);
-    else measuredFiles::forget(modelPath_);
+    if (state_.measured) {
+        measuredFiles::remember(modelPath_, state_.measured->path);
+        measuredFiles::rememberMeasuredAtRadio(modelPath_,
+            state_.feed.measuredAt == analysis::ReferencePlane::Radio);
+    } else {
+        measuredFiles::forget(modelPath_);
+    }
+}
+
+void ResultsController::setFeedChain(std::optional<model::FeedChain> chain)
+{
+    if (chain && chain->empty()) chain.reset();
+    if (state_.feed.chain == chain) return;
+    state_.feed.chain = std::move(chain);
+    ++state_.feedVersion;
+    refresh();
+}
+
+void ResultsController::setPlanes(analysis::ReferencePlane shown,
+    analysis::ReferencePlane measuredAt)
+{
+    if (state_.measured && state_.feed.measuredAt != measuredAt)
+        measuredFiles::rememberMeasuredAtRadio(modelPath_, measuredAt == analysis::ReferencePlane::Radio);
+    if (state_.feed.shown == shown && state_.feed.measuredAt == measuredAt) return;
+    state_.feed.shown = shown;
+    state_.feed.measuredAt = measuredAt;
+    ++state_.feedVersion;
+    refresh();
 }
 
 void ResultsController::setMeasured(MeasuredData::Pointer measured)
@@ -408,6 +440,28 @@ void ResultsController::refreshStrip()
         summary.peakGain.reset();
     }
     strip->setSummary(summary, state_.referenceImpedanceOhms);
+    // The SWR at the radio and the chain's loss, for the source the chain feeds.
+    std::optional<KeyNumberStrip::RadioValues> radio;
+    const auto& feed = state_.feed;
+    const auto& feedpoints = columnState_.data->result().feedpoints;
+    const auto fed = feed.hasChain() ? analysis::fedSource(*feed.chain, feedpoints) : std::nullopt;
+    if (fed && state_.frequencyMHz) {
+        const auto fedSummary = analysis::summarizeResults(columnState_.data->result(),
+            *state_.frequencyMHz, analysis::FeedpointIdentity{fed->first, fed->second},
+            state_.referenceImpedanceOhms);
+        if (const auto& point = fedSummary.selectedFeedpoint) {
+            const auto atRadio = analysis::impedanceAtPlane(*feed.chain, point->frequencyMHz,
+                state_.referenceImpedanceOhms, point->impedance, analysis::ReferencePlane::Feedpoint,
+                analysis::ReferencePlane::Radio);
+            if (atRadio) {
+                radio = KeyNumberStrip::RadioValues{
+                    analysis::standingWaveRatio(*atRadio, state_.referenceImpedanceOhms),
+                    analysis::feedChainLossDb(*feed.chain, point->frequencyMHz,
+                        state_.referenceImpedanceOhms, point->impedance)};
+            }
+        }
+    }
+    strip->setRadio(radio);
     strip->setStale(state_.frequencyMHz && isStaleAt(*state_.frequencyMHz));
 }
 
