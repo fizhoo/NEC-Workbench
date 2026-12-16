@@ -36,6 +36,9 @@ auto inputImpedance(const TwoPort& network, std::complex<double> load)
 auto loadImpedance(const TwoPort& network, std::complex<double> input)
     -> std::optional<std::complex<double>>
 {
+    // A singular network (one that shorts or opens the line) gives the same input for every
+    // load, so no load can be found from it.
+    if (std::abs(network.a * network.d - network.b * network.c) == 0.0) return std::nullopt;
     return quotient(network.d * input - network.b, network.a - network.c * input);
 }
 

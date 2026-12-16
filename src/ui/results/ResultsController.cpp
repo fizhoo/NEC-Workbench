@@ -343,6 +343,12 @@ void ResultsController::setFeedChain(std::optional<model::FeedChain> chain)
     refresh();
 }
 
+void ResultsController::setFeedChainEditedCallback(
+    std::function<void(model::FeedChain, bool)> callback)
+{
+    fullView_->setChainEditedCallback(std::move(callback));
+}
+
 void ResultsController::setPlanes(analysis::ReferencePlane shown,
     analysis::ReferencePlane measuredAt)
 {

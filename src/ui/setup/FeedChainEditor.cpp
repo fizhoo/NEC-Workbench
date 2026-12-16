@@ -1,5 +1,7 @@
 #include "ui/setup/FeedChainEditor.h"
 
+#include "ui/setup/MatchNetworkEditor.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -142,9 +144,13 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     form_->addRow(QString{}, secondPoint_);
     form_->addRow(QString{}, secondLossRow_);
     form_->addRow(tr("Source"), source_);
-    note_ = new QLabel(tr("Feedpoint → balun → line → radio, or line then balun at the radio "
-                          "end. Ratio is antenna side : radio side. Worked out after the solve, "
-                          "so changes need no new run; saved in the deck as CM NECWB lines."),
+    network_ = new MatchNetworkEditor(this);
+    form_->addRow(tr("Match"), network_);
+    note_ = new QLabel(tr("Feedpoint → match → balun → line → radio, the balun at either end of "
+                          "the line and the match parts at either end of both. Ratios are "
+                          "antenna side : radio side. Worked out after the solve, so changes "
+                          "need no new run; drag a match part's end on the Smith chart. Saved in "
+                          "the deck as CM NECWB lines."),
         this);
     note_->setObjectName(QStringLiteral("feedNote"));
     note_->setWordWrap(true);
@@ -166,8 +172,14 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
              lossFrequency_, secondLoss_, secondLossFrequency_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { edited(); });
         connect(box, &QDoubleSpinBox::editingFinished, this, [this] { commit(); });
-        // A value typed but not entered yet is a pending edit: Save is ready at once.
-        // The box emits nothing while typing, as keyboard tracking is off; its line edit does.
+    }
+    network_->setChangedCallback([this](bool now) {
+        edited();
+        if (now) commit();
+    });
+    // A value typed but not entered yet is a pending edit: Save is ready at once. The boxes
+    // emit nothing while typing, as keyboard tracking is off; their line edits do.
+    for (auto* box : findChildren<QDoubleSpinBox*>()) {
         if (auto* text = box->findChild<QLineEdit*>()) {
             connect(text, &QLineEdit::textEdited, this, [this] {
                 if (deck_ != nullptr) deck_->setModified(true);
@@ -201,7 +213,7 @@ void FeedChainEditor::setData(const model::ModelSetup& setup)
         source_->setCurrentIndex(std::max(0, source_->findData(selected)));
     }
     // Keep an edit that is not written yet; otherwise show the deck's chain.
-    if (!commitTimer_.isActive() && chain() != deckChain_) showChain(deckChain_);
+    if (!commitTimer_.isActive() && !dragging_ && chain() != deckChain_) showChain(deckChain_);
     updateRows();
 }
 
@@ -211,6 +223,7 @@ void FeedChainEditor::setLengthUnit(model::LengthUnit unit)
     if (feet == feet_) return;
     const auto current = chain();
     feet_ = feet;
+    network_->setFeet(feet_);
     showLength();
     if (current && current->line && shownLength_) {
         const QSignalBlocker blocker(length_);
@@ -262,6 +275,7 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
     }
     if (const auto source = source_->currentData(); source.isValid())
         chain.source = std::pair{source.toPoint().x(), source.toPoint().y()};
+    chain.match = network_->elements();
     if (chain.empty()) return std::nullopt;
     return chain;
 }
@@ -303,6 +317,7 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     const auto source = chain && chain->source
         ? QVariant(QPoint(chain->source->first, chain->source->second)) : QVariant{};
     source_->setCurrentIndex(std::max(0, source_->findData(source)));
+    network_->setElements(chain ? chain->match : std::vector<model::MatchElement>{});
     updating_ = false;
     updateRows();
 }
@@ -334,21 +349,32 @@ void FeedChainEditor::flush()
 {
     // A value typed but not entered yet counts, as Ctrl+S leaves the focus in its field.
     for (auto* box : findChildren<QDoubleSpinBox*>()) box->interpretText();
-    if (commitTimer_.isActive()) commit();
+    if (commitTimer_.isActive() || dragging_) commit();
 }
 
-void FeedChainEditor::edited()
+void FeedChainEditor::setEditedChain(const model::FeedChain& chain, bool done)
+{
+    showChain(chain);
+    // A drag writes once, when it ends.
+    dragging_ = !done;
+    edited(false);
+    if (done) commit();
+}
+
+void FeedChainEditor::edited(bool schedule)
 {
     if (updating_) return;
     const auto edited = chain();
     if (preview_) preview_(edited);
     if (edited != deckChain_ && deck_ != nullptr) deck_->setModified(true);
-    commitTimer_.start();
+    if (schedule) commitTimer_.start();
+    else commitTimer_.stop();
 }
 
 void FeedChainEditor::commit()
 {
     commitTimer_.stop();
+    dragging_ = false;
     if (updating_) return;
     const auto edited = chain();
     if (edited == deckChain_ || !commit_) return;

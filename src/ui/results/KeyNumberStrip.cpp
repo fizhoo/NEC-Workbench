@@ -16,6 +16,8 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include <cmath>
+
 namespace necwb::ui {
 namespace {
 
@@ -202,10 +204,16 @@ void KeyNumberStrip::setRadio(const std::optional<RadioValues>& radio)
         swr_->setToolTip(swrToolTip_);
         return;
     }
-    swr_->setText(tr("%1 · radio %2").arg(swrText_, formatDecimal(radio->swr)));
+    // A feed system that shorts the line (a shorted stub of length 0) reflects everything.
+    const auto full = !std::isfinite(radio->swr);
+    const auto swr = full ? QString::fromUtf8("∞") : formatDecimal(radio->swr);
+    swr_->setText(tr("%1 · radio %2").arg(swrText_, swr));
     swr_->setToolTip(swrToolTip_ + QLatin1Char('\n')
+        + (full ? tr("The feed system reflects all power back to the radio: a part shorts or "
+                     "opens the line (a shorted stub of length 0 is a short).") + QLatin1Char('\n')
+                : QString())
         + tr("At the radio, through the feed system in the model tree's Feed row: SWR %1, "
-             "chain loss %2.").arg(formatDecimal(radio->swr), radio->chainLossDb
+             "chain loss %2.").arg(swr, radio->chainLossDb
                  ? tr("%1 dB").arg(formatDecimal(*radio->chainLossDb)) : QString::fromUtf8("—")));
 }
 

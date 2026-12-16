@@ -4,6 +4,7 @@
 #include "analysis/AverageGainTest.h"
 #include "analysis/DifferentialEvolutionSearch.h"
 #include "analysis/FeedChain.h"
+#include "analysis/MatchNetwork.h"
 #include "analysis/FrequencyBands.h"
 #include "analysis/FrequencyPlan.h"
 #include "analysis/GainDirection.h"
@@ -551,6 +552,269 @@ void testFeedChainMath()
         "Planes: without a chain every impedance shows as it is");
 }
 
+void testMatchNetwork()
+{
+    using namespace necwb::analysis;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchElement;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    const auto close = [](std::complex<double> first, std::complex<double> second,
+                           double tolerance) { return std::abs(first - second) <= tolerance; };
+    const auto omega = 2.0 * std::numbers::pi * 14.0e6;
+    const auto part = [](MatchKind kind, double value, MatchPlace place = MatchPlace::Feedpoint) {
+        MatchElement element;
+        element.kind = kind;
+        element.value = value;
+        element.place = place;
+        return element;
+    };
+    const auto through = [](const MatchElement& element, std::complex<double> load) {
+        const auto network = matchElementTwoPort(element, 14.0);
+        return network ? inputImpedance(*network, load) : std::nullopt;
+    };
+
+    // Series and shunt parts, with Q as a series loss.
+    auto inductor = part(MatchKind::SeriesInductor, 1.0e-6);
+    const auto seriesL = through(inductor, {50.0, 0.0});
+    expect(seriesL && close(*seriesL, {50.0, omega * 1.0e-6}, 1.0e-9),
+        "Match: a series inductor adds jωL");
+    inductor.q = 100.0;
+    const auto lossyL = through(inductor, {50.0, 0.0});
+    expect(lossyL && close(*lossyL, {50.0 + omega * 1.0e-6 / 100.0, omega * 1.0e-6}, 1.0e-9),
+        "Match: an inductor's Q adds X/Q in series");
+    const auto shuntC = through(part(MatchKind::ShuntCapacitor, 100.0e-12), {50.0, 0.0});
+    expect(shuntC && close(*shuntC, 1.0 / std::complex<double>(1.0 / 50.0, omega * 100.0e-12), 1.0e-9),
+        "Match: a shunt capacitor adds jωC to the admittance");
+    const auto seriesR = through(part(MatchKind::SeriesResistor, 10.0), {50.0, 5.0});
+    const auto shuntR = through(part(MatchKind::ShuntResistor, 50.0), {50.0, 0.0});
+    expect(seriesR && close(*seriesR, {60.0, 5.0}, 1.0e-9) && shuntR && close(*shuntR, 25.0, 1.0e-9),
+        "Match: series and shunt resistors");
+    const auto transformed = through(part(MatchKind::Transformer, 4.0), {200.0, 40.0});
+    expect(transformed && close(*transformed, {50.0, 10.0}, 1.0e-9),
+        "Match: a 4:1 transformer divides Z by 4");
+    expect(!matchElementTwoPort(part(MatchKind::SeriesCapacitor, 0.0), 14.0),
+        "Match: a part of zero value cannot be worked out");
+
+    // Stubs on a lossless 50 Ω line at 14 MHz: a shorted quarter wave is open, a shorted eighth
+    // wave is +j50.
+    FeedLine ideal;
+    ideal.type = necwb::model::CustomLineType;
+    ideal.characteristicImpedanceOhms = 50.0;
+    ideal.velocityFactor = 1.0;
+    const auto wavelength = 299'792'458.0 / 14.0e6;
+    auto stub = part(MatchKind::ShortStub, 0.0);
+    stub.line = ideal;
+    stub.line.lengthMeters = wavelength / 4.0;
+    const auto quarter = through(stub, {50.0, 0.0});
+    expect(quarter && close(*quarter, 50.0, 1.0e-6), "Match: a shorted quarter-wave stub is open");
+    stub.line.lengthMeters = wavelength / 8.0;
+    const auto eighth = through(stub, {50.0, 0.0});
+    expect(eighth && close(*eighth, 1.0 / std::complex<double>(0.02, -0.02), 1.0e-6),
+        "Match: a shorted eighth-wave stub adds −j/Z0");
+    stub.kind = MatchKind::OpenStub;
+    const auto open = through(stub, {50.0, 0.0});
+    expect(open && close(*open, 1.0 / std::complex<double>(0.02, 0.02), 1.0e-6),
+        "Match: an open eighth-wave stub adds +j/Z0");
+
+    // An L network turning 12.5 Ω into 50 Ω: series L at the antenna, shunt C toward the radio.
+    const auto q = std::sqrt(50.0 / 12.5 - 1.0);
+    FeedChain network;
+    network.match = {part(MatchKind::SeriesInductor, q * 12.5 / omega),
+        part(MatchKind::ShuntCapacitor, q / 50.0 / omega)};
+    const auto matched = impedanceAtPlane(network, 14.0, 50.0, 12.5, ReferencePlane::Feedpoint,
+        ReferencePlane::Radio);
+    expect(matched && close(*matched, 50.0, 1.0e-9), "Match: an L network matches 12.5 Ω to 50 Ω");
+    // The same parts at the radio end, behind a line, keep their order.
+    FeedLine coax;
+    coax.type = "RG-213";
+    coax.lengthMeters = 10.0;
+    FeedChain atRadio = network;
+    atRadio.line = coax;
+    for (auto& element : atRadio.match) element.place = MatchPlace::Radio;
+    const auto parts = chainParts(atRadio);
+    expect(parts.size() == 3 && parts[0].kind == ChainPart::Kind::Line
+            && parts[1] == ChainPart{ChainPart::Kind::Match, 0}
+            && parts[2] == ChainPart{ChainPart::Kind::Match, 1},
+        "Match: radio parts follow the line, from the antenna toward the radio");
+
+    // The path: from the feedpoint to the radio impedance, one segment per part, the series
+    // inductor on constant R.
+    const auto path = chainPath(network, 14.0, 50.0, 12.5, 16);
+    expect(path.size() == 2 && path[0].impedances.size() == 17 && close(path[0].impedances.front(), 12.5, 1e-12)
+            && close(path[1].impedances.back(), *matched, 1.0e-9)
+            && path[1].impedances.front() == path[0].impedances.back()
+            && std::ranges::all_of(path[0].impedances,
+                [](auto impedance) { return std::abs(impedance.real() - 12.5) < 1.0e-9; }),
+        "Match: the path runs from the feedpoint through each part to the radio");
+    FeedChain withLine;
+    withLine.line = coax;
+    withLine.match = {part(MatchKind::ShuntCapacitor, 50.0e-12, MatchPlace::Radio)};
+    const auto linePath = chainPath(withLine, 14.0, 50.0, {30.0, 20.0});
+    const auto radio = impedanceAtPlane(withLine, 14.0, 50.0, {30.0, 20.0},
+        ReferencePlane::Feedpoint, ReferencePlane::Radio);
+    expect(linePath.size() == 2 && linePath[0].part.kind == ChainPart::Kind::Line && radio
+            && close(linePath.back().impedances.back(), *radio, 1.0e-9),
+        "Match: a line's path ends where the chain does");
+
+    // Dragging: the inverse finds the value that reaches a target, for every kind.
+    const std::complex<double> before{20.0, -15.0};
+    for (const auto kind : {MatchKind::SeriesInductor, MatchKind::ShuntInductor,
+             MatchKind::SeriesCapacitor, MatchKind::ShuntCapacitor, MatchKind::SeriesResistor,
+             MatchKind::ShuntResistor, MatchKind::Transformer}) {
+        const auto value = kind == MatchKind::SeriesInductor || kind == MatchKind::ShuntInductor ? 0.4e-6
+            : kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor ? 300.0e-12
+            : kind == MatchKind::Transformer ? 2.25 : 40.0;
+        const auto element = part(kind, value);
+        const auto target = through(element, before);
+        auto moved = element;
+        moved.value *= 1.7;
+        const auto found = target ? elementForImpedance(moved, 14.0, before, *target) : std::nullopt;
+        expect(found && std::abs(found->value - value) < 1.0e-9 * value,
+            "Match: dragging to a part's own result gives back its value");
+    }
+    for (const auto kind : {MatchKind::SeriesLine, MatchKind::OpenStub, MatchKind::ShortStub}) {
+        auto element = part(kind, 0.0);
+        element.line = ideal;
+        element.line.lengthMeters = 0.3 * wavelength;
+        const auto target = through(element, before);
+        auto moved = element;
+        moved.line.lengthMeters = 0.26 * wavelength;
+        const auto found = target ? elementForImpedance(moved, 14.0, before, *target) : std::nullopt;
+        expect(found && std::abs(found->line.lengthMeters - 0.3 * wavelength) < 1.0e-9,
+            "Match: dragging a line or stub gives back its length");
+    }
+    // Lengths repeat every half wave: the one nearest the present length is kept.
+    auto longLine = part(MatchKind::SeriesLine, 0.0);
+    longLine.line = ideal;
+    longLine.line.lengthMeters = 0.8 * wavelength;
+    const auto farTarget = through(longLine, before);
+    longLine.line.lengthMeters = 0.75 * wavelength;
+    const auto far = farTarget ? elementForImpedance(longLine, 14.0, before, *farTarget) : std::nullopt;
+    expect(far && std::abs(far->line.lengthMeters - 0.8 * wavelength) < 1.0e-9,
+        "Match: a long line keeps its half-wave turns");
+    expect(!elementForImpedance(part(MatchKind::SeriesInductor, 1.0e-6), 14.0, before,
+               before - std::complex<double>(0.0, 10.0))
+            && !elementForImpedance(part(MatchKind::SeriesResistor, 10.0), 14.0, before, before - 5.0),
+        "Match: a part cannot be dragged the way it cannot go");
+
+    // Stubs stay defined down to length 0: an open one adds nothing, a shorted one shorts.
+    const std::complex<double> antenna{30.0, -20.0};
+    for (const auto& type : {std::string{necwb::model::CustomLineType}, std::string{"RG-213"}}) {
+        auto zeroStub = part(MatchKind::OpenStub, 0.0, MatchPlace::Radio);
+        zeroStub.line = ideal;
+        zeroStub.line.type = type;
+        zeroStub.line.lengthMeters = 0.0;
+        const auto openNetwork = matchElementTwoPort(zeroStub, 14.0);
+        expect(openNetwork && openNetwork->c == 0.0 && openNetwork->a == 1.0
+                && openNetwork->d == 1.0 && openNetwork->b == 0.0,
+            "Match: an open stub of length 0 adds no admittance");
+        FeedChain stubChain;
+        stubChain.line = coax;
+        stubChain.match = {zeroStub};
+        FeedChain lineOnly;
+        lineOnly.line = coax;
+        const auto withStub = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        const auto withoutStub = impedanceAtPlane(lineOnly, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        const auto stubLoss = feedChainLossDb(stubChain, 14.0, 50.0, antenna);
+        const auto lineLoss = feedChainLossDb(lineOnly, 14.0, 50.0, antenna);
+        expect(withStub && withoutStub && close(*withStub, *withoutStub, 1.0e-12) && stubLoss
+                && lineLoss && std::abs(*stubLoss - *lineLoss) < 1.0e-12
+                && chainPath(stubChain, 14.0, 50.0, antenna).size() == 2,
+            "Match: an open stub of length 0 leaves the chain unchanged");
+        zeroStub.line.lengthMeters = 1.0e-9;
+        stubChain.match = {zeroStub};
+        const auto tinyOpen = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(tinyOpen && close(*tinyOpen, *withoutStub, 1.0e-6),
+            "Match: a very short open stub is continuous with length 0");
+
+        // Shorted: the radio sees 0 Ω and a full reflection, with no loss figure and no way
+        // back to the feedpoint, but the chain and its path are still worked out.
+        zeroStub.kind = MatchKind::ShortStub;
+        zeroStub.line.lengthMeters = 0.0;
+        stubChain.match = {zeroStub};
+        const auto shorted = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(shorted && *shorted == 0.0
+                && std::isinf(standingWaveRatio(*shorted, 50.0))
+                && !feedChainLossDb(stubChain, 14.0, 50.0, antenna)
+                && !impedanceAtPlane(stubChain, 14.0, 50.0, 50.0, ReferencePlane::Radio,
+                    ReferencePlane::Feedpoint),
+            "Match: a shorted stub of length 0 shorts the radio end");
+        const auto shortedPath = chainPath(stubChain, 14.0, 50.0, antenna);
+        expect(shortedPath.size() == 2 && shortedPath.back().impedances.back() == 0.0
+                && close(shortedPath.back().impedances.front(), *withoutStub, 1.0e-12),
+            "Match: a shorted stub's path runs from the line's end to the short");
+        zeroStub.line.lengthMeters = 1.0e-9;
+        stubChain.match = {zeroStub};
+        const auto tinyShort = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(tinyShort && std::abs(*tinyShort) < 1.0e-6,
+            "Match: a very short shorted stub is continuous with length 0");
+    }
+    // An open lossless quarter-wave stub is a short too, and dragging an open stub to add no
+    // susceptance takes it to length 0, which still works.
+    auto quarterOpen = part(MatchKind::OpenStub, 0.0);
+    quarterOpen.line = ideal;
+    quarterOpen.line.lengthMeters = wavelength / 4.0;
+    const auto quarterShort = through(quarterOpen, antenna);
+    expect(quarterShort && std::abs(*quarterShort) < 1.0e-9,
+        "Match: an open quarter-wave stub shorts the line");
+    auto dragged = part(MatchKind::OpenStub, 0.0);
+    dragged.line = ideal;
+    dragged.line.lengthMeters = 0.01 * wavelength;
+    const auto shortest = elementForImpedance(dragged, 14.0, antenna, antenna);
+    const auto atShortest = shortest ? through(*shortest, antenna) : std::nullopt;
+    expect(shortest && shortest->line.lengthMeters == 0.0 && atShortest
+            && close(*atShortest, antenna, 1.0e-12),
+        "Match: dragging an open stub to its shortest length keeps the chain");
+}
+
+void testMatchNetworkComments()
+{
+    using namespace necwb::nec;
+    const std::string bare = "GW 1 1 0 0 0 1 0 0 .001\nGE 0\nEX 0 1 1 0 1 0\nEN\n";
+    const std::string lines = "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                              "CM NECWB match feedpoint shunt-c 120pF\n"
+                              "CM NECWB match feedpoint series-c 2.2nF q=1000\n"
+                              "CM NECWB match feedpoint shunt-l 470nH\n"
+                              "CM NECWB match radio series-r 10ohm\n"
+                              "CM NECWB match radio shunt-r 1000ohm\n"
+                              "CM NECWB match radio transformer 2.25:1\n"
+                              "CM NECWB match radio line RG-213 length=3.2m\n"
+                              "CM NECWB match radio open-stub custom z0=50 vf=0.66 length=1.5m\n"
+                              "CM NECWB match radio short-stub custom z0=450 vf=0.91 "
+                              "loss=0.08dB/100ft@10MHz length=12ft\n";
+    const auto deck = lines + "CE\n" + bare;
+    const auto read = readFeedChain(NecParser{}.parse(deck));
+    expect(read.chain && read.issues.empty() && read.chain->match.size() == 10
+            && read.lineNumbers.size() == 10,
+        "Match lines: every kind reads");
+    const auto& match = read.chain->match;
+    expect(std::abs(match[0].value - 1.2e-6) < 1e-18 && match[0].q == 200.0
+            && std::abs(match[1].value - 120e-12) < 1e-21 && !match[1].q
+            && match[4].place == necwb::model::MatchPlace::Radio && match[6].value == 2.25
+            && match[7].line.type == "RG-213" && match[9].line.lengthInFeet
+            && match[9].line.loss.dbPer100Feet == 0.08 && match[8].line.loss.dbPer100Feet == 0.0,
+        "Match lines: values, units, Q, places and lines");
+    expect(withFeedChain(deck, *read.chain) == deck, "Match lines: rewriting changes nothing");
+    expect(withFeedChain(deck, std::nullopt) == bare
+            && withFeedChain(withFeedChain(bare, *read.chain), std::nullopt) == bare,
+        "Match lines: removing the network gives back the deck");
+    expect(necwb::analysis::solverDeckIdentity(deck) == necwb::analysis::solverDeckIdentity(bare),
+        "Match lines: they leave the deck's identity alone");
+    const auto bad = readFeedChain(NecParser{}.parse(
+        "CM NECWB match tuner shunt-c 1pF\nCM NECWB match feedpoint pi 1pF\n"
+        "CM NECWB match feedpoint shunt-c 1uH\nCM NECWB match feedpoint series-r 5ohm q=3\n"
+        "CM NECWB match radio line custom z0=50 vf=1\nCM NECWB match radio series-l\nCE\nEN\n"));
+    expect(bad.issues.size() == 6 && bad.chain && bad.chain->match.empty(),
+        "Match lines: each unreadable line is reported");
+}
+
 void testFeedChainComments()
 {
     using namespace necwb::nec;
@@ -615,7 +879,7 @@ void testFeedChainComments()
             && withFeedChain(withFeedChain(commented, preset), std::nullopt) == commented,
         "Feed lines: a block with its own comments keeps its CE");
     // Other NECWB lines are not feed lines, and are not the solver's either.
-    expect(!readFeedChain(NecParser{}.parse("CM NECWB match series L 1u\nCE\nEN\n")).chain
+    expect(!readFeedChain(NecParser{}.parse("CM NECWB tuner 1 2\nCE\nEN\n")).chain
             && isWorkbenchComment("cm necwb match") && !isWorkbenchComment("CM necwbx")
             && !isWorkbenchComment("CM 40 m NECWB"),
         "Feed lines: other NECWB lines are Workbench's but not the feed's");
@@ -5796,6 +6060,8 @@ auto main() -> int
     testTransmissionLineMath();
     testFeedChainMath();
     testFeedChainComments();
+    testMatchNetwork();
+    testMatchNetworkComments();
 
     if (failures != 0) {
         std::cerr << failures << " test assertion(s) failed\n";

@@ -1,6 +1,8 @@
 #include "ui/analysis/SmithChartView.h"
 
+#include "analysis/FrequencyComparison.h"
 #include "analysis/HistoricalOverlayCompatibility.h"
+#include "analysis/MatchNetwork.h"
 #include "analysis/SmithChart.h"
 #include "ui/DisplayFormat.h"
 #include "ui/analysis/SmithChartWidget.h"
@@ -165,8 +167,8 @@ SmithChartView::SmithChartView(QWidget* parent)
     controls->addWidget(exportButton);
     chart_ = new SmithChartWidget(this);
     chart_->setObjectName(QStringLiteral("smithChart"));
-    chart_->setToolTip(tr("Click a point to select its frequency. Wheel to zoom, drag to pan, "
-                          "double-click to fit."));
+    chart_->setToolTip(tr("Click a point to select its frequency. Drag a match part's handle to "
+                          "change its value. Wheel to zoom, drag to pan, double-click to fit."));
     layout->addWidget(controlRow);
     layout->addWidget(chart_, 1);
 
@@ -189,6 +191,9 @@ SmithChartView::SmithChartView(QWidget* parent)
     connect(atGroup, &QActionGroup::triggered, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
+    chart_->setPathDraggedCallback([this](int part, std::complex<double> target, bool done) {
+        pathDragged(part, target, done);
+    });
     connect(load, &QAction::triggered, this, [this] { if (loadMeasured_) loadMeasured_(); });
     connect(removeMeasured_, &QAction::triggered, this,
         [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
@@ -234,7 +239,9 @@ void SmithChartView::setReferenceImpedance(double ohms)
 
 void SmithChartView::setSelectedFrequency(double frequencyMHz)
 {
+    selectedFrequencyMHz_ = frequencyMHz;
     chart_->setSelectedFrequency(frequencyMHz);
+    refreshPath();
 }
 
 void SmithChartView::setLivePoints(std::vector<analysis::FeedpointResult> points)
@@ -259,6 +266,11 @@ void SmithChartView::setFeedPlanes(analysis::FeedPlanes planes)
     feed_ = std::move(planes);
     refreshPlaneControls();
     refreshSources();
+}
+
+void SmithChartView::setChainEditedCallback(std::function<void(model::FeedChain, bool)> callback)
+{
+    chainEdited_ = std::move(callback);
 }
 
 void SmithChartView::setPlaneChangedCallback(
@@ -520,6 +532,57 @@ void SmithChartView::refreshChart()
     }
     chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_,
         feed_.atRadio() ? tr("at radio") : QString{});
+    refreshPath();
+}
+
+void SmithChartView::refreshPath()
+{
+    path_.clear();
+    const auto fed = fedSource();
+    const auto picked = source_->currentData();
+    const auto pickedOther = !feed_.atRadio() && picked.isValid() && fed
+        && picked.toPoint() != QPoint(fed->first, fed->second);
+    std::optional<std::complex<double>> feedpoint;
+    if (feed_.hasChain() && fed && !pickedOther) {
+        // The live point there, else the run's.
+        const auto at = [this, &fed](const analysis::FeedpointResult& point) {
+            return std::pair{point.wireTag, point.segment} == *fed
+                && nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_);
+        };
+        const auto live = std::ranges::find_if(livePoints_, at);
+        const auto& run = data_->result().feedpoints;
+        const auto solved = std::ranges::find_if(run, at);
+        if (live != livePoints_.end()) feedpoint = live->impedance;
+        else if (solved != run.end()) feedpoint = solved->impedance;
+    }
+    if (feedpoint) {
+        path_ = analysis::chainPath(*feed_.chain, selectedFrequencyMHz_, referenceImpedanceOhms_,
+            *feedpoint);
+    }
+    std::vector<SmithPathPart> parts;
+    for (const auto& segment : path_) {
+        const auto match = segment.part.kind == analysis::ChainPart::Kind::Match;
+        parts.push_back({segment.impedances,
+            match ? QString::number(segment.part.index + 1) : QString{}, match});
+    }
+    chart_->setPath(std::move(parts));
+}
+
+void SmithChartView::pathDragged(int part, std::complex<double> target, bool done)
+{
+    if (part < 0 || static_cast<std::size_t>(part) >= path_.size() || !feed_.chain || !chainEdited_)
+        return;
+    const auto& segment = path_[static_cast<std::size_t>(part)];
+    auto chain = *feed_.chain;
+    if (segment.part.kind != analysis::ChainPart::Kind::Match
+        || segment.part.index >= chain.match.size())
+        return;
+    auto& element = chain.match[segment.part.index];
+    if (const auto moved = analysis::elementForImpedance(element, selectedFrequencyMHz_,
+            segment.impedances.front(), target))
+        element = *moved;
+    // A drag that ends where the part cannot go keeps its last value, and is still written.
+    if (chain != *feed_.chain || done) chainEdited_(std::move(chain), done);
 }
 
 void SmithChartView::exportImage()

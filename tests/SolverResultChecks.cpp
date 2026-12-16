@@ -19,6 +19,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTest>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QApplication>
 #include <QDebug>
@@ -548,6 +549,36 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     }
     application.processEvents();
     const auto smithFits = fitsAt("smithChart");
+
+    // A match part dragged on the chart: the deck takes its new value when the drag ends, and
+    // the Smith chart stays in the center.
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    if (auto* addShuntC = window->findChild<QAction*>(QStringLiteral("matchAdd3"))) addShuntC->trigger();
+    application.processEvents();
+    Q_EMIT views->itemClicked(smithItem);
+    application.processEvents();
+    auto* chart = window->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* fullView = window->findChild<QWidget*>(QStringLiteral("resultFullView"));
+    auto dragged = false;
+    if (chart != nullptr && fullView != nullptr) {
+        chart->grab();
+        const auto handles = chart->property("pathHandlePositions").toList();
+        if (!handles.isEmpty()) {
+            const auto start = handles.front().toPointF().toPoint();
+            QTest::mousePress(chart, Qt::LeftButton, {}, start);
+            QTest::mouseMove(chart, start + QPoint(12, -12));
+            QTest::mouseRelease(chart, Qt::LeftButton, {}, start + QPoint(12, -12));
+            application.processEvents();
+            dragged = deck->toPlainText().contains(QStringLiteral("CM NECWB match feedpoint shunt-c "))
+                && !deck->toPlainText().contains(QStringLiteral("shunt-c 100pF"))
+                && fullView->isVisible() && chart->isVisible() && stale->isHidden();
+        }
+    }
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    if (auto* removePart = window->findChild<QToolButton*>(QStringLiteral("matchRemove"))) removePart->click();
+    application.processEvents();
     auto* swrThumbnail = window->findChild<QWidget*>(QStringLiteral("swrThumbnail"));
     if (swrThumbnail == nullptr) return NECWB_CHECK_FAILURE("SWR thumbnail");
     QTest::mouseClick(swrThumbnail, Qt::LeftButton, {}, QPoint(20, 20));
@@ -573,10 +604,10 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     choose(line, QStringLiteral("None"));
     const auto restored = deck->toPlainText() == QString::fromLatin1(bare) && stale->isHidden();
 
-    if (!blockAdded || !keptCurrent || !smithReady || !smithFits || !swrFits || !saveReady
-        || !savedLength || !restored) {
+    if (!blockAdded || !keptCurrent || !smithReady || !smithFits || !dragged || !swrFits
+        || !saveReady || !savedLength || !restored) {
         qWarning() << "feed chain main window" << ran << blockAdded << keptCurrent << smithReady
-                   << smithFits << swrFits << saveReady << savedLength << restored
+                   << smithFits << dragged << swrFits << saveReady << savedLength << restored
                    << deck->toPlainText() << savedText;
         return NECWB_CHECK_FAILURE("feed chain in the main window");
     }

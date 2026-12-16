@@ -89,7 +89,8 @@ Check reports. Workbench records which group each line and network belongs to.
 
 `SY`, `Z0`, and `ZO` are normalized or removed as appropriate when Workbench creates a
 numeric deck for a strict NEC-2 backend, and so are Workbench's own `CM NECWB` comment
-lines, such as the [feed system](user-guide.md#feed-system). The authored source and
+lines, such as the [feed system](user-guide.md#feed-system) and its
+[matching network](user-guide.md#matching-network). The authored source and
 archived source snapshot retain them.
 
 An expression in a NEC integer field (the leading integer fields of each card: tags,

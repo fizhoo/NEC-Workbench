@@ -20,24 +20,30 @@ class QTextDocument;
 
 namespace necwb::ui {
 
+class MatchNetworkEditor;
+
 // The feed system page of the properties pane, from the model tree's Feed row: a balun or unun
-// (ratio antenna side : radio side, at the feedpoint or the radio end, with a fixed loss) and a
-// line (a preset or custom, its length in feet or meters as the app's length unit). Every change
-// shows at once in the results; it is written to the deck's CM NECWB lines as one Undo step when
-// a field is left, a choice is made, or editing pauses. An edit not yet written marks the deck
-// modified, so Save is offered at once; flush writes it before the deck is saved.
+// (ratio antenna side : radio side, at the feedpoint or the radio end, with a fixed loss), a
+// line (a preset or custom, its length in feet or meters as the app's length unit) and a
+// matching network (MatchNetworkEditor). Every change shows at once in the results; it is
+// written to the deck's CM NECWB lines as one Undo step when a field is left, a choice is made,
+// or editing pauses. An edit not yet written marks the deck modified, so Save is offered at
+// once; flush writes it before the deck is saved.
 class FeedChainEditor final : public QWidget {
 public:
     FeedChainEditor(QTextDocument* deck, QWidget* parent = nullptr);
 
-    // Writes an edit that is waiting for editing to pause.
+    // Writes an edit that is waiting for editing to pause, or for a drag to end.
     void flush();
+    // A chain edited elsewhere, as a matching part dragged on the Smith chart: shown and
+    // previewed at once, and written when done.
+    void setEditedChain(const model::FeedChain& chain, bool done);
 
     // The deck's chain and sources. A chain being edited is kept until it is written.
     void setData(const model::ModelSetup& setup);
     // Feet for imperial display units, meters otherwise.
     void setLengthUnit(model::LengthUnit unit);
-    // Called with the chain as edited, at every change; nothing for no balun and no line.
+    // Called with the chain as edited, at every change; nothing for an empty chain.
     void setPreviewCallback(std::function<void(std::optional<model::FeedChain>)> callback);
     // Called with the chain to write to the deck.
     void setCommitCallback(std::function<void(std::optional<model::FeedChain>)> callback);
@@ -47,8 +53,9 @@ private:
     void showChain(const std::optional<model::FeedChain>& chain);
     void showLength();
     void updateRows();
-    // A value changed: preview it, and write it once editing pauses.
-    void edited();
+    // A value changed: preview it, and write it once editing pauses (or, unscheduled, when
+    // flushed or committed).
+    void edited(bool schedule = true);
     void commit();
     void lineTypePicked();
 
@@ -60,6 +67,8 @@ private:
     double shownLengthValue_{};
     bool feet_{};
     bool updating_{};
+    // A drag on the Smith chart is under way: its chain is written when it ends.
+    bool dragging_{};
     QString lastLineType_;
     QTimer commitTimer_;
     std::function<void(std::optional<model::FeedChain>)> preview_;
@@ -81,6 +90,7 @@ private:
     QDoubleSpinBox* secondLoss_{};
     QDoubleSpinBox* secondLossFrequency_{};
     QComboBox* source_{};
+    MatchNetworkEditor* network_{};
     QLabel* note_{};
 };
 
