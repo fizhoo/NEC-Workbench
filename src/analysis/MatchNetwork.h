@@ -14,8 +14,9 @@ namespace necwb::analysis {
 // A part at a frequency, its effect scaled by fraction (0 none, 1 all) so its path can be
 // drawn: a series part's impedance and a shunt part's admittance scale, a line's length, a
 // transformer's ratio as ratio^fraction. Nothing for a value it cannot have (a part of zero
-// or negative value, a Q of zero or less, a line of unknown type, or a stub with no finite
-// input impedance).
+// or negative value, a Q of zero or less, a line of unknown type or negative length). A stub
+// is defined at every length: an open one of length 0 adds nothing, and a shorted one of length
+// 0 (or any stub that is a short at this frequency) shorts the line, so the radio side sees 0 Ω.
 [[nodiscard]] auto matchElementTwoPort(const model::MatchElement& element, double frequencyMHz,
     double fraction = 1.0) -> std::optional<TwoPort>;
 

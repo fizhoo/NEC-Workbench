@@ -649,7 +649,9 @@ feedpoint → feedpoint-end parts → balun and line → radio-end parts → rad
   or the ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss
   resistance X/Q; **Ideal** for none, Q stays the same at every frequency). A line or stub
   has a **Line** type and **Length**; a Custom one has **Z0**, **VF** and a **Loss** in
-  dB/100 ft scaled as √f, 0 for a lossless line. Changing **At** moves the part next to the
+  dB/100 ft scaled as √f, 0 for a lossless line. A new stub starts 1 m (3 ft) long. At
+  length 0 an open stub does nothing and a shorted one shorts the line: the radio then sees
+  0 Ω, and the strip shows its SWR as ∞. Changing **At** moves the part next to the
   balun and line at its new end.
 
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is

@@ -20,6 +20,7 @@ struct TwoPort {
 [[nodiscard]] auto inputImpedance(const TwoPort& network, std::complex<double> load)
     -> std::optional<std::complex<double>>;
 // The load on port 2 that gives this impedance at port 1: the inverse of inputImpedance.
+// Nothing for a network that gives the same input for every load, such as a shunt short.
 [[nodiscard]] auto loadImpedance(const TwoPort& network, std::complex<double> input)
     -> std::optional<std::complex<double>>;
 // Power into port 1 over power into the load, in dB; nothing for a load that takes no power.

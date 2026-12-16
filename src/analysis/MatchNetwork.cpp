@@ -31,15 +31,23 @@ auto reactive(double reactance, std::optional<double> q) -> std::complex<double>
     return {q ? std::abs(reactance) / *q : 0.0, reactance};
 }
 
-// The stub's input impedance, open or shorted at its far end.
-auto stubImpedance(const model::MatchElement& element, const LineSpec& spec, double frequencyMHz)
-    -> std::optional<std::complex<double>>
+// A stub as a shunt two-port, its admittance scaled by fraction. An open stub's admittance
+// is C/A of its line, a shorted one's D/B: both stay defined down to length 0, where the open
+// stub adds nothing and the shorted one shorts the line (A or B of zero gives an infinite
+// admittance). A short is kept as the chain matrix's limit, {0, 0, 1, 0}, so the impedance
+// beyond it is 0 whatever it is loaded with.
+auto stubTwoPort(const model::MatchElement& element, const LineSpec& spec, double frequencyMHz,
+    double fraction) -> TwoPort
 {
+    if (fraction == 0.0) return {};
     const auto line = lineTwoPort(spec, element.line.lengthMeters, frequencyMHz);
-    const auto numerator = element.kind == model::MatchKind::ShortStub ? line.b : line.a;
-    const auto denominator = element.kind == model::MatchKind::ShortStub ? line.d : line.c;
-    if (std::abs(denominator) == 0.0) return std::nullopt;
-    return numerator / denominator;
+    const auto shorted = element.kind == model::MatchKind::ShortStub;
+    const auto numerator = shorted ? line.d : line.c;
+    const auto denominator = shorted ? line.b : line.a;
+    const auto admittance = fraction * numerator / denominator;
+    if (std::abs(denominator) == 0.0 || !std::isfinite(std::abs(admittance)))
+        return {0.0, 0.0, 1.0, 0.0};
+    return shunt(admittance);
 }
 
 // The phase constant of a line: radians per meter.
@@ -76,9 +84,7 @@ auto matchElementTwoPort(const model::MatchElement& element, double frequencyMHz
         if (!spec || element.line.lengthMeters < 0.0) return std::nullopt;
         if (element.kind == MatchKind::SeriesLine)
             return lineTwoPort(*spec, element.line.lengthMeters * fraction, frequencyMHz);
-        const auto impedance = stubImpedance(element, *spec, frequencyMHz);
-        if (!impedance || std::abs(*impedance) == 0.0) return std::nullopt;
-        return shunt(fraction / *impedance);
+        return stubTwoPort(element, *spec, frequencyMHz, fraction);
     }
     if (!(element.value > 0.0) || !std::isfinite(element.value)) return std::nullopt;
     switch (element.kind) {

@@ -698,6 +698,80 @@ void testMatchNetwork()
                before - std::complex<double>(0.0, 10.0))
             && !elementForImpedance(part(MatchKind::SeriesResistor, 10.0), 14.0, before, before - 5.0),
         "Match: a part cannot be dragged the way it cannot go");
+
+    // Stubs stay defined down to length 0: an open one adds nothing, a shorted one shorts.
+    const std::complex<double> antenna{30.0, -20.0};
+    for (const auto& type : {std::string{necwb::model::CustomLineType}, std::string{"RG-213"}}) {
+        auto zeroStub = part(MatchKind::OpenStub, 0.0, MatchPlace::Radio);
+        zeroStub.line = ideal;
+        zeroStub.line.type = type;
+        zeroStub.line.lengthMeters = 0.0;
+        const auto openNetwork = matchElementTwoPort(zeroStub, 14.0);
+        expect(openNetwork && openNetwork->c == 0.0 && openNetwork->a == 1.0
+                && openNetwork->d == 1.0 && openNetwork->b == 0.0,
+            "Match: an open stub of length 0 adds no admittance");
+        FeedChain stubChain;
+        stubChain.line = coax;
+        stubChain.match = {zeroStub};
+        FeedChain lineOnly;
+        lineOnly.line = coax;
+        const auto withStub = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        const auto withoutStub = impedanceAtPlane(lineOnly, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        const auto stubLoss = feedChainLossDb(stubChain, 14.0, 50.0, antenna);
+        const auto lineLoss = feedChainLossDb(lineOnly, 14.0, 50.0, antenna);
+        expect(withStub && withoutStub && close(*withStub, *withoutStub, 1.0e-12) && stubLoss
+                && lineLoss && std::abs(*stubLoss - *lineLoss) < 1.0e-12
+                && chainPath(stubChain, 14.0, 50.0, antenna).size() == 2,
+            "Match: an open stub of length 0 leaves the chain unchanged");
+        zeroStub.line.lengthMeters = 1.0e-9;
+        stubChain.match = {zeroStub};
+        const auto tinyOpen = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(tinyOpen && close(*tinyOpen, *withoutStub, 1.0e-6),
+            "Match: a very short open stub is continuous with length 0");
+
+        // Shorted: the radio sees 0 Ω and a full reflection, with no loss figure and no way
+        // back to the feedpoint, but the chain and its path are still worked out.
+        zeroStub.kind = MatchKind::ShortStub;
+        zeroStub.line.lengthMeters = 0.0;
+        stubChain.match = {zeroStub};
+        const auto shorted = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(shorted && *shorted == 0.0
+                && std::isinf(standingWaveRatio(*shorted, 50.0))
+                && !feedChainLossDb(stubChain, 14.0, 50.0, antenna)
+                && !impedanceAtPlane(stubChain, 14.0, 50.0, 50.0, ReferencePlane::Radio,
+                    ReferencePlane::Feedpoint),
+            "Match: a shorted stub of length 0 shorts the radio end");
+        const auto shortedPath = chainPath(stubChain, 14.0, 50.0, antenna);
+        expect(shortedPath.size() == 2 && shortedPath.back().impedances.back() == 0.0
+                && close(shortedPath.back().impedances.front(), *withoutStub, 1.0e-12),
+            "Match: a shorted stub's path runs from the line's end to the short");
+        zeroStub.line.lengthMeters = 1.0e-9;
+        stubChain.match = {zeroStub};
+        const auto tinyShort = impedanceAtPlane(stubChain, 14.0, 50.0, antenna,
+            ReferencePlane::Feedpoint, ReferencePlane::Radio);
+        expect(tinyShort && std::abs(*tinyShort) < 1.0e-6,
+            "Match: a very short shorted stub is continuous with length 0");
+    }
+    // An open lossless quarter-wave stub is a short too, and dragging an open stub to add no
+    // susceptance takes it to length 0, which still works.
+    auto quarterOpen = part(MatchKind::OpenStub, 0.0);
+    quarterOpen.line = ideal;
+    quarterOpen.line.lengthMeters = wavelength / 4.0;
+    const auto quarterShort = through(quarterOpen, antenna);
+    expect(quarterShort && std::abs(*quarterShort) < 1.0e-9,
+        "Match: an open quarter-wave stub shorts the line");
+    auto dragged = part(MatchKind::OpenStub, 0.0);
+    dragged.line = ideal;
+    dragged.line.lengthMeters = 0.01 * wavelength;
+    const auto shortest = elementForImpedance(dragged, 14.0, antenna, antenna);
+    const auto atShortest = shortest ? through(*shortest, antenna) : std::nullopt;
+    expect(shortest && shortest->line.lengthMeters == 0.0 && atShortest
+            && close(*atShortest, antenna, 1.0e-12),
+        "Match: dragging an open stub to its shortest length keeps the chain");
 }
 
 void testMatchNetworkComments()
