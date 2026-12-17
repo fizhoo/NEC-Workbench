@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -77,6 +78,7 @@ void SmithChartWidget::filter()
     shownLive_.clear();
     std::ranges::copy_if(live_, std::back_inserter(shownLive_),
         [this](const auto& live) { return inRange(live.point.frequencyMHz); });
+    fitted_.reset();
     hovered_.reset();
     setProperties();
     update();
@@ -143,10 +145,12 @@ auto SmithChartWidget::exportImage() -> QPixmap
     auto live = std::exchange(live_, {});
     auto shownLive = std::exchange(shownLive_, {});
     auto hovered = std::exchange(hovered_, std::nullopt);
+    auto fitted = std::exchange(fitted_, std::nullopt);
     const auto image = grab();
     live_ = std::move(live);
     shownLive_ = std::move(shownLive);
     hovered_ = hovered;
+    fitted_ = fitted;
     update();
     return image;
 }
@@ -285,8 +289,14 @@ void SmithChartWidget::layoutChart()
     }
 }
 
-// Everything in range: the model, the overlay, the measured file and the live points.
 auto SmithChartWidget::fittedView() const -> analysis::SmithView
+{
+    if (!fitted_) fitted_ = computeFittedView();
+    return *fitted_;
+}
+
+// Everything in range: the model, the overlay, the measured file and the live points.
+auto SmithChartWidget::computeFittedView() const -> analysis::SmithView
 {
     std::vector<std::complex<double>> reflections;
     for (const auto& trace : shown_) {
@@ -556,9 +566,15 @@ auto SmithChartWidget::nearestMeasured(const SmithTrace& trace) const -> const S
 {
     if (!trace.measured || trace.points.empty() || !std::isfinite(selectedFrequencyMHz_))
         return nullptr;
-    return &*std::ranges::min_element(trace.points, {}, [this](const auto& point) {
-        return std::abs(point.frequencyMHz - selectedFrequencyMHz_);
-    });
+    // The points ascend: the nearest is the first at or above At:, or the one before it.
+    const auto above = std::ranges::lower_bound(trace.points, selectedFrequencyMHz_, {},
+        &SmithPoint::frequencyMHz);
+    if (above == trace.points.begin()) return &*above;
+    const auto below = std::prev(above);
+    if (above == trace.points.end()
+        || selectedFrequencyMHz_ - below->frequencyMHz <= above->frequencyMHz - selectedFrequencyMHz_)
+        return &*below;
+    return &*above;
 }
 
 // A diamond ring at the measured point nearest At:, when it is in range.

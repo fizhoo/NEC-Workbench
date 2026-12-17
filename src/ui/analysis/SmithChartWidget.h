@@ -31,7 +31,8 @@ struct SmithTrace {
     std::vector<SmithPoint> points;
     bool reference{};
     // The measured .s1p file: read out on hover and at the nearest point to At:, never
-    // selected, since its frequencies are not the model's.
+    // selected, since its frequencies are not the model's. Its points are in ascending
+    // frequency, as the file's are.
     bool measured{};
 };
 
@@ -61,6 +62,7 @@ public:
         double referenceImpedanceOhms, const QString& plane = {});
     // Nothing: every frequency.
     void setRange(std::optional<analysis::FrequencySpan> range);
+    [[nodiscard]] auto range() const -> std::optional<analysis::FrequencySpan> { return range_; }
     void setSelectedFrequency(double frequencyMHz);
     void setSwrCircle(double swr);
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
@@ -94,8 +96,10 @@ private:
     };
 
     void filter();
-    void layoutChart();
+    // The fitted view of the points in range, worked out once after they change.
     [[nodiscard]] auto fittedView() const -> analysis::SmithView;
+    [[nodiscard]] auto computeFittedView() const -> analysis::SmithView;
+    void layoutChart();
     [[nodiscard]] auto pixelsPerUnit() const -> double;
     [[nodiscard]] auto toScreen(std::complex<double> reflection) const -> QPointF;
     [[nodiscard]] auto fromScreen(QPointF position) const -> std::complex<double>;
@@ -141,6 +145,7 @@ private:
     // The unit circle's radius in pixels at the whole chart.
     double radius_{100.0};
     analysis::SmithView view_;
+    mutable std::optional<analysis::SmithView> fitted_;
     bool fitPending_{};
     std::optional<QPointF> panFrom_;
     std::optional<SmithPoint> hovered_;

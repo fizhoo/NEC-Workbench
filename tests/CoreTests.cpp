@@ -988,6 +988,48 @@ void testTouchstoneParsing()
         "Touchstone: R without a value is refused");
     expect(refused("# MHz S XY R 50\n", "unknown option"),
         "Touchstone: an unknown option is refused");
+
+    // Converted values must stay finite: a unit or dB conversion can overflow a value that
+    // was finite as written.
+    expect(refused("# MHz S MA R 50\n14 -0.5 0\n", "Line 2: the magnitude is negative"),
+        "Touchstone: a negative MA magnitude is refused with its line number");
+    expect(refused("# GHz S RI R 50\n1e306 0 0\n", "Line 2: the frequency is out of range"),
+        "Touchstone: a frequency that overflows in MHz is refused");
+    expect(refused("# MHz S DB R 50\n14 7000 0\n", "Line 2: the magnitude is out of range"),
+        "Touchstone: a dB magnitude that overflows is refused");
+    expect(refused("# MHz S MA R 50\n14 0.5 1.5e308\n", "Line 2: the angle is out of range"),
+        "Touchstone: an angle that overflows in radians is refused");
+    expect(refused("# MHz S RI R 50\n14 nan 0\n", "Line 2: \"nan\" is not a number")
+            && refused("# MHz S RI R 50\n14 0 inf\n", "Line 2: \"inf\" is not a number")
+            && refused("# MHz S RI R 50\n14 0 1e999\n", "Line 2: \"1e999\" is not a number"),
+        "Touchstone: NaN, infinity and an out-of-range number are refused");
+    const auto huge = parseTouchstoneS1p("# MHz S MA R 50\n14 1e300 45\n");
+    expect(huge.file && std::isfinite(huge.file->points[0].reflection.real())
+            && std::isfinite(huge.file->points[0].reflection.imag()),
+        "Touchstone: a large but finite reflection is kept finite");
+
+    // LF, CR LF and CR alone all end a line, and line numbers count each of them.
+    for (const auto& [newline, name] : {std::pair{"\n", "LF"}, std::pair{"\r\n", "CRLF"},
+             std::pair{"\r", "CR"}}) {
+        const auto join = [newline](std::initializer_list<std::string_view> lines) {
+            std::string text;
+            for (const auto line : lines) text.append(line).append(newline);
+            return text;
+        };
+        const auto parse = parseTouchstoneS1p(join({"! export", "# MHz S RI R 75", "", "14 0.1 0.2",
+            "14.1 0.3 -0.4 ! last"}));
+        expect(parse.file && parse.file->referenceImpedanceOhms == 75.0
+                && parse.file->points.size() == 2
+                && close(parse.file->points[1].frequencyMHz, 14.1)
+                && closeComplex(parse.file->points[1].reflection, {0.3, -0.4}),
+            (std::string("Touchstone: ") + name + " line endings are read").c_str());
+        expect(refused(join({"# MHz S RI R 50", "", "14 0 0", "13 0 0"}),
+                   "Line 4: frequencies must increase"),
+            (std::string("Touchstone: ") + name + " line endings keep the line numbers").c_str());
+    }
+    const auto unterminated = parseTouchstoneS1p("# MHz S RI R 50\r14 0.1 0\r\n15 0.2 0");
+    expect(unterminated.file && unterminated.file->points.size() == 2,
+        "Touchstone: mixed line endings and no final newline are read");
     expect(refused("14 0 0\n# MHz S RI R 50\n", "must come before"),
         "Touchstone: an option line after the data is refused");
     expect(refused("! only comments\n# MHz S RI R 50\n", "no data points"),

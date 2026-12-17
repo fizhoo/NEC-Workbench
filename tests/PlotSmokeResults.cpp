@@ -1896,8 +1896,9 @@ auto smithRangeAndZoom(QApplication& application) -> int
     const auto resetOnFilter = property("viewFitted").toBool()
         && property("zoomScale").toDouble() == allScale && property("gridLabelCount").toInt() > 0;
 
-    // Custom… asks for a range; Cancel keeps the one shown.
+    // Custom… asks for a range, starting from the one shown; Cancel keeps the one shown.
     QObject answering;
+    std::pair<double, double> offeredRange{-1.0, -1.0};
     const std::function<void(double, double, bool, int)> answer
         = [&](double start, double stop, bool accept, int tries) {
               QTimer::singleShot(30, &answering, [&, start, stop, accept, tries] {
@@ -1906,12 +1907,31 @@ auto smithRangeAndZoom(QApplication& application) -> int
                       if (tries > 0) answer(start, stop, accept, tries - 1);
                       return;
                   }
+                  offeredRange = {
+                      dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStart"))->value(),
+                      dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStop"))->value()};
                   dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStart"))->setValue(start);
                   dialog->findChild<QDoubleSpinBox*>(QStringLiteral("smithRangeStop"))->setValue(stop);
                   if (accept) dialog->accept();
                   else dialog->reject();
               });
           };
+    // From 20 m, zoomed in: the dialog starts at 20 m, and Cancel goes back to 20 m at the
+    // same zoom. Picking the band shown again keeps the zoom too.
+    pick(QStringLiteral("20 m"));
+    wheel(QPointF(chart->width() / 2.0, chart->height() / 2.0), 240);
+    const auto bandZoom = property("zoomScale").toDouble();
+    const auto bandCentre = property("viewCenter").toPointF();
+    answer(7.0, 7.3, false, 30);
+    pick(QStringLiteral("choose"));
+    const auto startsFromShown = offeredRange == std::pair{14.0, 14.35};
+    const auto cancelKeepsZoom = range->currentText() == QStringLiteral("20 m")
+        && property("pointCount").toInt() == 2 && property("zoomScale").toDouble() == bandZoom
+        && property("viewCenter").toPointF() == bandCentre && !property("viewFitted").toBool();
+    pick(QStringLiteral("20 m"));
+    const auto sameKeepsZoom = property("zoomScale").toDouble() == bandZoom
+        && property("viewCenter").toPointF() == bandCentre;
+    pick(QStringLiteral("All"));
     answer(7.0, 7.3, false, 30);
     pick(QStringLiteral("choose"));
     const auto cancelKept = range->currentText() == QStringLiteral("All")
@@ -1972,7 +1992,10 @@ auto smithRangeAndZoom(QApplication& application) -> int
         std::pair{"click selects zoomed", clickSelects}, std::pair{"drag pans", panned},
         std::pair{"Fit fits", fitFits}, std::pair{"Fit again whole", fitWhole},
         std::pair{"double-click fits", doubleFits}, std::pair{"double-click whole", doubleWhole},
-        std::pair{"filter resets zoom", resetOnFilter}, std::pair{"custom cancelled", cancelKept},
+        std::pair{"filter resets zoom", resetOnFilter},
+        std::pair{"custom starts from shown", startsFromShown},
+        std::pair{"cancel keeps band and zoom", cancelKeepsZoom},
+        std::pair{"same band keeps zoom", sameKeepsZoom}, std::pair{"custom cancelled", cancelKept},
         std::pair{"custom range", custom}, std::pair{"export names range", exported},
         std::pair{"other model all", otherAll}, std::pair{"range remembered", remembered},
         std::pair{"other model's range waits", otherRemembered},
@@ -2014,6 +2037,8 @@ auto measuredFile(QApplication& application) -> int
         "14.3 0.1 0.1\n");
     const auto impedancePath = write("dipole-z.s1p", "# MHz Z RI R 50\n14.1 50 0\n");
     const auto onePath = write("one.s1p", "# MHz S RI R 50\n14.1 0.2 0\n");
+    // Lines ended by CR alone, as some analyzers save them.
+    const auto crPath = write("cr.s1p", "# MHz S RI R 50\r14.1 0.2 0\r14.2 0.1 0\r");
     const auto modelPath = folder.filePath(QStringLiteral("dipole.nec"));
     const auto paint = [](QWidget& widget) {
         QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
@@ -2076,6 +2101,9 @@ auto measuredFile(QApplication& application) -> int
     const auto refusal = results.loadMeasured(impedancePath);
     const auto refused = refusal.contains(QStringLiteral("Z-parameters")) && results.measured()
         && results.measured()->path == measuredPath;
+    const auto crError = results.loadMeasured(crPath);
+    const auto crRead = crError.isEmpty() && results.measured()
+        && results.measured()->points.size() == 2;
     // A file of one point gets a marker of its own.
     results.showView(necwb::ui::ResultView::SmithChart);
     application.processEvents();
@@ -2118,7 +2146,8 @@ auto measuredFile(QApplication& application) -> int
     const std::array checks{std::pair{"drawn whole", drawnWhole}, std::pair{"follows At:", followsAt},
         std::pair{"marker moved", markerMoved}, std::pair{"thumbnail SWR", thumbnailSwr},
         std::pair{"full SWR", fullSwrShown}, std::pair{"reloaded", reloaded},
-        std::pair{"refused", refused}, std::pair{"lone point", lonePoint},
+        std::pair{"refused", refused}, std::pair{"CR line endings", crRead},
+        std::pair{"lone point", lonePoint},
         std::pair{"removed", removed}, std::pair{"gone forgotten", goneForgotten},
         std::pair{"session only", sessionOnly}, std::pair{"saved remembers", savedRemembers},
         std::pair{"overwrite forgets", overwriteForgets}};

@@ -30,7 +30,7 @@ constexpr qint64 MaximumFileBytes = 16 * 1024 * 1024;
 auto MeasuredData::load(const QString& path, QString& error) -> Pointer
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         error = file.errorString();
         return nullptr;
     }

@@ -50,11 +50,25 @@ auto refuse(std::size_t line, const std::string& message) -> TouchstoneParse
     return {std::nullopt, "Line " + std::to_string(line) + ": " + message};
 }
 
-auto toReflection(Format format, double first, double second) -> std::complex<double>
+auto finite(std::complex<double> value) -> bool
 {
-    if (format == Format::RealImaginary) return {first, second};
-    const auto magnitude = format == Format::DecibelAngle ? std::pow(10.0, first / 20.0) : first;
-    return std::polar(magnitude, second * std::numbers::pi / 180.0);
+    return std::isfinite(value.real()) && std::isfinite(value.imag());
+}
+
+// The next line and the rest of the text; a line ends at LF, CR LF or a lone CR, as the
+// format allows all three.
+auto nextLine(std::string_view& text) -> std::string_view
+{
+    const auto end = text.find_first_of("\r\n");
+    const auto line = text.substr(0, end);
+    if (end == std::string_view::npos) {
+        text = {};
+    } else {
+        const auto skip = text[end] == '\r' && end + 1 < text.size() && text[end + 1] == '\n'
+            ? 2 : 1;
+        text.remove_prefix(end + skip);
+    }
+    return line;
 }
 
 }
@@ -67,9 +81,7 @@ auto parseTouchstoneS1p(std::string_view text) -> TouchstoneParse
     auto optionsRead = false;
     std::size_t lineNumber = 0;
     while (!text.empty()) {
-        const auto end = text.find('\n');
-        auto line = text.substr(0, end);
-        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        auto line = nextLine(text);
         ++lineNumber;
         if (const auto comment = line.find('!'); comment != std::string_view::npos)
             line = line.substr(0, comment);
@@ -127,11 +139,25 @@ auto parseTouchstoneS1p(std::string_view text) -> TouchstoneParse
                 return refuse(lineNumber, "\"" + std::string(parts[index]) + "\" is not a number");
             values[index] = *value;
         }
+        // Each value is finite as read, but a unit or dB conversion can still overflow.
         const auto frequency = values[0] * megahertzPerUnit;
+        if (!std::isfinite(frequency)) return refuse(lineNumber, "the frequency is out of range");
         if (frequency < 0.0) return refuse(lineNumber, "the frequency is negative");
         if (!file.points.empty() && frequency <= file.points.back().frequencyMHz)
             return refuse(lineNumber, "frequencies must increase from line to line");
-        file.points.push_back({frequency, toReflection(format, values[1], values[2])});
+        auto reflection = std::complex<double>{values[1], values[2]};
+        if (format != Format::RealImaginary) {
+            const auto magnitude = format == Format::DecibelAngle
+                ? std::pow(10.0, values[1] / 20.0) : values[1];
+            if (magnitude < 0.0) return refuse(lineNumber, "the magnitude is negative");
+            if (!std::isfinite(magnitude))
+                return refuse(lineNumber, "the magnitude is out of range");
+            const auto radians = values[2] * std::numbers::pi / 180.0;
+            if (!std::isfinite(radians)) return refuse(lineNumber, "the angle is out of range");
+            reflection = std::polar(magnitude, radians);
+        }
+        if (!finite(reflection)) return refuse(lineNumber, "the reflection is out of range");
+        file.points.push_back({frequency, reflection});
     }
     if (file.points.empty()) return {std::nullopt, "The file has no data points."};
     return {std::move(file), {}};
