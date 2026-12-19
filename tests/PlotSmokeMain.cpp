@@ -118,6 +118,15 @@ auto main(int argc, char* argv[]) -> int
         if (!QStandardPaths::writableLocation(location).startsWith(root.path()))
             return NECWB_SMOKE_FAILURE("standard paths inside the group folder");
     }
+    // Where the application data stays outside it (Qt's test mode keeps a persistent folder
+    // per application there), the run store's records would outlive the group: empty that
+    // folder before and after, as each group expects to start with no runs.
+    const auto dataFolder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto dataOutside = !dataFolder.startsWith(root.path());
+    if (dataOutside) QDir(dataFolder).removeRecursively();
+    const auto removeData = qScopeGuard([dataOutside, &dataFolder] {
+        if (dataOutside) QDir(dataFolder).removeRecursively();
+    });
 
     // Every step runs; a failed step reports its first failed check and the group goes on.
     QStringList failed;
