@@ -34,7 +34,8 @@ class FeedChainEditor final : public QWidget {
 public:
     FeedChainEditor(QTextDocument* deck, QWidget* parent = nullptr);
 
-    // Writes an edit that is waiting for editing to pause, or for a drag to end.
+    // Writes an edit that is waiting for editing to pause. A drag under way is left to finish:
+    // the chain it began from is written instead, and Escape then goes back to that.
     void flush();
     // A chain edited elsewhere, as a matching part dragged on the Smith chart: shown and
     // previewed at each step, and written once when done, as one Undo step. Cancelled, or done

@@ -110,6 +110,8 @@ private:
     double selectedFrequencyMHz_{};
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
+    // The chain a drag under way began from.
+    std::optional<model::FeedChain> dragStart_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;

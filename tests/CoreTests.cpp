@@ -951,6 +951,109 @@ void testFeedChainComments()
 // A feed or match line Workbench cannot read, as one written by a newer version, is never
 // changed or dropped when the Feed page writes the chain; the other lines change as little as
 // they can, a line that says the same keeping its own text.
+// Lines written by hand, in another order or more than once: an edit changes only the line that
+// says what changed, and leaves the rest as they were written, in place.
+void testFeedChainHandWritten()
+{
+    using namespace necwb::nec;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const std::string shunt = "cm necwb match RADIO shunt-c 120pf\n";
+    const std::string unknown = "CM NECWB feed tuner auto\n";
+    const std::string balun = "CM NECWB feed balun 4:1 at=feedpoint\n";
+    const std::string line = "CM NECWB feed line RG-213 length=66ft\n";
+    const auto read = [](const std::string& deck) { return readFeedChain(NecParser{}.parse(deck)); };
+
+    // Matching part first, then an unknown line, then the feed items.
+    const auto deck = shunt + unknown + balun + line + tail;
+    auto chain = *read(deck).chain;
+    expect(withFeedChain(deck, chain) == deck, "Feed hand-written: the same chain changes nothing");
+    auto ratio = chain;
+    ratio.balun->ratio = 9.0;
+    expect(withFeedChain(deck, ratio)
+            == shunt + unknown + "CM NECWB feed balun 9:1 at=feedpoint\n" + line + tail,
+        "Feed hand-written: a new balun ratio changes the balun line only");
+    auto ahead = chain;
+    ahead.match.insert(ahead.match.begin(),
+        {MatchKind::SeriesInductor, MatchPlace::Radio, 1.2e-6, std::nullopt, {}});
+    const auto aheadDeck = withFeedChain(deck, ahead);
+    expect(aheadDeck == "CM NECWB match radio series-l 1.2uH\n" + shunt + unknown + balun + line + tail
+            && read(aheadDeck).chain == ahead,
+        "Feed hand-written: a part added ahead of another goes before it, in the chain's order");
+    auto behind = chain;
+    behind.match.push_back({MatchKind::SeriesInductor, MatchPlace::Radio, 1.2e-6, std::nullopt, {}});
+    expect(withFeedChain(deck, behind)
+            == shunt + "CM NECWB match radio series-l 1.2uH\n" + unknown + balun + line + tail,
+        "Feed hand-written: a part added behind another goes after it");
+    auto noLine = chain;
+    noLine.line.reset();
+    noLine.balun->place = necwb::model::BalunPlace::Radio;
+    expect(withFeedChain(deck, noLine) == shunt + unknown + "CM NECWB feed balun 4:1 at=radio\n" + tail,
+        "Feed hand-written: removing one item and changing another leaves the rest in place");
+
+    // The same part twice, an unknown line between: the one changed is the one rewritten.
+    const auto twice = "CM NECWB match radio shunt-c 120pF\n" + unknown
+        + "CM NECWB match radio shunt-c 0.12nF\n" + tail;
+    auto pair = *read(twice).chain;
+    expect(withFeedChain(twice, pair) == twice,
+        "Feed hand-written: equal parts, each spelled its own way, are kept as written");
+    auto second = pair;
+    second.match[1].value = 150e-12;
+    expect(withFeedChain(twice, second) == "CM NECWB match radio shunt-c 120pF\n" + unknown
+            + "CM NECWB match radio shunt-c 150pF\n" + tail,
+        "Feed hand-written: changing the second of two equal parts rewrites the second");
+    auto firstChanged = pair;
+    firstChanged.match[0].value = 150e-12;
+    expect(withFeedChain(twice, firstChanged) == "CM NECWB match radio shunt-c 150pF\n" + unknown
+            + "CM NECWB match radio shunt-c 0.12nF\n" + tail,
+        "Feed hand-written: changing the first of two equal parts rewrites the first");
+    auto one = pair;
+    one.match.pop_back();
+    const auto oneDeck = withFeedChain(twice, one);
+    expect(read(oneDeck).chain == one && oneDeck.find(unknown) != std::string::npos,
+        "Feed hand-written: removing one of two equal parts leaves one, and the unknown line");
+
+    // A feed item declared twice: the last one counts, so an edit rewrites that one, and the
+    // first is left as written; removing the item removes both.
+    const auto declaredTwice = balun + unknown + "CM NECWB feed balun 9:1\n" + line + tail;
+    auto last = *read(declaredTwice).chain;
+    expect(last.balun && last.balun->ratio == 9.0 && withFeedChain(declaredTwice, last) == declaredTwice,
+        "Feed hand-written: a balun declared twice reads the last, and writing it changes nothing");
+    auto sixteen = last;
+    sixteen.balun->ratio = 16.0;
+    const auto sixteenDeck = withFeedChain(declaredTwice, sixteen);
+    expect(sixteenDeck == balun + unknown + "CM NECWB feed balun 16:1 at=feedpoint\n" + line + tail
+            && read(sixteenDeck).chain == sixteen,
+        "Feed hand-written: the balun declared last is the one rewritten");
+    auto none = last;
+    none.balun.reset();
+    expect(withFeedChain(declaredTwice, none) == unknown + line + tail,
+        "Feed hand-written: removing a balun declared twice removes both lines");
+
+    // A loss line for a preset line has no effect and is reported; an edit leaves it as it is,
+    // and a custom line takes it over.
+    const std::string loss = "CM NECWB feed loss 1.1dB/100ft@10MHz\n";
+    const auto stray = balun + line + loss + tail;
+    const auto strayRead = read(stray);
+    auto presetEdit = *strayRead.chain;
+    presetEdit.balun->ratio = 9.0;
+    const auto presetDeck = withFeedChain(stray, presetEdit);
+    expect(strayRead.issues.size() == 1 && withFeedChain(stray, *strayRead.chain) == stray
+            && presetDeck == "CM NECWB feed balun 9:1 at=feedpoint\n" + line + loss + tail
+            && read(presetDeck).issues.size() == 1,
+        "Feed hand-written: a loss line a preset line ignores is kept, and still reported");
+    auto custom = *strayRead.chain;
+    custom.line->type = necwb::model::CustomLineType;
+    custom.line->characteristicImpedanceOhms = 75.0;
+    custom.line->loss = {2.0, 10.0};
+    const auto customDeck = withFeedChain(stray, custom);
+    const auto customRead = read(customDeck);
+    expect(customRead.issues.empty() && customRead.chain == custom
+            && customDeck.find(loss) == std::string::npos && customDeck.find(balun) == 0,
+        "Feed hand-written: a custom line rewrites the ignored loss line instead of adding one");
+}
+
 void testFeedChainUnknownLines()
 {
     using namespace necwb::nec;
@@ -989,9 +1092,9 @@ void testFeedChainUnknownLines()
     auto first = chain;
     first.match.insert(first.match.begin(),
         {MatchKind::SeriesInductor, MatchPlace::Feedpoint, 1.2e-6, std::nullopt, {}});
-    expect(withFeedChain(deck, first) == "CM dipole\n" + balun + line
-                + "CM NECWB match feedpoint series-l 1.2uH\n" + newer + shunt + unknown + tail,
-        "Feed unknown lines: a part added between two goes right after the one before it");
+    expect(withFeedChain(deck, first) == "CM dipole\n" + balun + line + newer
+                + "CM NECWB match feedpoint series-l 1.2uH\n" + shunt + unknown + tail,
+        "Feed unknown lines: a part added ahead of the first goes right before it");
     expect(withFeedChain(deck, std::nullopt) == "CM dipole\n" + newer + unknown + tail,
         "Feed unknown lines: removing the chain keeps the lines it cannot read, and the CE");
     // Removing a line before an unknown one keeps the unknown one where it was among the rest.
@@ -6225,6 +6328,7 @@ auto main() -> int
     testSmithView();
     testOverlayFeedpointMatching();
     testFeedChainUnknownLines();
+    testFeedChainHandWritten();
     testTouchstoneParsing();
     testTransmissionLineMath();
     testFeedChainMath();

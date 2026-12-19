@@ -2637,7 +2637,9 @@ auto matchingDragSafety(QApplication& application) -> int
     necwb::model::ModelSetup setup;
     setup.feedChain = chain;
     auto commits = 0;
+    std::optional<necwb::model::FeedChain> previewed;
     editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
+        previewed = shown;
         results.setFeedChain(std::move(shown));
     });
     editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
@@ -2731,19 +2733,139 @@ auto matchingDragSafety(QApplication& application) -> int
     editor.setEditedChain(*setup.feedChain, ChainEditStage::Done);
     const auto sameNoCommit = nudgedModified && commits == 2 && !deck.isModified();
 
+    // Each check below starts from this chain, written and saved.
+    const auto reset = [&](const necwb::model::FeedChain& start) {
+        setup.feedChain = start;
+        editor.setData(setup);
+        results.setFeedChain(start);
+        deck.setModified(false);
+        application.processEvents();
+        commits = 0;
+    };
+
+    // Pressed off the handle's centre, dragged away and back to the very press point, then
+    // released: the part is as it was, exactly, and nothing is written; with lossy parts too.
+    const auto roundTrip = [&](int index) {
+        paint();
+        const auto at = chart->property("pathHandlePositions").toList().value(index).toPointF()
+            .toPoint() + QPoint(5, 4);
+        QTest::mousePress(chart, Qt::LeftButton, {}, at);
+        QTest::mouseMove(chart, at + QPoint(0, -15));
+        QTest::mouseMove(chart, at + QPoint(-10, -30));
+        application.processEvents();
+        const auto changed = previewed && setup.feedChain && *previewed != *setup.feedChain;
+        QTest::mouseMove(chart, at);
+        QTest::mouseRelease(chart, Qt::LeftButton, {}, at);
+        application.processEvents();
+        return changed && commits == 0 && !deck.isModified() && previewed == setup.feedChain;
+    };
+    reset(chain);
+    const auto idealBack = roundTrip(2) && roundTrip(1) && swr->text() == matched;
+    auto lossy = chain;
+    lossy.match[1].q = 120.0;
+    lossy.match[2].q = 400.0;
+    reset(lossy);
+    const auto lossyBack = roundTrip(2) && roundTrip(1) && setup.feedChain == lossy;
+    // Just pressing the handle off its centre and moving a few pixels moves the part a few
+    // pixels' worth, not to the pointer.
+    reset(chain);
+    const auto offCentre = handle().toPoint() + QPoint(5, 4);
+    QTest::mousePress(chart, Qt::LeftButton, {}, offCentre);
+    QTest::mouseMove(chart, offCentre + QPoint(0, -2 * threshold));
+    application.processEvents();
+    // A shunt C's end moves on its conductance circle, so a little to the side of a straight
+    // move; it no longer jumps the grip's offset to the pointer.
+    const auto gripped = handle() - (origin + QPointF(0, -2 * threshold));
+    const auto toPointer = handle() - QPointF(offCentre + QPoint(0, -2 * threshold));
+    const auto keepsGrip = std::hypot(gripped.x(), gripped.y()) < 2.5
+        && std::hypot(toPointer.x(), toPointer.y()) > 5.0;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, offCentre + QPoint(0, -2 * threshold));
+    application.processEvents();
+
+    // Saved during a drag, as Ctrl+S with the button held: the deck is saved without the drag,
+    // which carries on; Escape then goes back to the saved deck, and a release writes one step.
+    const auto save = [&] {
+        editor.flush();
+        deck.setModified(false);
+    };
+    reset(chain);
+    auto end = drag(QPoint(0, -25));
+    save();
+    const auto savedWithoutDrag = commits == 0 && setup.feedChain == chain && !near(handle(), origin);
+    QTest::mouseMove(chart, end + QPoint(0, -10));
+    application.processEvents();
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end + QPoint(0, -10));
+    application.processEvents();
+    const auto saveThenEscape = savedWithoutDrag && commits == 0 && !deck.isModified()
+        && near(handle(), origin) && previewed == chain;
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    save();
+    QTest::mouseMove(chart, end + QPoint(0, -10));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end + QPoint(0, -10));
+    application.processEvents();
+    const auto saveThenRelease = commits == 1 && deck.isModified() && setup.feedChain != chain
+        && previewed == setup.feedChain;
+    // With an edit waiting, Save writes that edit, not the drag; Escape keeps it written.
+    reset(chain);
+    balunLoss->setValue(0.25);
+    application.processEvents();
+    end = drag(QPoint(0, -25));
+    save();
+    const auto pendingSaved = commits == 1 && setup.feedChain && setup.feedChain->balun
+        && setup.feedChain->balun->lossDb == 0.25 && setup.feedChain->match == chain.match;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+    QTest::qWait(1000);
+    const auto pendingSaveEscape = pendingSaved && commits == 1 && !deck.isModified()
+        && previewed == setup.feedChain;
+
+    // A drag cut short without a release, as when the window loses the focus, is cancelled, and
+    // Escape is no longer taken from the rest of the window.
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&host, &deactivate);
+    application.processEvents();
+    const auto deactivated = commits == 0 && !deck.isModified() && near(handle(), origin);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    QKeyEvent escape(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+    escape.ignore();
+    QApplication::sendEvent(&host, &escape);
+    const auto escapeFree = deactivated && !escape.isAccepted();
+    // A move with the button no longer held means its release went elsewhere.
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    QMouseEvent stray(QEvent::MouseMove, QPointF(end + QPoint(0, -10)),
+        chart->mapToGlobal(QPointF(end + QPoint(0, -10))), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(chart, &stray);
+    application.processEvents();
+    const auto lostRelease = commits == 0 && !deck.isModified() && near(handle(), origin);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+
     const std::array checks{std::pair{"click changes nothing", clickUnchanged},
+        std::pair{"back to the press point", idealBack}, std::pair{"lossy back", lossyBack},
+        std::pair{"keeps its grip", keepsGrip}, std::pair{"save then Escape", saveThenEscape},
+        std::pair{"save then release", saveThenRelease},
+        std::pair{"pending saved then Escape", pendingSaveEscape},
+        std::pair{"cancelled on deactivation", escapeFree},
+        std::pair{"cancelled on a lost release", lostRelease},
         std::pair{"dragging", dragging}, std::pair{"Escape restores", restored},
         std::pair{"release after Escape", releaseAfterEscape}, std::pair{"one Undo step", oneStep},
         std::pair{"unsaved changes kept", keptUnsaved}, std::pair{"pending edit back", pendingBack},
         std::pair{"pending edit written", pendingWritten},
         std::pair{"unchanged drag writes nothing", sameNoCommit}};
+    auto failed = false;
     for (const auto& [name, passed] : checks) {
         if (passed) continue;
-        std::fprintf(stderr, "matching drag safety %s failed: commits %d modified %d swr \"%s\"\n",
-            name, commits, deck.isModified() ? 1 : 0, qUtf8Printable(swr->text()));
-        return NECWB_SMOKE_FAILURE("matching drag safety");
+        std::fprintf(stderr, "matching drag safety %s failed\n", name);
+        failed = true;
     }
-    return 0;
+    return failed ? NECWB_SMOKE_FAILURE("matching drag safety") : 0;
 }
 
 // The Feed page's matching network: + adds a part after the selected one and writes it, its

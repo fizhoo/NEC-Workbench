@@ -69,11 +69,13 @@ public:
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
     // The feed chain's path at At:, part by part; empty for none.
     void setPath(std::vector<SmithPathPart> path);
-    // Called while a matching part's end is dragged: its index in the path, the impedance
-    // under the pointer (none when cancelled, or released where none can be read), and how far
-    // the drag has got. A press on a
-    // handle starts nothing until the pointer has moved the drag distance, so a click changes
-    // nothing; Escape cancels a drag under way.
+    // Called while a matching part's end is dragged: its index in the path, the impedance the
+    // end is dragged to, and how far the drag has got. The end keeps the offset at which it was
+    // gripped; back within the drag distance of the press there is no impedance, for the part
+    // as it was. A press on a handle starts nothing until the pointer has moved the drag
+    // distance, so a click changes nothing. Escape cancels a drag under way, as does losing the
+    // mouse before the release: the window deactivated, the chart hidden, or a move with the
+    // button no longer held.
     void setPathDraggedCallback(
         std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> callback);
     // Frames the points in range, once they are known: at the next paint.
@@ -93,6 +95,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     // While a handle is pressed, Escape is the drag's alone: it cancels it, and neither a
     // shortcut nor the focused field sees it.
     auto eventFilter(QObject* watched, QEvent* event) -> bool override;
@@ -106,6 +109,10 @@ private:
     void filter();
     // Ends a press on a handle, and the drag if one started: what it reports is up to the caller.
     auto endPress() -> std::optional<int>;
+    // Ends a press on a handle, cancelling the drag if one started.
+    void cancelPress();
+    // Where a drag to a position takes the pressed part's end: nothing back at the press.
+    [[nodiscard]] auto dragTarget(QPointF position) const -> std::optional<std::complex<double>>;
     // The fitted view of the points in range, worked out once after they change.
     [[nodiscard]] auto fittedView() const -> analysis::SmithView;
     [[nodiscard]] auto computeFittedView() const -> analysis::SmithView;
@@ -167,6 +174,8 @@ private:
     std::vector<SmithPathPart> path_;
     // A handle pressed, and where, until the pointer moves far enough to drag it.
     std::optional<std::pair<int, QPointF>> pressedHandle_;
+    // From the press to the handle's centre, kept while dragging.
+    QPointF grip_;
     std::optional<int> dragPart_;
     std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> pathDragged_;
 };

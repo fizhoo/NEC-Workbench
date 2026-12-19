@@ -194,6 +194,11 @@ void SmithChartWidget::paintEvent(QPaintEvent*)
 
 void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    // The release went elsewhere, as when the grab was lost.
+    if (pressedHandle_ && !(event->buttons() & Qt::LeftButton)) {
+        cancelPress();
+        return;
+    }
     if (pressedHandle_ && !dragPart_) {
         const auto moved = event->position() - pressedHandle_->second;
         if (moved.manhattanLength() < QApplication::startDragDistance()) return;
@@ -201,8 +206,7 @@ void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
         dragPart_ = pressedHandle_->first;
     }
     if (dragPart_) {
-        if (const auto target = impedanceAt(event->position()); target && pathDragged_)
-            pathDragged_(*dragPart_, target, ChainEditStage::Moving);
+        if (pathDragged_) pathDragged_(*dragPart_, dragTarget(event->position()), ChainEditStage::Moving);
         return;
     }
     if (pathHandleAt(event->position())) setCursor(Qt::OpenHandCursor);
@@ -242,6 +246,9 @@ void SmithChartWidget::mousePressEvent(QMouseEvent* event)
     // within reach selects its frequency; anywhere else starts a pan.
     if (const auto part = pathHandleAt(event->position())) {
         pressedHandle_ = std::pair{*part, event->position()};
+        const auto& impedances = path_[static_cast<std::size_t>(*part)].impedances;
+        grip_ = place({0.0, impedances.back(), std::nullopt}).value_or(event->position())
+            - event->position();
         setCursor(Qt::ClosedHandCursor);
         qApp->installEventFilter(this);
         return;
@@ -258,10 +265,10 @@ void SmithChartWidget::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton && pressedHandle_) {
         // A click without a drag leaves the part as it is.
+        const auto target = dragTarget(event->position());
         const auto part = endPress();
         if (!part) return;
-        // Released where no impedance can be read, the drag keeps its last step.
-        if (pathDragged_) pathDragged_(*part, impedanceAt(event->position()), ChainEditStage::Done);
+        if (pathDragged_) pathDragged_(*part, target, ChainEditStage::Done);
         return;
     }
     if (event->button() != Qt::LeftButton || !panFrom_) return;
@@ -277,18 +284,41 @@ auto SmithChartWidget::endPress() -> std::optional<int>
     return std::exchange(dragPart_, std::nullopt);
 }
 
+void SmithChartWidget::cancelPress()
+{
+    if (const auto part = endPress(); part && pathDragged_)
+        pathDragged_(*part, std::nullopt, ChainEditStage::Cancelled);
+}
+
+auto SmithChartWidget::dragTarget(QPointF position) const -> std::optional<std::complex<double>>
+{
+    if (!pressedHandle_) return std::nullopt;
+    // Back at the press, the part is as it was, whatever the inverse of its value would give.
+    if ((position - pressedHandle_->second).manhattanLength() < QApplication::startDragDistance())
+        return std::nullopt;
+    return impedanceAt(position + grip_);
+}
+
+void SmithChartWidget::hideEvent(QHideEvent* event)
+{
+    if (pressedHandle_) cancelPress();
+    QWidget::hideEvent(event);
+}
+
 auto SmithChartWidget::eventFilter(QObject* watched, QEvent* event) -> bool
 {
     const auto type = event->type();
+    // The window lost the focus mid-press: the release may never come.
+    if (pressedHandle_ && type == QEvent::WindowDeactivate && watched == window()) {
+        cancelPress();
+        return QWidget::eventFilter(watched, event);
+    }
     if (!pressedHandle_ || (type != QEvent::ShortcutOverride && type != QEvent::KeyPress)
         || static_cast<QKeyEvent*>(event)->key() != Qt::Key_Escape)
         return QWidget::eventFilter(watched, event);
     event->accept();
     // Escape puts the chain back as it was before the drag.
-    if (type == QEvent::KeyPress) {
-        if (const auto part = endPress(); part && pathDragged_)
-            pathDragged_(*part, std::nullopt, ChainEditStage::Cancelled);
-    }
+    if (type == QEvent::KeyPress) cancelPress();
     return true;
 }
 

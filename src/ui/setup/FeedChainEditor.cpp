@@ -160,6 +160,12 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     commitTimer_.setSingleShot(true);
     commitTimer_.setInterval(CommitDelayMs);
     connect(&commitTimer_, &QTimer::timeout, this, [this] { commit(); });
+    // Saved during a drag: cancelling it leaves the deck saved.
+    if (deck_ != nullptr) {
+        connect(deck_, &QTextDocument::modificationChanged, this, [this](bool modified) {
+            if (drag_ && !modified) drag_->deckModified = false;
+        });
+    }
     for (auto* box : {balun_, balunPlace_, source_}) {
         connect(box, &QComboBox::activated, this, [this] {
             updateRows();
@@ -349,7 +355,14 @@ void FeedChainEditor::flush()
 {
     // A value typed but not entered yet counts, as Ctrl+S leaves the focus in its field.
     for (auto* box : findChildren<QDoubleSpinBox*>()) box->interpretText();
-    if (commitTimer_.isActive() || drag_) commit();
+    if (!drag_) {
+        if (commitTimer_.isActive()) commit();
+        return;
+    }
+    // A drag under way is not saved, as its release or Escape is still to come: what it began
+    // from is, an edit that was waiting included, and the drag carries on from there.
+    drag_->pending = false;
+    if (drag_->chain != deckChain_ && commit_) commit_(drag_->chain);
 }
 
 void FeedChainEditor::setEditedChain(const model::FeedChain& chain, ChainEditStage stage)

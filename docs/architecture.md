@@ -140,7 +140,11 @@ state while another is shown. The collapsible results column is on the right. Th
   cannot read. `withFeedChain` changes as few lines as it can: `readFeedChain` gives each
   line it read with its canonical text (`FeedChainRead::readLines`), a line that still says
   the same keeps its own text, a changed one is replaced where it stands and a new one goes
-  beside its neighbours. A feed or match line it cannot read, such as one a newer Workbench
+  beside its neighbours, whatever order the deck has them in. Each feed item is matched to
+  its last line, which is the one that counts (earlier ones it overrides are left as
+  written); match lines are aligned among themselves only, so their order in the deck, which
+  is their electrical order, is kept. A loss line a preset line ignores is marked `ignored`
+  and kept unless a loss line is written. A feed or match line it cannot read, such as one a newer Workbench
   wrote, is never changed, moved or removed. `normalizedDeck` strips every `CM NECWB` line, like `Z0`, so the solver input
   and `solverDeckIdentity` ignore them and editing the chain never makes results stale.
   The math is Qt-free in `analysis`: `TwoPort` (ABCD matrices: cascade, input and load
@@ -163,12 +167,20 @@ state while another is shown. The collapsible results column is on the right. Th
   hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
   (`ui/analysis/ChainEdit`). `SmithChartWidget` starts a drag only once the pointer has
   moved `QApplication::startDragDistance()` from a pressed handle, so a click changes
-  nothing; while a handle is pressed an application event filter takes Escape (before the
-  full view's Back shortcut and the properties pane) and cancels the drag. The editor
+  nothing. It keeps the offset between the press and the handle's centre, and within the
+  drag distance of the press it sends no target, for which `SmithChartView` sends the chain
+  the drag began from: back where it started, a drag is exact, whatever the approximate
+  inverse would give. While a handle is pressed an application event filter takes Escape
+  (before the full view's Back shortcut and the properties pane) and cancels the drag; so do
+  the window's deactivation, the chart being hidden and a move without the button held, so a
+  lost release never leaves the filter installed. The editor
   snapshots its chain, the deck's modified state and any edit still waiting to be written
   when a drag begins; it previews each step, commits once when the drag ends with a change,
   and on Escape, or an end with nothing changed, restores the snapshot and writes nothing. A pending edit marks the deck modified
-  at once, and `MainWindow::writeFile` calls `flush()` first, so every save writes it. The
+  at once, and `MainWindow::writeFile` calls `flush()` first, so every save writes it. During
+  a drag `flush()` writes the chain the drag began from instead (a waiting edit included) and
+  the drag carries on; the snapshot follows the deck's `modificationChanged`, so Escape after
+  a save leaves it saved, and the release still writes one Undo step. The
   comment block a first feed line creates, `CE` included, is left out of the solver deck
   identity, and removing the last feed line removes the bare `CE` it added.
 - `LiveSolve`, which solves a one-frequency copy of the deck in a temporary folder after a

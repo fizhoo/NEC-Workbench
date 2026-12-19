@@ -8,6 +8,7 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <span>
 #include <sstream>
@@ -434,12 +435,22 @@ auto workbenchWords(std::string_view line, std::string_view item)
     return words;
 }
 
+// What a written line is about: "match" for a matching part, else the feed item (balun, line,
+// loss or source), so a changed value replaces the line that held the old one.
+auto lineItem(std::string_view line) -> std::string_view
+{
+    const auto words = tokens(line);
+    if (words.size() < 3) return {};
+    return words[2] == "match" ? words[2] : words.size() > 3 ? words[3] : std::string_view{};
+}
+
 }
 
 auto isWorkbenchComment(std::string_view line) -> bool
 {
     const auto words = commentWords(line);
     return words && !words->empty() && lower(words->front()) == "necwb";
+
 }
 
 auto readFeedChain(const NecDocument& document) -> FeedChainRead
@@ -485,6 +496,9 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
             chain.line->loss = loss[0];
             if (loss.size() > 1) chain.line->secondLoss = loss[1];
         } else {
+            for (auto& line : read.readLines) {
+                if (lineItem(line.canonical) == "loss") line.ignored = true;
+            }
             read.issues.push_back({lossLine, "Feed loss applies only to a custom line; a preset "
                                              "line uses its datasheet loss"});
         }
@@ -525,70 +539,99 @@ struct LineEdit {
     std::vector<std::string> after;
 };
 
-// What a written line is about: "match" for a matching part, else the feed item (balun, line,
-// loss or source), so a changed value replaces the line that held the old one.
-auto lineItem(std::string_view line) -> std::string_view
-{
-    const auto words = tokens(line);
-    if (words.size() < 3) return {};
-    return words[2] == "match" ? words[2] : words.size() > 3 ? words[3] : std::string_view{};
-}
-
-// The edits that turn the read lines into the chain's lines with as few changes as it can: the
-// longest run of lines that already say the same stays as it is. Between two kept lines each
-// new line replaces the next old line about the same item, in order; an old line left over is
-// removed, and a new one left over goes right after the line before it.
+// The edits that turn the read lines into the chain's lines with as few changes as it can,
+// whatever order the lines were written in. Each feed item (balun, line, loss, source) counts
+// once, as its last line says: a new value replaces that line, an item gone removes all its
+// lines, and earlier lines it overrides stay as written. Matching parts are in order: the
+// longest run of them that already say the same stays, and between two kept ones each new part
+// replaces the next old one; an old part left over is removed. A line with nothing to replace
+// goes after the line written before it, a part ahead of all kept parts just before the first.
 auto alignedEdits(std::span<const FeedChainLine> old, std::span<const std::string> lines)
     -> std::map<std::size_t, LineEdit>
 {
-    const auto rows = old.size();
-    const auto columns = lines.size();
-    // Longest common subsequence, from the end.
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    // The old line each new one takes the place of, and the old lines kept as they are.
+    std::vector<std::size_t> source(lines.size(), none);
+    std::vector<bool> kept(old.size());
+    std::vector<std::size_t> oldParts;
+    std::vector<std::size_t> newParts;
+    for (std::size_t row = 0; row < old.size(); ++row) {
+        if (lineItem(old[row].canonical) == "match") oldParts.push_back(row);
+    }
+    for (std::size_t column = 0; column < lines.size(); ++column) {
+        const auto item = lineItem(lines[column]);
+        if (item == "match") {
+            newParts.push_back(column);
+            continue;
+        }
+        for (std::size_t row = 0; row < old.size(); ++row) {
+            if (lineItem(old[row].canonical) != item) continue;
+            kept[row] = true;
+            source[column] = row;
+        }
+    }
+    // An ignored line no new line takes over stays as it is.
+    for (std::size_t row = 0; row < old.size(); ++row) {
+        if (old[row].ignored && std::find(source.begin(), source.end(), row) == source.end())
+            kept[row] = true;
+    }
+
+    // The matching parts: longest common run, from the end.
+    const auto rows = oldParts.size();
+    const auto columns = newParts.size();
+    const auto same = [&](std::size_t row, std::size_t column) {
+        return old[oldParts[row]].canonical == lines[newParts[column]];
+    };
     std::vector<std::vector<std::size_t>> common(rows + 1, std::vector<std::size_t>(columns + 1));
     for (auto row = rows; row-- > 0;) {
         for (auto column = columns; column-- > 0;) {
-            common[row][column] = old[row].canonical == lines[column]
-                ? common[row + 1][column + 1] + 1
-                : std::max(common[row + 1][column], common[row][column + 1]);
+            common[row][column] = same(row, column) ? common[row + 1][column + 1] + 1
+                                                    : std::max(common[row + 1][column], common[row][column + 1]);
         }
     }
-    std::vector<std::pair<std::size_t, std::size_t>> kept;
+    std::vector<std::pair<std::size_t, std::size_t>> runs;
     for (std::size_t row = 0, column = 0; row < rows && column < columns;) {
-        if (old[row].canonical == lines[column]) kept.emplace_back(row++, column++);
+        if (same(row, column)) runs.emplace_back(row++, column++);
         else if (common[row + 1][column] >= common[row][column + 1]) ++row;
         else ++column;
     }
-    kept.emplace_back(rows, columns);
-
-    std::map<std::size_t, LineEdit> edits;
+    runs.emplace_back(rows, columns);
     std::size_t row = 0;
     std::size_t column = 0;
-    for (const auto& [keptRow, keptColumn] : kept) {
-        // New lines go after the line before them: the last kept or replaced one, or, at the
-        // start, just before the first old line.
-        auto anchor = row > 0 ? old[row - 1].lineNumber
-            : row < rows      ? old[row].lineNumber - 1
-                              : std::size_t{0};
-        std::vector<bool> used(keptRow - row);
-        std::size_t next = row;
-        for (auto index = column; index < keptColumn; ++index) {
-            const auto item = lineItem(lines[index]);
-            auto match = next;
-            while (match < keptRow && lineItem(old[match].canonical) != item) ++match;
-            if (match < keptRow) {
-                used[match - row] = true;
-                edits[old[match].lineNumber].replacement = lines[index];
-                anchor = old[match].lineNumber;
-                next = match + 1;
-            } else {
-                edits[anchor].after.push_back(lines[index]);
-            }
+    for (const auto& [runRow, runColumn] : runs) {
+        // Between two kept parts, the new ones replace the old ones in order.
+        for (; column < runColumn && row < runRow; ++column, ++row)
+            source[newParts[column]] = oldParts[row];
+        column = runColumn;
+        row = runRow;
+        if (runRow < rows) source[newParts[runColumn]] = oldParts[runRow];
+        ++row;
+        ++column;
+    }
+
+    std::map<std::size_t, LineEdit> edits;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (source[index] == none) continue;
+        kept[source[index]] = true;
+        if (old[source[index]].canonical != lines[index])
+            edits[old[source[index]].lineNumber].replacement = lines[index];
+    }
+    for (std::size_t index = 0; index < old.size(); ++index) {
+        if (!kept[index]) edits[old[index].lineNumber].remove = true;
+    }
+    // New lines with nothing to replace, after the line written before them. A part ahead of
+    // every part written goes just before the first of those, keeping the parts in order.
+    const auto firstPart = std::find_if(newParts.begin(), newParts.end(),
+        [&](std::size_t column) { return source[column] != none; });
+    auto anchor = old.front().lineNumber - 1;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (source[index] != none) {
+            anchor = old[source[index]].lineNumber;
+            continue;
         }
-        for (auto index = row; index < keptRow; ++index) {
-            if (!used[index - row]) edits[old[index].lineNumber].remove = true;
-        }
-        row = keptRow + 1;
-        column = keptColumn + 1;
+        const auto ahead = firstPart != newParts.end() && index < *firstPart
+            && lineItem(lines[index]) == "match";
+        edits[ahead ? old[source[*firstPart]].lineNumber - 1 : anchor].after.push_back(lines[index]);
     }
     return edits;
 }

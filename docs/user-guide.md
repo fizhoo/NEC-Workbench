@@ -629,7 +629,11 @@ The lines can be edited in the NEC Deck as well; Model Check warns about one it 
 and about a source no `EX` card excites, which then feeds the first source. A line
 Workbench cannot read, such as one a newer version wrote, is kept as it is and where it is
 when the Feed page writes the deck; the page changes only the lines whose meaning it
-changes, so a line you wrote your own way keeps its spelling until you change what it says. Choosing None
+changes, so a line you wrote your own way, or in another order, keeps its spelling and its
+place until you change what it says. A new match part goes beside the parts next to it in
+the network, so the order you wrote them in stays the order they apply. A feed item written
+twice counts as its last line says, and that is the line an edit changes; a `loss` line for
+a preset line, which has no effect, stays until the line becomes Custom. Choosing None
 for both the balun and the line, and removing every match part, removes them.
 
 #### Matching Network
@@ -663,11 +667,15 @@ each match part in orange with its number and a handle at its end. Drag a handle
 that part's value: a series part slides along its constant-resistance circle, a shunt part
 along its constant-conductance circle, a line or stub changes length (keeping the half-wave
 turns it has), a transformer its ratio. The drag starts only once the pointer has moved a
-few pixels, so a click on a handle changes nothing. The readout, the SWR plots, the strip
+few pixels, so a click on a handle changes nothing.
+The handle keeps the spot where you gripped it, and bringing the pointer back to where you
+pressed puts the part back exactly as it was. The readout, the SWR plots, the strip
 and the Feed page follow while you drag, with no new run, and releasing writes the deck as
 one Undo step; a drag that ends with nothing changed writes nothing. **Esc** while
 dragging puts the network back as it was, writes nothing, and leaves the deck saved or
-unsaved as it was before the drag, an edit still waiting on the Feed page included. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
+unsaved as it was before the drag, an edit still waiting on the Feed page included; a drag
+cut short, as when another window takes the focus, is cancelled the same way. Saving during
+a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
 lossy stub the handle lands slightly off it.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the

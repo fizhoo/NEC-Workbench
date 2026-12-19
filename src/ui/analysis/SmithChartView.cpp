@@ -574,13 +574,20 @@ void SmithChartView::refreshPath()
 void SmithChartView::pathDragged(int part, std::optional<std::complex<double>> target,
     ChainEditStage stage)
 {
-    if (!feed_.chain || !chainEdited_) return;
+    if (!feed_.chain || !chainEdited_) {
+        dragStart_.reset();
+        return;
+    }
     // Whoever started the edit puts back what it had; the chain shown is passed on as it is.
     if (stage == ChainEditStage::Cancelled) {
+        dragStart_.reset();
         chainEdited_(*feed_.chain, stage);
         return;
     }
-    auto chain = *feed_.chain;
+    if (!dragStart_) dragStart_ = feed_.chain;
+    // Back at the press, the chain is exactly as the drag found it.
+    auto chain = target ? *feed_.chain : *dragStart_;
+    if (stage == ChainEditStage::Done) dragStart_.reset();
     const auto* segment = part >= 0 && static_cast<std::size_t>(part) < path_.size()
         ? &path_[static_cast<std::size_t>(part)] : nullptr;
     if (target && segment && segment->part.kind == analysis::ChainPart::Kind::Match
@@ -591,7 +598,7 @@ void SmithChartView::pathDragged(int part, std::optional<std::complex<double>> t
             element = *moved;
     }
     // A drag that ends where the part cannot go keeps its last value; its end is always passed
-    // on, so whoever started it can finish it.
+    // on, so whoever started it can finish it, and finds the chain it began with unchanged.
     if (chain != *feed_.chain || stage == ChainEditStage::Done) chainEdited_(std::move(chain), stage);
 }
 

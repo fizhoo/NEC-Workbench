@@ -44,6 +44,8 @@ struct FeedChainIssue {
 struct FeedChainLine {
     std::size_t lineNumber{};
     std::string canonical;
+    // Read, but without effect: a loss line for a preset line. Kept unless a loss is written.
+    bool ignored{};
 };
 
 struct FeedChainRead {
