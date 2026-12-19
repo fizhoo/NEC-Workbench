@@ -351,7 +351,8 @@ void SmithChartView::refreshRanges()
 {
     std::vector<double> frequencies;
     for (const auto& point : data_->result().feedpoints) frequencies.push_back(point.frequencyMHz);
-    const auto before = shownRange();
+    // What the chart shows now: the combo may already be on Custom….
+    const auto before = chart_->range();
     const QSignalBlocker blocker(range_);
     range_->clear();
     range_->addItem(tr("All"), AllKey);
@@ -385,15 +386,15 @@ void SmithChartView::rangePicked()
     }
     choice_.key = picked;
     if (!modelPath_.isEmpty()) choices_[modelPath_] = choice_;
+    // A new filter frames what it leaves; the same one, or a cancelled Custom…, keeps the zoom.
     refreshRanges();
-    // A new filter frames what it leaves.
-    chart_->fitView();
 }
 
 auto SmithChartView::chooseCustomRange() -> std::optional<analysis::FrequencySpan>
 {
-    // Start from the range shown, else the shown solve's frequencies.
-    auto initial = shownRange();
+    // Start from the range shown, else the shown solve's frequencies. The combo is already on
+    // Custom… here, so the chart says what is shown.
+    auto initial = chart_->range();
     if (!initial) {
         const auto& points = data_->result().feedpoints;
         const auto [low, high] = std::ranges::minmax_element(points, {},

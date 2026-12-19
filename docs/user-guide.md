@@ -925,9 +925,11 @@ status bar names it after either export.
 
 **Measured ▾ → Load…** shows a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer
 over the model. The option line may give the frequency in Hz, kHz, MHz or GHz, the values
-as RI, MA or DB, and any reference `R`; lines starting with `!` are comments. A file of Y,
-Z, H or G parameters, a Touchstone 2 file, or a line Workbench cannot read is refused, and
-the message says which line and why.
+as RI, MA or DB, and any reference `R`; lines starting with `!` are comments. Lines may end
+in LF, CR LF or CR alone. A file of Y, Z, H or G parameters, a Touchstone 2 file, or a line
+Workbench cannot read is refused, and the message says which line and why: that includes a
+negative MA magnitude and a value too large to convert (a frequency, a dB magnitude or an
+angle).
 
 - The measured S11 becomes an impedance using the file's own reference, then is drawn
   against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.

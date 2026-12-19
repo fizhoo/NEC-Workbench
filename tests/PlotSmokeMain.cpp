@@ -78,21 +78,55 @@ auto main(int argc, char* argv[]) -> int
         [&groupName](const SmokeGroup& candidate) { return groupName == candidate.name; });
     if (group == std::end(Groups)) return usage();
 
-    // Each group starts from nothing: its own settings, in a folder of its own, and its own
-    // application data (the run store), emptied before and after.
+    // Each group starts from nothing and writes only inside a temporary folder of its own,
+    // removed when it ends: home, the XDG folders (Qt's test-mode data, the run store, caches,
+    // Documents) and the temporary folder all point into it, and so do the settings. The
+    // real home folder is never touched, and a sandbox without a writable home runs the tests.
+    QTemporaryDir groupFolder;
+    if (!groupFolder.isValid()) return NECWB_SMOKE_FAILURE("group folder");
+    const QDir root(groupFolder.path());
+    for (const auto& [variable, folder] : {std::pair{"HOME", "home"},
+             std::pair{"XDG_CONFIG_HOME", "home/.config"},
+             std::pair{"XDG_DATA_HOME", "home/.local/share"},
+             std::pair{"XDG_STATE_HOME", "home/.local/state"},
+             std::pair{"XDG_CACHE_HOME", "home/.cache"}, std::pair{"TMPDIR", "tmp"},
+             std::pair{"TMP", "tmp"}, std::pair{"TEMP", "tmp"}}) {
+        if (!root.mkpath(QString::fromLatin1(folder)))
+            return NECWB_SMOKE_FAILURE("group folder");
+        qputenv(variable, QFile::encodeName(root.filePath(QString::fromLatin1(folder))));
+    }
     QStandardPaths::setTestModeEnabled(true);
     QApplication application(argc, argv);
     QApplication::setApplicationName(
         QStringLiteral("NEC Workbench Tests %1").arg(QString::fromLatin1(groupName)));
     QApplication::setOrganizationName(QStringLiteral("NEC Workbench"));
-    QTemporaryDir settingsFolder;
-    if (!settingsFolder.isValid()) return NECWB_SMOKE_FAILURE("settings folder");
+    const auto settingsFolder = root.filePath(QStringLiteral("settings"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsFolder.path());
-    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settingsFolder.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsFolder);
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settingsFolder);
+    // Windows and macOS find Documents and the application data through the system, not
+    // HOME; there Qt's test mode keeps the data apart, and the folders that follow the
+    // environment are checked.
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    const auto locations = {QStandardPaths::AppLocalDataLocation,
+        QStandardPaths::DocumentsLocation, QStandardPaths::CacheLocation,
+        QStandardPaths::TempLocation};
+#else
+    const auto locations = {QStandardPaths::TempLocation};
+#endif
+    for (const auto location : locations) {
+        if (!QStandardPaths::writableLocation(location).startsWith(root.path()))
+            return NECWB_SMOKE_FAILURE("standard paths inside the group folder");
+    }
+    // Where the application data stays outside it (Qt's test mode keeps a persistent folder
+    // per application there), the run store's records would outlive the group: empty that
+    // folder before and after, as each group expects to start with no runs.
     const auto dataFolder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    QDir(dataFolder).removeRecursively();
-    const auto removeData = qScopeGuard([&dataFolder] { QDir(dataFolder).removeRecursively(); });
+    const auto dataOutside = !dataFolder.startsWith(root.path());
+    if (dataOutside) QDir(dataFolder).removeRecursively();
+    const auto removeData = qScopeGuard([dataOutside, &dataFolder] {
+        if (dataOutside) QDir(dataFolder).removeRecursively();
+    });
 
     // Every step runs; a failed step reports its first failed check and the group goes on.
     QStringList failed;
