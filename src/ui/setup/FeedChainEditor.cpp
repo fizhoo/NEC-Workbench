@@ -213,7 +213,7 @@ void FeedChainEditor::setData(const model::ModelSetup& setup)
         source_->setCurrentIndex(std::max(0, source_->findData(selected)));
     }
     // Keep an edit that is not written yet; otherwise show the deck's chain.
-    if (!commitTimer_.isActive() && !dragging_ && chain() != deckChain_) showChain(deckChain_);
+    if (!commitTimer_.isActive() && !drag_ && chain() != deckChain_) showChain(deckChain_);
     updateRows();
 }
 
@@ -349,16 +349,34 @@ void FeedChainEditor::flush()
 {
     // A value typed but not entered yet counts, as Ctrl+S leaves the focus in its field.
     for (auto* box : findChildren<QDoubleSpinBox*>()) box->interpretText();
-    if (commitTimer_.isActive() || dragging_) commit();
+    if (commitTimer_.isActive() || drag_) commit();
 }
 
-void FeedChainEditor::setEditedChain(const model::FeedChain& chain, bool done)
+void FeedChainEditor::setEditedChain(const model::FeedChain& chain, ChainEditStage stage)
 {
+    if (!drag_) {
+        drag_ = DragStart{this->chain(), deck_ != nullptr && deck_->isModified(),
+            commitTimer_.isActive()};
+    }
+    if (stage == ChainEditStage::Cancelled) {
+        restoreDragStart();
+        return;
+    }
     showChain(chain);
-    // A drag writes once, when it ends.
-    dragging_ = !done;
+    // A drag writes once, when it ends, and only what it changed.
     edited(false);
-    if (done) commit();
+    if (stage == ChainEditStage::Moving) return;
+    if (this->chain() == drag_->chain) restoreDragStart();
+    else commit();
+}
+
+void FeedChainEditor::restoreDragStart()
+{
+    const auto start = *std::exchange(drag_, std::nullopt);
+    showChain(start.chain);
+    if (preview_) preview_(start.chain);
+    if (deck_ != nullptr) deck_->setModified(start.deckModified);
+    if (start.pending) commitTimer_.start();
 }
 
 void FeedChainEditor::edited(bool schedule)
@@ -374,7 +392,7 @@ void FeedChainEditor::edited(bool schedule)
 void FeedChainEditor::commit()
 {
     commitTimer_.stop();
-    dragging_ = false;
+    drag_.reset();
     if (updating_) return;
     const auto edited = chain();
     if (edited == deckChain_ || !commit_) return;

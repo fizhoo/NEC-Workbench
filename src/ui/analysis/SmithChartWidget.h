@@ -2,6 +2,7 @@
 
 #include "analysis/FrequencyBands.h"
 #include "analysis/SmithChart.h"
+#include "ui/analysis/ChainEdit.h"
 
 #include <QColor>
 #include <QPixmap>
@@ -69,8 +70,12 @@ public:
     // The feed chain's path at At:, part by part; empty for none.
     void setPath(std::vector<SmithPathPart> path);
     // Called while a matching part's end is dragged: its index in the path, the impedance
-    // under the pointer, and whether the drag has ended.
-    void setPathDraggedCallback(std::function<void(int, std::complex<double>, bool)> callback);
+    // under the pointer (none when cancelled, or released where none can be read), and how far
+    // the drag has got. A press on a
+    // handle starts nothing until the pointer has moved the drag distance, so a click changes
+    // nothing; Escape cancels a drag under way.
+    void setPathDraggedCallback(
+        std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> callback);
     // Frames the points in range, once they are known: at the next paint.
     void fitView();
     // Fit, or the whole chart when the view is already fitted.
@@ -88,6 +93,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    // While a handle is pressed, Escape is the drag's alone: it cancels it, and neither a
+    // shortcut nor the focused field sees it.
+    auto eventFilter(QObject* watched, QEvent* event) -> bool override;
 
 private:
     struct ReadoutEntry {
@@ -96,6 +104,8 @@ private:
     };
 
     void filter();
+    // Ends a press on a handle, and the drag if one started: what it reports is up to the caller.
+    auto endPress() -> std::optional<int>;
     // The fitted view of the points in range, worked out once after they change.
     [[nodiscard]] auto fittedView() const -> analysis::SmithView;
     [[nodiscard]] auto computeFittedView() const -> analysis::SmithView;
@@ -155,8 +165,10 @@ private:
     QVariantList endLabelPositions_;
     std::function<void(double)> activated_;
     std::vector<SmithPathPart> path_;
+    // A handle pressed, and where, until the pointer moves far enough to drag it.
+    std::optional<std::pair<int, QPointF>> pressedHandle_;
     std::optional<int> dragPart_;
-    std::function<void(int, std::complex<double>, bool)> pathDragged_;
+    std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> pathDragged_;
 };
 
 }

@@ -206,7 +206,8 @@ void ResultFullView::setPlaneChangedCallback(
     smith_->setPlaneChangedCallback(std::move(callback));
 }
 
-void ResultFullView::setChainEditedCallback(std::function<void(model::FeedChain, bool)> callback)
+void ResultFullView::setChainEditedCallback(
+    std::function<void(model::FeedChain, ChainEditStage)> callback)
 {
     smith_->setChainEditedCallback(std::move(callback));
 }

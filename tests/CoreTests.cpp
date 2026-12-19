@@ -457,6 +457,48 @@ void testTransmissionLineMath()
         "Line: a fit with a negative f term keeps √f only");
 }
 
+// Where a measured impedance is shown, for each place it was measured and each plane shown,
+// before and after the chain is tuned: at its own plane it never moves; at the other plane it
+// goes through the current chain. The model at the feedpoint never moves either. Expected
+// values by hand: a lossless 4:1 balun divides the impedance by 4 toward the radio, a 9:1 by 9.
+void testFeedPlanesAfterTuning()
+{
+    using necwb::analysis::FeedPlanes;
+    using necwb::analysis::ReferencePlane;
+    const auto close = [](std::optional<std::complex<double>> value, std::complex<double> expected) {
+        return value && std::abs(*value - expected) < 1.0e-9;
+    };
+    const std::complex<double> measured{50.0, 0.0};
+    const std::complex<double> model{60.0, 20.0};
+    for (const auto ratio : {4.0, 9.0}) {
+        necwb::model::FeedChain chain;
+        chain.balun = necwb::model::FeedBalun{ratio, 0.0, necwb::model::BalunPlace::Feedpoint};
+        const auto planes = [&chain](ReferencePlane shown, ReferencePlane measuredAt) {
+            return FeedPlanes{chain, shown, measuredAt};
+        };
+        const auto tuned = ratio == 4.0 ? std::string(" before tuning") : std::string(" after tuning");
+        const auto check = [&](ReferencePlane shown, ReferencePlane at, std::complex<double> expected,
+                               const char* what) {
+            expect(close(planes(shown, at).measured(14.1, 50.0, measured), expected),
+                (std::string("Feed planes: measured ") + what + tuned).c_str());
+        };
+        check(ReferencePlane::Feedpoint, ReferencePlane::Feedpoint, measured,
+            "at the feedpoint, shown there, is unchanged");
+        check(ReferencePlane::Radio, ReferencePlane::Radio, measured,
+            "at the radio, shown there, is unchanged");
+        check(ReferencePlane::Feedpoint, ReferencePlane::Radio, measured * ratio,
+            "at the radio, shown at the feedpoint, is de-embedded through the current chain");
+        check(ReferencePlane::Radio, ReferencePlane::Feedpoint, measured / ratio,
+            "at the feedpoint, shown at the radio, goes through the current chain");
+        expect(close(planes(ReferencePlane::Feedpoint, ReferencePlane::Radio).model(14.1, 50.0, model),
+                   model)
+                && close(planes(ReferencePlane::Radio, ReferencePlane::Feedpoint).model(14.1, 50.0, model),
+                    model / ratio),
+            ("Feed planes: the model is as solved at the feedpoint and through the chain at the radio"
+                + tuned).c_str());
+    }
+}
+
 void testFeedChainMath()
 {
     using namespace necwb::analysis;
@@ -904,6 +946,90 @@ void testFeedChainComments()
                    && diagnostic.message.find("no EX card") != std::string::npos;
            }) == 1,
         "Feed lines: a source no EX card excites is reported on its line");
+}
+
+// A feed or match line Workbench cannot read, as one written by a newer version, is never
+// changed or dropped when the Feed page writes the chain; the other lines change as little as
+// they can, a line that says the same keeping its own text.
+void testFeedChainUnknownLines()
+{
+    using namespace necwb::nec;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const std::string balun = "CM NECWB feed balun 4:1 at=feedpoint\n";
+    const std::string line = "CM NECWB feed line RG-213 length=66ft\n";
+    const std::string newer = "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n";
+    // Readable, but not as Workbench writes it: kept while it says the same.
+    const std::string shunt = "cm necwb match RADIO shunt-c 120pf\n";
+    const std::string unknown = "CM NECWB feed tuner auto\n";
+    const auto deck = "CM dipole\n" + balun + line + newer + shunt + unknown + tail;
+    const auto read = readFeedChain(NecParser{}.parse(deck));
+    expect(read.chain && read.issues.size() == 2 && read.lineNumbers.size() == 5
+            && read.readLines.size() == 3 && read.chain->match.size() == 1,
+        "Feed unknown lines: the unreadable lines are reported and left out of the chain");
+    auto chain = *read.chain;
+
+    expect(withFeedChain(deck, chain) == deck,
+        "Feed unknown lines: writing the same chain changes nothing, its own spelling included");
+    auto noBalun = chain;
+    noBalun.balun.reset();
+    expect(withFeedChain(deck, noBalun) == "CM dipole\n" + line + newer + shunt + unknown + tail,
+        "Feed unknown lines: removing the balun removes its line only");
+    auto changed = chain;
+    changed.match[0].value = 150e-12;
+    expect(withFeedChain(deck, changed) == "CM dipole\n" + balun + line + newer
+                + "CM NECWB match radio shunt-c 150pF\n" + unknown + tail,
+        "Feed unknown lines: a changed part is replaced where it stands");
+    auto added = chain;
+    added.match.push_back({MatchKind::SeriesInductor, MatchPlace::Radio, 1.2e-6, std::nullopt, {}});
+    expect(withFeedChain(deck, added) == "CM dipole\n" + balun + line + newer + shunt
+                + "CM NECWB match radio series-l 1.2uH\n" + unknown + tail,
+        "Feed unknown lines: a new part goes after its neighbour, before the unknown line");
+    auto first = chain;
+    first.match.insert(first.match.begin(),
+        {MatchKind::SeriesInductor, MatchPlace::Feedpoint, 1.2e-6, std::nullopt, {}});
+    expect(withFeedChain(deck, first) == "CM dipole\n" + balun + line
+                + "CM NECWB match feedpoint series-l 1.2uH\n" + newer + shunt + unknown + tail,
+        "Feed unknown lines: a part added between two goes right after the one before it");
+    expect(withFeedChain(deck, std::nullopt) == "CM dipole\n" + newer + unknown + tail,
+        "Feed unknown lines: removing the chain keeps the lines it cannot read, and the CE");
+    // Removing a line before an unknown one keeps the unknown one where it was among the rest.
+    const auto ordered = balun + line + unknown + "CM NECWB match radio shunt-c 120pF\n" + tail;
+    auto withoutBalun = *readFeedChain(NecParser{}.parse(ordered)).chain;
+    withoutBalun.balun.reset();
+    expect(withFeedChain(ordered, withoutBalun)
+            == line + unknown + "CM NECWB match radio shunt-c 120pF\n" + tail,
+        "Feed unknown lines: the order around an unknown line is kept");
+    // The lines left still read the same, the unknown ones still reported.
+    const auto again = readFeedChain(NecParser{}.parse(withFeedChain(deck, added)));
+    expect(again.chain && again.chain->match.size() == 2 && again.issues.size() == 2,
+        "Feed unknown lines: written, the deck reads back the chain and the same issues");
+
+    // Only unreadable lines: a new chain goes before the first of them, and they stay.
+    const auto onlyNewer = "CM dipole\n" + newer + unknown + tail;
+    necwb::model::FeedChain preset;
+    preset.line = necwb::model::FeedLine{};
+    preset.line->lengthMeters = 20.0;
+    expect(withFeedChain(onlyNewer, preset)
+            == "CM dipole\nCM NECWB feed line RG-213 length=20m\n" + newer + unknown + tail,
+        "Feed unknown lines: with nothing readable, new lines go before the unreadable ones");
+    expect(withFeedChain(onlyNewer, std::nullopt) == onlyNewer,
+        "Feed unknown lines: with nothing readable, no chain changes nothing");
+
+    // CR LF decks keep their line endings through every kind of edit.
+    const std::string crlf = "CM dipole\r\nCM NECWB feed balun 4:1 at=feedpoint\r\n"
+                             "CM NECWB match 10ft open-stub RG-213 length=2.4ft\r\n"
+                             "CM NECWB match radio shunt-c 120pF\r\nCE\r\nEN\r\n";
+    auto crlfChain = *readFeedChain(NecParser{}.parse(crlf)).chain;
+    crlfChain.balun.reset();
+    crlfChain.match[0].value = 150e-12;
+    crlfChain.match.push_back({MatchKind::SeriesInductor, MatchPlace::Radio, 1.2e-6, std::nullopt, {}});
+    expect(withFeedChain(crlf, crlfChain) == "CM dipole\r\n"
+                "CM NECWB match 10ft open-stub RG-213 length=2.4ft\r\n"
+                "CM NECWB match radio shunt-c 150pF\r\nCM NECWB match radio series-l 1.2uH\r\n"
+                "CE\r\nEN\r\n",
+        "Feed unknown lines: CR LF line endings are kept");
 }
 
 void testTouchstoneParsing()
@@ -6098,9 +6224,11 @@ auto main() -> int
     testFrequencyBands();
     testSmithView();
     testOverlayFeedpointMatching();
+    testFeedChainUnknownLines();
     testTouchstoneParsing();
     testTransmissionLineMath();
     testFeedChainMath();
+    testFeedPlanesAfterTuning();
     testFeedChainComments();
     testMatchNetwork();
     testMatchNetworkComments();
