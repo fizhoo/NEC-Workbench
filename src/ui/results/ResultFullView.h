@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/analysis/ChainEdit.h"
 #include "ui/results/ResultState.h"
 
 #include <QWidget>
@@ -39,8 +40,10 @@ public:
     void setPlaneChangedCallback(
         std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
             callback);
-    // Called while a matching part is dragged on the Smith chart, and when the drag ends.
-    void setChainEditedCallback(std::function<void(model::FeedChain chain, bool done)> callback);
+    // Called while a matching part is dragged on the Smith chart, and when the drag ends or is
+    // cancelled.
+    void setChainEditedCallback(
+        std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
     // Called after any export from these views, with the Smith chart's note on its range.
     void setExportedCallback(std::function<void(const QString& note)> callback);
     // The Smith chart remembers its range per model for the session.

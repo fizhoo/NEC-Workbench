@@ -40,23 +40,37 @@ struct FeedChainIssue {
     std::string message;
 };
 
+// A feed or match line that was read, with its meaning as Workbench writes it.
+struct FeedChainLine {
+    std::size_t lineNumber{};
+    std::string canonical;
+    // Read, but without effect: a loss line for a preset line. Kept unless a loss is written.
+    bool ignored{};
+};
+
 struct FeedChainRead {
     // Nothing when the deck has no feed lines.
     std::optional<model::FeedChain> chain;
     // Lines that could not be read; the chain holds what the others say.
     std::vector<FeedChainIssue> issues;
-    // Every feed line, by line number.
+    // Every feed and match line, by line number, whether it could be read or not.
     std::vector<std::size_t> lineNumbers;
+    // The lines that were read, in order. A line missing here (unreadable, or written by a
+    // newer Workbench) is never changed or removed when the chain is written.
+    std::vector<FeedChainLine> readLines;
 };
 
 [[nodiscard]] auto readFeedChain(const NecDocument& document) -> FeedChainRead;
 // The lines that describe a chain, without line endings; none for an empty chain.
 [[nodiscard]] auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>;
-// The source with its feed and match lines replaced by the chain's, or removed for nothing or an empty
-// chain. New lines go where the first old one was, else at the end of the opening comment
-// block, before its CE; a deck with no opening block gets one, ended by CE. Removing the last
-// feed lines from a block that holds nothing else removes its CE too, giving back the deck as
-// it was before the chain was added.
+// The source with its feed and match lines changed to say the chain, or removed for nothing or
+// an empty chain, changing as few lines as it can: a line that says the same keeps its text, a
+// changed one is replaced where it stands, and a new one goes beside its neighbours. A feed or
+// match line that could not be read is kept as it is, where it is. With no readable lines, new
+// ones go where the first unreadable one is, else at the end of the opening comment block,
+// before its CE; a deck with no opening block gets one, ended by CE. Removing the last feed
+// lines from a block that holds nothing else removes its CE too, giving back the deck as it
+// was before the chain was added.
 [[nodiscard]] auto withFeedChain(std::string_view source,
     const std::optional<model::FeedChain>& chain) -> std::string;
 

@@ -7,7 +7,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
+#include <limits>
+#include <map>
+#include <span>
 #include <sstream>
+#include <utility>
 
 namespace necwb::nec {
 namespace {
@@ -300,6 +305,35 @@ auto matchText(const model::MatchElement& element) -> std::string
     return text;
 }
 
+auto balunText(const model::FeedBalun& balun) -> std::string
+{
+    auto text = "CM NECWB feed balun " + format(balun.ratio) + ":1 at="
+        + (balun.place == model::BalunPlace::Radio ? "radio" : "feedpoint");
+    if (balun.lossDb > 0.0) text += " loss=" + format(balun.lossDb) + "dB";
+    return text;
+}
+
+auto feedLineText(const model::FeedLine& line) -> std::string
+{
+    return "CM NECWB feed line " + lineText(line, false);
+}
+
+auto lossText(std::span<const model::LineLossPoint> points) -> std::string
+{
+    std::string text = "CM NECWB feed loss";
+    for (const auto& point : points) {
+        text += " " + format(point.dbPer100Feet) + "dB/100ft@" + format(point.frequencyMHz)
+            + "MHz";
+    }
+    return text;
+}
+
+auto sourceText(std::pair<int, int> source) -> std::string
+{
+    return "CM NECWB feed source " + std::to_string(source.first) + " "
+        + std::to_string(source.second);
+}
+
 class LineReader {
 public:
     LineReader(model::FeedChain& chain, bool& hasLoss, std::vector<model::LineLossPoint>& loss)
@@ -401,12 +435,22 @@ auto workbenchWords(std::string_view line, std::string_view item)
     return words;
 }
 
+// What a written line is about: "match" for a matching part, else the feed item (balun, line,
+// loss or source), so a changed value replaces the line that held the old one.
+auto lineItem(std::string_view line) -> std::string_view
+{
+    const auto words = tokens(line);
+    if (words.size() < 3) return {};
+    return words[2] == "match" ? words[2] : words.size() > 3 ? words[3] : std::string_view{};
+}
+
 }
 
 auto isWorkbenchComment(std::string_view line) -> bool
 {
     const auto words = commentWords(line);
     return words && !words->empty() && lower(words->front()) == "necwb";
+
 }
 
 auto readFeedChain(const NecDocument& document) -> FeedChainRead
@@ -422,18 +466,29 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
         if (const auto words = workbenchWords(card.sourceText, "match")) {
             read.lineNumbers.push_back(card.lineNumber);
             model::MatchElement element;
-            if (const auto error = readMatch(*words, element))
+            if (const auto error = readMatch(*words, element)) {
                 read.issues.push_back({card.lineNumber, *error});
-            else
+            } else {
+                read.readLines.push_back({card.lineNumber, matchText(element)});
                 chain.match.push_back(std::move(element));
+            }
             continue;
         }
         const auto words = workbenchWords(card.sourceText, "feed");
         if (!words) continue;
         read.lineNumbers.push_back(card.lineNumber);
         const auto hadLoss = hasLoss;
-        if (const auto error = reader.read(*words)) read.issues.push_back({card.lineNumber, *error});
+        if (const auto error = reader.read(*words)) {
+            read.issues.push_back({card.lineNumber, *error});
+            continue;
+        }
         if (hasLoss && !hadLoss) lossLine = card.lineNumber;
+        // What this line said, as the writer would say it: each item replaces the last of its kind.
+        const auto item = lower((*words)[0]);
+        read.readLines.push_back({card.lineNumber, item == "balun" ? balunText(*chain.balun)
+                : item == "line"                                   ? feedLineText(*chain.line)
+                : item == "loss"                                   ? lossText(loss)
+                                                                   : sourceText(*chain.source)});
     }
     if (read.lineNumbers.empty()) return read;
     if (hasLoss) {
@@ -441,6 +496,9 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
             chain.line->loss = loss[0];
             if (loss.size() > 1) chain.line->secondLoss = loss[1];
         } else {
+            for (auto& line : read.readLines) {
+                if (lineItem(line.canonical) == "loss") line.ignored = true;
+            }
             read.issues.push_back({lossLine, "Feed loss applies only to a custom line; a preset "
                                              "line uses its datasheet loss"});
         }
@@ -456,42 +514,172 @@ auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>
 {
     std::vector<std::string> lines;
     if (chain.empty()) return lines;
-    if (chain.balun) {
-        auto text = "CM NECWB feed balun " + format(chain.balun->ratio) + ":1 at="
-            + (chain.balun->place == model::BalunPlace::Radio ? "radio" : "feedpoint");
-        if (chain.balun->lossDb > 0.0) text += " loss=" + format(chain.balun->lossDb) + "dB";
-        lines.push_back(std::move(text));
-    }
+    if (chain.balun) lines.push_back(balunText(*chain.balun));
     if (chain.line) {
         const auto& line = *chain.line;
-        lines.push_back("CM NECWB feed line " + lineText(line, false));
+        lines.push_back(feedLineText(line));
         if (line.type == model::CustomLineType) {
-            const auto point = [](const model::LineLossPoint& loss) {
-                return format(loss.dbPer100Feet) + "dB/100ft@" + format(loss.frequencyMHz) + "MHz";
-            };
-            auto lossText = "CM NECWB feed loss " + point(line.loss);
-            if (line.secondLoss) lossText += " " + point(*line.secondLoss);
-            lines.push_back(std::move(lossText));
+            std::vector points{line.loss};
+            if (line.secondLoss) points.push_back(*line.secondLoss);
+            lines.push_back(lossText(points));
         }
     }
-    if (chain.source) {
-        lines.push_back("CM NECWB feed source " + std::to_string(chain.source->first) + " "
-            + std::to_string(chain.source->second));
-    }
+    if (chain.source) lines.push_back(sourceText(*chain.source));
     for (const auto& element : chain.match) lines.push_back(matchText(element));
     return lines;
+}
+
+namespace {
+
+// What to do at one line of the source: replace or remove it, and the lines to insert after
+// it (line 0: before the first).
+struct LineEdit {
+    std::optional<std::string> replacement;
+    bool remove{};
+    std::vector<std::string> after;
+};
+
+// The edits that turn the read lines into the chain's lines with as few changes as it can,
+// whatever order the lines were written in. Each feed item (balun, line, loss, source) counts
+// once, as its last line says: a new value replaces that line, an item gone removes all its
+// lines, and earlier lines it overrides stay as written. Matching parts are in order: the
+// longest run of them that already say the same stays, and between two kept ones each new part
+// replaces the next old one; an old part left over is removed. A line with nothing to replace
+// goes after the line written before it, a part ahead of all kept parts just before the first.
+auto alignedEdits(std::span<const FeedChainLine> old, std::span<const std::string> lines)
+    -> std::map<std::size_t, LineEdit>
+{
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    // The old line each new one takes the place of, and the old lines kept as they are.
+    std::vector<std::size_t> source(lines.size(), none);
+    std::vector<bool> kept(old.size());
+    std::vector<std::size_t> oldParts;
+    std::vector<std::size_t> newParts;
+    for (std::size_t row = 0; row < old.size(); ++row) {
+        if (lineItem(old[row].canonical) == "match") oldParts.push_back(row);
+    }
+    for (std::size_t column = 0; column < lines.size(); ++column) {
+        const auto item = lineItem(lines[column]);
+        if (item == "match") {
+            newParts.push_back(column);
+            continue;
+        }
+        for (std::size_t row = 0; row < old.size(); ++row) {
+            if (lineItem(old[row].canonical) != item) continue;
+            kept[row] = true;
+            source[column] = row;
+        }
+    }
+    // An ignored line no new line takes over stays as it is.
+    for (std::size_t row = 0; row < old.size(); ++row) {
+        if (old[row].ignored && std::find(source.begin(), source.end(), row) == source.end())
+            kept[row] = true;
+    }
+
+    // The matching parts: longest common run, from the end.
+    const auto rows = oldParts.size();
+    const auto columns = newParts.size();
+    const auto same = [&](std::size_t row, std::size_t column) {
+        return old[oldParts[row]].canonical == lines[newParts[column]];
+    };
+    std::vector<std::vector<std::size_t>> common(rows + 1, std::vector<std::size_t>(columns + 1));
+    for (auto row = rows; row-- > 0;) {
+        for (auto column = columns; column-- > 0;) {
+            common[row][column] = same(row, column) ? common[row + 1][column + 1] + 1
+                                                    : std::max(common[row + 1][column], common[row][column + 1]);
+        }
+    }
+    std::vector<std::pair<std::size_t, std::size_t>> runs;
+    for (std::size_t row = 0, column = 0; row < rows && column < columns;) {
+        if (same(row, column)) runs.emplace_back(row++, column++);
+        else if (common[row + 1][column] >= common[row][column + 1]) ++row;
+        else ++column;
+    }
+    runs.emplace_back(rows, columns);
+    std::size_t row = 0;
+    std::size_t column = 0;
+    for (const auto& [runRow, runColumn] : runs) {
+        // Between two kept parts, the new ones replace the old ones in order.
+        for (; column < runColumn && row < runRow; ++column, ++row)
+            source[newParts[column]] = oldParts[row];
+        column = runColumn;
+        row = runRow;
+        if (runRow < rows) source[newParts[runColumn]] = oldParts[runRow];
+        ++row;
+        ++column;
+    }
+
+    std::map<std::size_t, LineEdit> edits;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (source[index] == none) continue;
+        kept[source[index]] = true;
+        if (old[source[index]].canonical != lines[index])
+            edits[old[source[index]].lineNumber].replacement = lines[index];
+    }
+    for (std::size_t index = 0; index < old.size(); ++index) {
+        if (!kept[index]) edits[old[index].lineNumber].remove = true;
+    }
+    // New lines with nothing to replace, after the line written before them. A part ahead of
+    // every part written goes just before the first of those, keeping the parts in order.
+    const auto firstPart = std::find_if(newParts.begin(), newParts.end(),
+        [&](std::size_t column) { return source[column] != none; });
+    auto anchor = old.front().lineNumber - 1;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (source[index] != none) {
+            anchor = old[source[index]].lineNumber;
+            continue;
+        }
+        const auto ahead = firstPart != newParts.end() && index < *firstPart
+            && lineItem(lines[index]) == "match";
+        edits[ahead ? old[source[*firstPart]].lineNumber - 1 : anchor].after.push_back(lines[index]);
+    }
+    return edits;
+}
+
 }
 
 auto withFeedChain(std::string_view source, const std::optional<model::FeedChain>& chain)
     -> std::string
 {
     const auto document = NecParser{}.parse(source);
-    const auto existing = readFeedChain(document).lineNumbers;
-    // Where new lines go, as a 0-based index into the source before any removal.
+    const auto read = readFeedChain(document);
+    const auto lines = chain ? feedChainLines(*chain) : std::vector<std::string>{};
+    // A deck with CR LF line endings gets them on the lines written too; the source helpers
+    // split at LF, so the CR belongs to each line's text.
+    const auto ending = source.find("\r\n") != std::string_view::npos ? "\r" : "";
+    std::string result(source);
+
+    if (!read.readLines.empty()) {
+        // From the bottom up, so each edit leaves the line numbers above it as they were.
+        const auto edits = alignedEdits(read.readLines, lines);
+        for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
+            const auto& [lineNumber, change] = *edit;
+            for (std::size_t index = 0; index < change.after.size(); ++index)
+                result = insertSourceLine(result, lineNumber + index, change.after[index] + ending)
+                             .value_or(result);
+            if (lineNumber == 0) continue;
+            if (change.remove) result = removeSourceLine(result, lineNumber).value_or(result);
+            else if (change.replacement)
+                result = replaceSourceLine(result, lineNumber, *change.replacement + ending)
+                             .value_or(result);
+        }
+        // A CE now first in the deck, right where the lines began, ended a block of only them.
+        if (lines.empty() && read.readLines.front().lineNumber == 1) {
+            const auto after = NecParser{}.parse(result);
+            const auto cards = after.cards();
+            if (!cards.empty() && cards.front().mnemonic == "CE" && cards.front().fields.empty())
+                result = removeSourceLine(result, 1).value_or(result);
+        }
+        return result;
+    }
+    if (lines.empty()) return result;
+
+    // Nothing readable to change: the new lines go where the first unreadable one is, else at
+    // the end of the opening block.
     std::optional<std::size_t> insertAt;
     auto needsEnd = false;
-    if (!existing.empty()) {
-        insertAt = existing.front() - 1;
+    if (!read.lineNumbers.empty()) {
+        insertAt = read.lineNumbers.front() - 1;
     } else {
         // The opening block: comments and blank lines up to its CE, or up to the first card.
         std::optional<std::size_t> lastComment;
@@ -509,26 +697,11 @@ auto withFeedChain(std::string_view source, const std::optional<model::FeedChain
             needsEnd = !lastComment;
         }
     }
-    std::string result(source);
-    for (auto line = existing.rbegin(); line != existing.rend(); ++line)
-        result = removeSourceLine(result, *line).value_or(result);
-    // Removing lines before the insertion point moves it up.
-    const auto removedBefore = static_cast<std::size_t>(std::ranges::count_if(existing,
-        [&insertAt](std::size_t line) { return line - 1 < *insertAt; }));
-    auto index = *insertAt - removedBefore;
-    auto lines = chain ? feedChainLines(*chain) : std::vector<std::string>{};
-    if (lines.empty()) {
-        // A CE right where the lines were, now first in the deck, ended a block of only them.
-        if (!existing.empty() && index == 0) {
-            const auto after = NecParser{}.parse(result);
-            const auto cards = after.cards();
-            if (!cards.empty() && cards.front().mnemonic == "CE" && cards.front().fields.empty())
-                result = removeSourceLine(result, 1).value_or(result);
-        }
-        return result;
-    }
-    if (needsEnd) lines.emplace_back("CE");
-    for (const auto& line : lines) result = insertSourceLine(result, index++, line).value_or(result);
+    auto index = *insertAt;
+    auto inserted = lines;
+    if (needsEnd) inserted.emplace_back("CE");
+    for (const auto& line : inserted)
+        result = insertSourceLine(result, index++, line + ending).value_or(result);
     return result;
 }
 

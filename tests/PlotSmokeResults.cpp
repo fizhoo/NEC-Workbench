@@ -3,6 +3,11 @@
 // measured .s1p file on it, the solve selector, status messages.
 #include "PlotSmokeSupport.h"
 
+#include "nec/FeedChainComment.h"
+#include "ui/setup/FeedChainEditor.h"
+
+#include <sstream>
+
 namespace {
 
 auto checkFrequencyStepping() -> int
@@ -2161,6 +2166,118 @@ auto measuredFile(QApplication& application) -> int
     return 0;
 }
 
+// Tuning the feed system, at each plane shown and each place a measured file was measured: a
+// file shown at the plane it was measured at stays where it is, and one shown at the other
+// plane goes through the current chain; the historical overlay is the old antenna, so it
+// stays as solved at the feedpoint and goes through the current chain at the radio. A lossless
+// 4:1 balun is tuned to 9:1; the file is a flat 50 Ω, the model 50 Ω and the overlay 100 Ω at
+// 14.1 MHz, so every SWR is worked out by hand.
+auto feedPlanesTuning(QApplication& application) -> int
+{
+    using necwb::analysis::ReferencePlane;
+    const auto filesKey = QStringLiteral("results/measuredFiles");
+    const auto atRadioKey = QStringLiteral("results/measuredAtRadio");
+    const auto cleanup = qScopeGuard([&] {
+        QSettings{}.remove(filesKey);
+        QSettings{}.remove(atRadioKey);
+    });
+    QTemporaryDir folder;
+    const auto measuredPath = folder.filePath(QStringLiteral("flat.s1p"));
+    {
+        QFile file(measuredPath);
+        if (file.open(QIODevice::WriteOnly)) file.write("# MHz S RI R 50\n14.0 0 0\n14.1 0 0\n14.2 0 0\n");
+    }
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.openModel(folder.filePath(QStringLiteral("dipole.nec")));
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("feed"), {});
+    auto historical = sampleResult();
+    for (auto& point : historical.feedpoints) point.impedance *= 2.0;
+    results.setReference(necwb::ui::ResultData::make(historical), QStringLiteral("old"), {});
+    results.setReferenceVisible(true);
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    if (!results.loadMeasured(measuredPath).isEmpty()) return NECWB_SMOKE_FAILURE("measured file");
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* plane = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithPlane"));
+    auto* atRadio = results.fullView()->findChild<QAction*>(QStringLiteral("smithMeasuredAtRadio"));
+    auto* atFeedpoint = results.fullView()->findChild<QAction*>(QStringLiteral("smithMeasuredAtFeedpoint"));
+    if (chart == nullptr || plane == nullptr || atRadio == nullptr || atFeedpoint == nullptr)
+        return NECWB_SMOKE_FAILURE("Smith chart plane controls");
+    // The SWR in the readout entry whose first line starts with this label.
+    const auto swrOf = [&](const QString& label) {
+        QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        chart->render(&painter);
+        const auto lines = chart->property("readout").toString().split(QLatin1Char('\n'));
+        auto found = false;
+        for (const auto& line : lines) {
+            if (line.startsWith(label + QStringLiteral(" · ")) || (label.isEmpty() && line.endsWith(QStringLiteral("MHz"))
+                    && !line.contains(QStringLiteral(" · "))))
+                found = true;
+            else if (found && line.startsWith(QStringLiteral("SWR ")))
+                return line.section(QLatin1Char(' '), 1, 1);
+        }
+        return QString{};
+    };
+    const auto tune = [&](double ratio) {
+        necwb::model::FeedChain chain;
+        chain.balun = necwb::model::FeedBalun{ratio, 0.0, necwb::model::BalunPlace::Feedpoint};
+        results.setFeedChain(chain);
+        application.processEvents();
+    };
+
+    struct Case {
+        ReferencePlane shown;
+        ReferencePlane measuredAt;
+        // Measured, model and overlay SWR with the 4:1, then with the 9:1.
+        std::array<const char*, 3> before;
+        std::array<const char*, 3> after;
+    };
+    const std::array cases{
+        Case{ReferencePlane::Feedpoint, ReferencePlane::Feedpoint, {"1.00", "1.00", "2.00"},
+            {"1.00", "1.00", "2.00"}},
+        Case{ReferencePlane::Radio, ReferencePlane::Radio, {"1.00", "4.00", "2.00"},
+            {"1.00", "9.00", "4.50"}},
+        Case{ReferencePlane::Feedpoint, ReferencePlane::Radio, {"4.00", "1.00", "2.00"},
+            {"9.00", "1.00", "2.00"}},
+        Case{ReferencePlane::Radio, ReferencePlane::Feedpoint, {"4.00", "4.00", "2.00"},
+            {"9.00", "9.00", "4.50"}},
+    };
+    const auto planeName = [](ReferencePlane plane) {
+        return plane == ReferencePlane::Radio ? "radio" : "feedpoint";
+    };
+    for (const auto& test : cases) {
+        tune(4.0);
+        const auto index = test.shown == ReferencePlane::Radio ? 1 : 0;
+        plane->setCurrentIndex(index);
+        Q_EMIT plane->activated(index);
+        (test.measuredAt == ReferencePlane::Radio ? atRadio : atFeedpoint)->trigger();
+        application.processEvents();
+        for (const auto& [expected, when] : {std::pair{test.before, "before"}, std::pair{test.after, "after"}}) {
+            if (when == std::string_view("after")) tune(9.0);
+            const std::array found{swrOf(QStringLiteral("flat.s1p")), swrOf({}),
+                swrOf(QStringLiteral("Overlay old"))};
+            for (std::size_t index = 0; index < found.size(); ++index) {
+                if (found[index] == QString::fromLatin1(expected[index])) continue;
+                std::fprintf(stderr, "feed planes tuning: shown at %s, measured at %s, %s tuning: %s "
+                                     "SWR %s, expected %s\nreadout:\n%s\n",
+                    planeName(test.shown), planeName(test.measuredAt), when,
+                    std::array{"measured", "model", "overlay"}[index], qUtf8Printable(found[index]),
+                    expected[index], qUtf8Printable(chart->property("readout").toString()));
+                return NECWB_SMOKE_FAILURE("feed planes tuning");
+            }
+        }
+    }
+    return 0;
+}
+
 // A feed chain shows the impedance at the radio: the plane combos on the Smith chart and the SWR
 // plots, the strip's SWR at the radio, the chain's loss in the readout, and a measured file
 // moved to the plane shown from where it was measured, remembered with it.
@@ -2418,9 +2535,10 @@ auto matchingPathAndDrag(QApplication& application) -> int
     necwb::model::FeedChain chain;
     chain.match = {part(MatchKind::Transformer, 4.0), part(MatchKind::SeriesInductor, q * 12.5 / omega),
         part(MatchKind::ShuntCapacitor, q / 50.0 / omega)};
-    std::vector<std::pair<necwb::model::FeedChain, bool>> edits;
-    results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, bool done) {
-        edits.emplace_back(edited, done);
+    using necwb::ui::ChainEditStage;
+    std::vector<std::pair<necwb::model::FeedChain, ChainEditStage>> edits;
+    results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, ChainEditStage stage) {
+        edits.emplace_back(edited, stage);
         results.setFeedChain(edited);
     });
     results.setFeedChain(chain);
@@ -2439,14 +2557,14 @@ auto matchingPathAndDrag(QApplication& application) -> int
     QTest::mousePress(chart, Qt::LeftButton, {}, start);
     QTest::mouseMove(chart, start + QPoint(0, -20));
     application.processEvents();
-    const auto moved = !edits.empty() && !edits.back().second
+    const auto moved = !edits.empty() && edits.back().second == ChainEditStage::Moving
         && edits.back().first.match[2].value != chain.match[2].value
         && edits.back().first.match[1] == chain.match[1];
     paint();
     const auto handleFollows = near(handles().value(2).toPointF(), start + QPointF(0, -20));
     QTest::mouseRelease(chart, Qt::LeftButton, {}, start + QPoint(0, -20));
     application.processEvents();
-    const auto released = !edits.empty() && edits.back().second
+    const auto released = !edits.empty() && edits.back().second == ChainEditStage::Done
         && !swr->text().contains(QStringLiteral("radio 1.00"));
     // Off the fed frequency's point, or without a chain, there is no path.
     results.setFeedChain(std::nullopt);
@@ -2465,6 +2583,354 @@ auto matchingPathAndDrag(QApplication& application) -> int
         return NECWB_SMOKE_FAILURE("matching path and drag");
     }
     return 0;
+}
+
+// A drag on the Smith chart goes through the Feed page as the main window wires it: a click on a
+// handle, or a move shorter than the drag distance, changes nothing; Escape puts back the chain,
+// an edit still waiting to be written and the deck's modified state; a drag writes one Undo
+// step, and one that ends with nothing changed writes none.
+auto matchingDragSafety(QApplication& application) -> int
+{
+    using necwb::model::MatchKind;
+    using necwb::ui::ChainEditStage;
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("match"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    if (chart == nullptr || swr == nullptr) return NECWB_SMOKE_FAILURE("matching drag controls");
+    const auto paint = [&chart] {
+        QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        chart->render(&painter);
+    };
+    const auto handle = [&] {
+        paint();
+        return chart->property("pathHandlePositions").toList().value(2).toPointF();
+    };
+    const auto near = [](QPointF first, QPointF second) {
+        return std::hypot(first.x() - second.x(), first.y() - second.y()) < 1.0;
+    };
+
+    // The L network of the drag test, behind a lossless 1:1 balun whose loss is edited below.
+    const auto omega = 2.0 * std::numbers::pi * 14.1e6;
+    const auto q = std::sqrt(3.0);
+    const auto part = [](MatchKind kind, double value) {
+        necwb::model::MatchElement element;
+        element.kind = kind;
+        element.value = value;
+        return element;
+    };
+    necwb::model::FeedChain chain;
+    chain.balun = necwb::model::FeedBalun{1.0, 0.0, necwb::model::BalunPlace::Feedpoint};
+    chain.match = {part(MatchKind::Transformer, 4.0), part(MatchKind::SeriesInductor, q * 12.5 / omega),
+        part(MatchKind::ShuntCapacitor, q / 50.0 / omega)};
+
+    // Wired as in the main window; each commit is one Undo step there.
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    necwb::model::ModelSetup setup;
+    setup.feedChain = chain;
+    auto commits = 0;
+    // The deck's text, once a check below starts keeping it.
+    std::string deckText;
+    std::optional<necwb::model::FeedChain> previewed;
+    editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
+        previewed = shown;
+        results.setFeedChain(std::move(shown));
+    });
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        ++commits;
+        if (!deckText.empty()) deckText = necwb::nec::withFeedChain(deckText, written);
+        deck.setModified(true);
+        setup.feedChain = std::move(written);
+        editor.setData(setup);
+    });
+    results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, ChainEditStage stage) {
+        editor.setEditedChain(edited, stage);
+    });
+    editor.setData(setup);
+    results.setFeedChain(chain);
+    deck.setModified(false);
+    application.processEvents();
+    const auto origin = handle();
+    const auto matched = swr->text();
+    const auto threshold = QApplication::startDragDistance();
+    const auto drag = [&](QPoint by) {
+        const auto start = handle().toPoint();
+        QTest::mousePress(chart, Qt::LeftButton, {}, start);
+        QTest::mouseMove(chart, start + by / 2);
+        QTest::mouseMove(chart, start + by);
+        application.processEvents();
+        return start + by;
+    };
+
+    // A click a little off the handle, and a press that moves less than the drag distance.
+    const auto click = origin.toPoint() + QPoint(4, 3);
+    QTest::mousePress(chart, Qt::LeftButton, {}, click);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, click);
+    QTest::mousePress(chart, Qt::LeftButton, {}, origin.toPoint());
+    QTest::mouseMove(chart, origin.toPoint() + QPoint(threshold / 2, 0));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, origin.toPoint() + QPoint(threshold / 2, 0));
+    application.processEvents();
+    const auto clickUnchanged = commits == 0 && !deck.isModified() && near(handle(), origin)
+        && swr->text() == matched;
+
+    // A drag, then Escape: back as it was, nothing written, and the release that follows does
+    // nothing either.
+    const auto released = drag(QPoint(0, -25));
+    const auto dragging = !near(handle(), origin) && deck.isModified() && swr->text() != matched;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    application.processEvents();
+    const auto restored = near(handle(), origin) && swr->text() == matched && !deck.isModified()
+        && commits == 0;
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, released);
+    application.processEvents();
+    const auto releaseAfterEscape = commits == 0 && near(handle(), origin) && !deck.isModified();
+
+    // A drag released writes one Undo step, however many steps it moved through.
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
+    application.processEvents();
+    const auto oneStep = commits == 1 && deck.isModified();
+    // Escape keeps changes that were unsaved before the drag unsaved.
+    const auto unsavedEnd = drag(QPoint(0, 25));
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, unsavedEnd);
+    application.processEvents();
+    const auto keptUnsaved = deck.isModified() && commits == 1;
+
+    // An edit still waiting for editing to pause comes back with Escape and is written once.
+    setup.feedChain = chain;
+    editor.setData(setup);
+    results.setFeedChain(chain);
+    deck.setModified(false);
+    application.processEvents();
+    auto* balunLoss = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedBalunLoss"));
+    if (balunLoss == nullptr) return NECWB_SMOKE_FAILURE("feed balun loss field");
+    balunLoss->setValue(0.5);
+    application.processEvents();
+    const auto pendingShown = swr->text();
+    const auto pendingStart = handle();
+    const auto pendingEnd = drag(QPoint(-25, 0));
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, pendingEnd);
+    application.processEvents();
+    const auto pendingBack = swr->text() == pendingShown && near(handle(), pendingStart)
+        && deck.isModified() && commits == 1;
+    // Had Escape gone back to the deck's chain, there would be nothing left to write.
+    QTest::qWait(1000);
+    const auto pendingWritten = commits == 2 && setup.feedChain && setup.feedChain->balun
+        && setup.feedChain->balun->lossDb == 0.5;
+
+    // A drag that ends with the chain it began with writes nothing and leaves the deck as it was.
+    deck.setModified(false);
+    auto nudged = *setup.feedChain;
+    nudged.match[2].value *= 1.1;
+    editor.setEditedChain(nudged, ChainEditStage::Moving);
+    const auto nudgedModified = deck.isModified();
+    editor.setEditedChain(*setup.feedChain, ChainEditStage::Done);
+    const auto sameNoCommit = nudgedModified && commits == 2 && !deck.isModified();
+
+    // Each check below starts from this chain, written and saved.
+    const auto reset = [&](const necwb::model::FeedChain& start) {
+        setup.feedChain = start;
+        editor.setData(setup);
+        results.setFeedChain(start);
+        deck.setModified(false);
+        application.processEvents();
+        commits = 0;
+    };
+
+    // Pressed off the handle's centre, dragged away and back to the very press point, then
+    // released: the part is as it was, exactly, and nothing is written; with lossy parts too.
+    const auto roundTrip = [&](int index) {
+        paint();
+        const auto at = chart->property("pathHandlePositions").toList().value(index).toPointF()
+            .toPoint() + QPoint(5, 4);
+        QTest::mousePress(chart, Qt::LeftButton, {}, at);
+        QTest::mouseMove(chart, at + QPoint(0, -15));
+        QTest::mouseMove(chart, at + QPoint(-10, -30));
+        application.processEvents();
+        const auto changed = previewed && setup.feedChain && *previewed != *setup.feedChain;
+        QTest::mouseMove(chart, at);
+        QTest::mouseRelease(chart, Qt::LeftButton, {}, at);
+        application.processEvents();
+        return changed && commits == 0 && !deck.isModified() && previewed == setup.feedChain;
+    };
+    reset(chain);
+    const auto idealBack = roundTrip(2) && roundTrip(1) && swr->text() == matched;
+    auto lossy = chain;
+    lossy.match[1].q = 120.0;
+    lossy.match[2].q = 400.0;
+    reset(lossy);
+    const auto lossyBack = roundTrip(2) && roundTrip(1) && setup.feedChain == lossy;
+    // Just pressing the handle off its centre and moving a few pixels moves the part a few
+    // pixels' worth, not to the pointer.
+    reset(chain);
+    const auto offCentre = handle().toPoint() + QPoint(5, 4);
+    QTest::mousePress(chart, Qt::LeftButton, {}, offCentre);
+    QTest::mouseMove(chart, offCentre + QPoint(0, -2 * threshold));
+    application.processEvents();
+    // A shunt C's end moves on its conductance circle, so a little to the side of a straight
+    // move; it no longer jumps the grip's offset to the pointer.
+    const auto gripped = handle() - (origin + QPointF(0, -2 * threshold));
+    const auto toPointer = handle() - QPointF(offCentre + QPoint(0, -2 * threshold));
+    const auto keepsGrip = std::hypot(gripped.x(), gripped.y()) < 2.5
+        && std::hypot(toPointer.x(), toPointer.y()) > 5.0;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, offCentre + QPoint(0, -2 * threshold));
+    application.processEvents();
+
+    // Saved during a drag, as Ctrl+S with the button held: the deck is saved without the drag,
+    // which carries on; Escape then goes back to the saved deck, and a release writes one step.
+    const auto save = [&] {
+        editor.flush();
+        deck.setModified(false);
+    };
+    reset(chain);
+    auto end = drag(QPoint(0, -25));
+    save();
+    const auto savedWithoutDrag = commits == 0 && setup.feedChain == chain && !near(handle(), origin);
+    QTest::mouseMove(chart, end + QPoint(0, -10));
+    application.processEvents();
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end + QPoint(0, -10));
+    application.processEvents();
+    const auto saveThenEscape = savedWithoutDrag && commits == 0 && !deck.isModified()
+        && near(handle(), origin) && previewed == chain;
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    save();
+    QTest::mouseMove(chart, end + QPoint(0, -10));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end + QPoint(0, -10));
+    application.processEvents();
+    const auto saveThenRelease = commits == 1 && deck.isModified() && setup.feedChain != chain
+        && previewed == setup.feedChain;
+    // With an edit waiting, Save writes that edit, not the drag; Escape keeps it written.
+    reset(chain);
+    balunLoss->setValue(0.25);
+    application.processEvents();
+    end = drag(QPoint(0, -25));
+    save();
+    const auto pendingSaved = commits == 1 && setup.feedChain && setup.feedChain->balun
+        && setup.feedChain->balun->lossDb == 0.25 && setup.feedChain->match == chain.match;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+    QTest::qWait(1000);
+    const auto pendingSaveEscape = pendingSaved && commits == 1 && !deck.isModified()
+        && previewed == setup.feedChain;
+
+    // A drag cut short without a release, as when the window loses the focus, is cancelled, and
+    // Escape is no longer taken from the rest of the window.
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&host, &deactivate);
+    application.processEvents();
+    const auto deactivated = commits == 0 && !deck.isModified() && near(handle(), origin);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    QKeyEvent escape(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+    escape.ignore();
+    QApplication::sendEvent(&host, &escape);
+    const auto escapeFree = deactivated && !escape.isAccepted();
+    // A move with the button no longer held means its release went elsewhere.
+    reset(chain);
+    end = drag(QPoint(0, -25));
+    QMouseEvent stray(QEvent::MouseMove, QPointF(end + QPoint(0, -10)),
+        chart->mapToGlobal(QPointF(end + QPoint(0, -10))), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(chart, &stray);
+    application.processEvents();
+    const auto lostRelease = commits == 0 && !deck.isModified() && near(handle(), origin);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+
+    // Values finer than the Feed page's boxes show: the chain and the deck keep them exactly,
+    // through Escape, a drag back to the press, and an edit of another field.
+    auto precise = chain;
+    precise.balun = necwb::model::FeedBalun{4.37123, 30.125, necwb::model::BalunPlace::Feedpoint};
+    necwb::model::FeedLine custom;
+    custom.type = necwb::model::CustomLineType;
+    custom.lengthMeters = 7.0;
+    custom.characteristicImpedanceOhms = 75.1234;
+    custom.velocityFactor = 0.66667;
+    custom.loss = {10.5, 1.234567};
+    precise.line = custom;
+    deckText = necwb::nec::withFeedChain("CM precise\nCE\nEN\n", precise);
+    const auto deckBefore = deckText;
+    // The chain as the deck says it, its parts to the digits written.
+    const auto parsed = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    const auto parsedExact = parsed && parsed->balun == precise.balun && parsed->line == precise.line;
+    if (parsed) precise = *parsed;
+    reset(precise);
+    end = drag(QPoint(0, -25));
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+    const auto preciseEscape = parsedExact && previewed == precise && commits == 0
+        && !deck.isModified() && deckText == deckBefore;
+    const auto preciseBack = roundTrip(2) && previewed == precise && deckText == deckBefore;
+    // A drag released writes the part dragged; the balun and line lines stay as written.
+    const auto changedLines = [&] {
+        auto count = 0;
+        std::istringstream before(deckBefore);
+        std::istringstream after(deckText);
+        std::string first;
+        std::string second;
+        while (std::getline(before, first) && std::getline(after, second)) count += first != second ? 1 : 0;
+        return count;
+    };
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
+    application.processEvents();
+    const auto preciseDragged = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+        && setup.feedChain->line == precise.line && changedLines() == 1
+        && deckText.find("loss=30.125dB") != std::string::npos;
+    // Another field edited on the Feed page: only its line changes.
+    reset(precise);
+    deckText = deckBefore;
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    if (length == nullptr) return NECWB_SMOKE_FAILURE("feed line length field");
+    length->setValue(length->value() + 1.0);
+    editor.flush();
+    const auto preciseEdit = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+        && setup.feedChain->match == precise.match
+        && setup.feedChain->line->characteristicImpedanceOhms == custom.characteristicImpedanceOhms
+        && setup.feedChain->line->velocityFactor == custom.velocityFactor
+        && setup.feedChain->line->loss == custom.loss && changedLines() == 1
+        && deckText.find("feed balun 4.37123:1 at=feedpoint loss=30.125dB") != std::string::npos;
+    deckText.clear();
+
+    const std::array checks{std::pair{"click changes nothing", clickUnchanged},
+        std::pair{"exact chain back on Escape", preciseEscape},
+        std::pair{"exact chain back at the press", preciseBack},
+        std::pair{"exact values kept by a drag", preciseDragged},
+        std::pair{"exact values kept by another edit", preciseEdit},
+        std::pair{"back to the press point", idealBack}, std::pair{"lossy back", lossyBack},
+        std::pair{"keeps its grip", keepsGrip}, std::pair{"save then Escape", saveThenEscape},
+        std::pair{"save then release", saveThenRelease},
+        std::pair{"pending saved then Escape", pendingSaveEscape},
+        std::pair{"cancelled on deactivation", escapeFree},
+        std::pair{"cancelled on a lost release", lostRelease},
+        std::pair{"dragging", dragging}, std::pair{"Escape restores", restored},
+        std::pair{"release after Escape", releaseAfterEscape}, std::pair{"one Undo step", oneStep},
+        std::pair{"unsaved changes kept", keptUnsaved}, std::pair{"pending edit back", pendingBack},
+        std::pair{"pending edit written", pendingWritten},
+        std::pair{"unchanged drag writes nothing", sameNoCommit}};
+    auto failed = false;
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "matching drag safety %s failed\n", name);
+        failed = true;
+    }
+    return failed ? NECWB_SMOKE_FAILURE("matching drag safety") : 0;
 }
 
 // The Feed page's matching network: + adds a part after the selected one and writes it, its
@@ -2714,8 +3180,10 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"measured file", &measuredFile},
         {"Smith chart range and zoom", &smithRangeAndZoom},
         {"feed system planes", &feedSystemPlanes},
+        {"feed planes tuning", &feedPlanesTuning},
         {"feed system page", &feedSystemPage},
         {"matching path and drag", &matchingPathAndDrag},
+        {"matching drag safety", &matchingDragSafety},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},

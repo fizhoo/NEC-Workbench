@@ -344,7 +344,7 @@ void ResultsController::setFeedChain(std::optional<model::FeedChain> chain)
 }
 
 void ResultsController::setFeedChainEditedCallback(
-    std::function<void(model::FeedChain, bool)> callback)
+    std::function<void(model::FeedChain, ChainEditStage)> callback)
 {
     fullView_->setChainEditedCallback(std::move(callback));
 }

@@ -626,7 +626,16 @@ A deck with no comment block gets one, ending in `CE`. The results stay current,
 removing the feed system takes the block away again.
 
 The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
-and about a source no `EX` card excites, which then feeds the first source. Choosing None
+and about a source no `EX` card excites, which then feeds the first source. A line
+Workbench cannot read, such as one a newer version wrote, is kept as it is and where it is
+when the Feed page writes the deck; the page changes only the lines whose meaning it
+changes, so a line you wrote your own way, or in another order, keeps its spelling and its
+place until you change what it says. A new match part goes beside the parts next to it in
+the network, so the order you wrote them in stays the order they apply. A feed item written
+twice counts as its last line says, and that is the line an edit changes; a `loss` line for
+a preset line, which has no effect, stays until the line becomes Custom. A value written
+more finely than its field shows, such as a 4.37123:1 ratio, is kept exactly until you
+change that field. Choosing None
 for both the balun and the line, and removing every match part, removes them.
 
 #### Matching Network
@@ -659,9 +668,16 @@ drawn part by part from the feedpoint impedance to the radio's: the balun and li
 each match part in orange with its number and a handle at its end. Drag a handle to change
 that part's value: a series part slides along its constant-resistance circle, a shunt part
 along its constant-conductance circle, a line or stub changes length (keeping the half-wave
-turns it has), a transformer its ratio. The readout, the SWR plots, the strip and the Feed
-page follow while you drag, with no new run, and releasing writes the deck as one Undo
-step. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
+turns it has), a transformer its ratio. The drag starts only once the pointer has moved a
+few pixels, so a click on a handle changes nothing.
+The handle keeps the spot where you gripped it, and bringing the pointer back to where you
+pressed puts the part back exactly as it was. The readout, the SWR plots, the strip
+and the Feed page follow while you drag, with no new run, and releasing writes the deck as
+one Undo step; a drag that ends with nothing changed writes nothing. **Esc** while
+dragging puts the network back as it was, writes nothing, and leaves the deck saved or
+unsaved as it was before the drag, an edit still waiting on the Feed page included; a drag
+cut short, as when another window takes the focus, is cancelled the same way. Saving during
+a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
 lossy stub the handle lands slightly off it.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
@@ -953,6 +969,15 @@ measured at the radio is moved back through the feed system to the feedpoint
 (de-embedded); with **Plane: Radio**, the model is moved forward to the radio and a file
 measured at the feedpoint goes with it. Without a feed system, both are shown as they
 are.
+
+A file shown at the plane it was measured at is never moved, however the feed system is
+changed. A file shown at the other plane is moved through the feed system **as it is now**:
+Workbench does not keep the network the file was measured through. After you tune the
+matching network, a file measured at the radio and shown at the feedpoint is de-embedded
+through the new network, not the hardware that was in place when it was measured; compare
+it at the radio plane, where it is exactly as measured. The historical overlay is the old
+antenna: at the feedpoint it is shown as solved, and at the radio it goes through the
+current feed system too, so it compares antennas, not feed systems.
 
 #### Feedpoint or Radio
 

@@ -191,9 +191,10 @@ SmithChartView::SmithChartView(QWidget* parent)
     connect(atGroup, &QActionGroup::triggered, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
-    chart_->setPathDraggedCallback([this](int part, std::complex<double> target, bool done) {
-        pathDragged(part, target, done);
-    });
+    chart_->setPathDraggedCallback(
+        [this](int part, std::optional<std::complex<double>> target, ChainEditStage stage) {
+            pathDragged(part, target, stage);
+        });
     connect(load, &QAction::triggered, this, [this] { if (loadMeasured_) loadMeasured_(); });
     connect(removeMeasured_, &QAction::triggered, this,
         [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
@@ -268,7 +269,8 @@ void SmithChartView::setFeedPlanes(analysis::FeedPlanes planes)
     refreshSources();
 }
 
-void SmithChartView::setChainEditedCallback(std::function<void(model::FeedChain, bool)> callback)
+void SmithChartView::setChainEditedCallback(
+    std::function<void(model::FeedChain, ChainEditStage)> callback)
 {
     chainEdited_ = std::move(callback);
 }
@@ -569,21 +571,35 @@ void SmithChartView::refreshPath()
     chart_->setPath(std::move(parts));
 }
 
-void SmithChartView::pathDragged(int part, std::complex<double> target, bool done)
+void SmithChartView::pathDragged(int part, std::optional<std::complex<double>> target,
+    ChainEditStage stage)
 {
-    if (part < 0 || static_cast<std::size_t>(part) >= path_.size() || !feed_.chain || !chainEdited_)
+    if (!feed_.chain || !chainEdited_) {
+        dragStart_.reset();
         return;
-    const auto& segment = path_[static_cast<std::size_t>(part)];
-    auto chain = *feed_.chain;
-    if (segment.part.kind != analysis::ChainPart::Kind::Match
-        || segment.part.index >= chain.match.size())
+    }
+    // Whoever started the edit puts back what it had; the chain shown is passed on as it is.
+    if (stage == ChainEditStage::Cancelled) {
+        dragStart_.reset();
+        chainEdited_(*feed_.chain, stage);
         return;
-    auto& element = chain.match[segment.part.index];
-    if (const auto moved = analysis::elementForImpedance(element, selectedFrequencyMHz_,
-            segment.impedances.front(), target))
-        element = *moved;
-    // A drag that ends where the part cannot go keeps its last value, and is still written.
-    if (chain != *feed_.chain || done) chainEdited_(std::move(chain), done);
+    }
+    if (!dragStart_) dragStart_ = feed_.chain;
+    // Back at the press, the chain is exactly as the drag found it.
+    auto chain = target ? *feed_.chain : *dragStart_;
+    if (stage == ChainEditStage::Done) dragStart_.reset();
+    const auto* segment = part >= 0 && static_cast<std::size_t>(part) < path_.size()
+        ? &path_[static_cast<std::size_t>(part)] : nullptr;
+    if (target && segment && segment->part.kind == analysis::ChainPart::Kind::Match
+        && segment->part.index < chain.match.size()) {
+        auto& element = chain.match[segment->part.index];
+        if (const auto moved = analysis::elementForImpedance(element, selectedFrequencyMHz_,
+                segment->impedances.front(), *target))
+            element = *moved;
+    }
+    // A drag that ends where the part cannot go keeps its last value; its end is always passed
+    // on, so whoever started it can finish it, and finds the chain it began with unchanged.
+    if (chain != *feed_.chain || stage == ChainEditStage::Done) chainEdited_(std::move(chain), stage);
 }
 
 void SmithChartView::exportImage()

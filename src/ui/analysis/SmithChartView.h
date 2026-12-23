@@ -45,9 +45,10 @@ public:
     void setMeasured(MeasuredData::Pointer measured);
     // The feed chain and the planes; the Plane and Measured at combos show with a chain.
     void setFeedPlanes(analysis::FeedPlanes planes);
-    // Called while a matching part is dragged on the chart, with the chain as dragged, and
-    // once more when the drag ends (done).
-    void setChainEditedCallback(std::function<void(model::FeedChain chain, bool done)> callback);
+    // Called as a matching part is dragged on the chart: the chain at each step, then when the
+    // drag is done; when it is cancelled, the chain is the one shown, unchanged.
+    void setChainEditedCallback(
+        std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
     // Called with the plane to show and where the measured file was measured, as picked.
     void setPlaneChangedCallback(
         std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
@@ -84,7 +85,7 @@ private:
     void refreshChart();
     // The chain's path at At: for the fed source, part by part.
     void refreshPath();
-    void pathDragged(int part, std::complex<double> target, bool done);
+    void pathDragged(int part, std::optional<std::complex<double>> target, ChainEditStage stage);
     // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
     // as all until a solve reaches it again.
     void refreshRanges();
@@ -105,10 +106,12 @@ private:
     MeasuredData::Pointer measured_;
     analysis::FeedPlanes feed_;
     std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
-    std::function<void(model::FeedChain, bool)> chainEdited_;
+    std::function<void(model::FeedChain, ChainEditStage)> chainEdited_;
     double selectedFrequencyMHz_{};
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
+    // The chain a drag under way began from.
+    std::optional<model::FeedChain> dragStart_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;

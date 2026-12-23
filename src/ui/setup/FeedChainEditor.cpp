@@ -91,7 +91,7 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
                                "line, as for ladder line into a balun at the tuner"));
     balunPlace_->addItem(tr("Feedpoint end"), static_cast<int>(model::BalunPlace::Feedpoint));
     balunPlace_->addItem(tr("Radio end"), static_cast<int>(model::BalunPlace::Radio));
-    balunLoss_ = spin(this, "feedBalunLoss", 0.0, 20.0, 2, tr(" dB"));
+    balunLoss_ = spin(this, "feedBalunLoss", 0.0, 1000.0, 2, tr(" dB"));
     balunLoss_->setSingleStep(0.1);
     balunLoss_->setToolTip(tr("A fixed loss, as a matched pad on the balun's radio side"));
 
@@ -160,6 +160,12 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     commitTimer_.setSingleShot(true);
     commitTimer_.setInterval(CommitDelayMs);
     connect(&commitTimer_, &QTimer::timeout, this, [this] { commit(); });
+    // Saved during a drag: cancelling it leaves the deck saved.
+    if (deck_ != nullptr) {
+        connect(deck_, &QTextDocument::modificationChanged, this, [this](bool modified) {
+            if (drag_ && !modified) drag_->deckModified = false;
+        });
+    }
     for (auto* box : {balun_, balunPlace_, source_}) {
         connect(box, &QComboBox::activated, this, [this] {
             updateRows();
@@ -213,7 +219,7 @@ void FeedChainEditor::setData(const model::ModelSetup& setup)
         source_->setCurrentIndex(std::max(0, source_->findData(selected)));
     }
     // Keep an edit that is not written yet; otherwise show the deck's chain.
-    if (!commitTimer_.isActive() && !dragging_ && chain() != deckChain_) showChain(deckChain_);
+    if (!commitTimer_.isActive() && !drag_ && chain() != deckChain_) showChain(deckChain_);
     updateRows();
 }
 
@@ -248,8 +254,8 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
     model::FeedChain chain;
     const auto ratio = balun_->currentData().toDouble();
     if (ratio != 0.0) {
-        chain.balun = model::FeedBalun{ratio == CustomRatio ? ratio_->value() : ratio,
-            balunLoss_->value(),
+        chain.balun = model::FeedBalun{ratio == CustomRatio ? valueOf(ratio_) : ratio,
+            valueOf(balunLoss_),
             static_cast<model::BalunPlace>(balunPlace_->currentData().toInt())};
     }
     const auto type = line_->currentData().toString();
@@ -265,11 +271,11 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
             line.lengthInFeet = feet_;
         }
         if (line.type == model::CustomLineType) {
-            line.characteristicImpedanceOhms = lineImpedance_->value();
-            line.velocityFactor = velocityFactor_->value();
-            line.loss = {lossFrequency_->value(), loss_->value()};
+            line.characteristicImpedanceOhms = valueOf(lineImpedance_);
+            line.velocityFactor = valueOf(velocityFactor_);
+            line.loss = {valueOf(lossFrequency_), valueOf(loss_)};
             if (secondPoint_->isChecked())
-                line.secondLoss = model::LineLossPoint{secondLossFrequency_->value(), secondLoss_->value()};
+                line.secondLoss = model::LineLossPoint{valueOf(secondLossFrequency_), valueOf(secondLoss_)};
         }
         chain.line = std::move(line);
     }
@@ -291,10 +297,10 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     const auto balun = chain ? chain->balun : std::nullopt;
     const auto preset = balun ? balun_->findData(balun->ratio) : 0;
     balun_->setCurrentIndex(!balun ? 0 : preset > 0 ? preset : balun_->findData(CustomRatio));
-    ratio_->setValue(balun ? balun->ratio : 4.0);
+    showValue(ratio_, balun ? balun->ratio : 4.0);
     balunPlace_->setCurrentIndex(balunPlace_->findData(static_cast<int>(
         balun ? balun->place : model::BalunPlace::Feedpoint)));
-    balunLoss_->setValue(balun ? balun->lossDb : 0.0);
+    showValue(balunLoss_, balun ? balun->lossDb : 0.0);
 
     const auto line = chain ? chain->line : std::nullopt;
     line_->setCurrentIndex(line ? std::max(0, line_->findData(QString::fromStdString(line->type))) : 0);
@@ -306,13 +312,13 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
                         : std::nullopt;
     const model::FeedLine defaults;
     const auto& custom = line && line->type == model::CustomLineType ? *line : defaults;
-    lineImpedance_->setValue(custom.characteristicImpedanceOhms);
-    velocityFactor_->setValue(custom.velocityFactor);
-    loss_->setValue(custom.loss.dbPer100Feet);
-    lossFrequency_->setValue(custom.loss.frequencyMHz);
+    showValue(lineImpedance_, custom.characteristicImpedanceOhms);
+    showValue(velocityFactor_, custom.velocityFactor);
+    showValue(loss_, custom.loss.dbPer100Feet);
+    showValue(lossFrequency_, custom.loss.frequencyMHz);
     secondPoint_->setChecked(custom.secondLoss.has_value());
-    secondLoss_->setValue(custom.secondLoss ? custom.secondLoss->dbPer100Feet : 0.0);
-    secondLossFrequency_->setValue(custom.secondLoss ? custom.secondLoss->frequencyMHz : 100.0);
+    showValue(secondLoss_, custom.secondLoss ? custom.secondLoss->dbPer100Feet : 0.0);
+    showValue(secondLossFrequency_, custom.secondLoss ? custom.secondLoss->frequencyMHz : 100.0);
 
     const auto source = chain && chain->source
         ? QVariant(QPoint(chain->source->first, chain->source->second)) : QVariant{};
@@ -320,6 +326,19 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     network_->setElements(chain ? chain->match : std::vector<model::MatchElement>{});
     updating_ = false;
     updateRows();
+}
+
+void FeedChainEditor::showValue(QDoubleSpinBox* box, double value)
+{
+    box->setValue(value);
+    exact_[box] = {box->value(), value};
+}
+
+auto FeedChainEditor::valueOf(const QDoubleSpinBox* box) const -> double
+{
+    const auto found = exact_.find(box);
+    return found != exact_.end() && found->second.first == box->value() ? found->second.second
+                                                                         : box->value();
 }
 
 void FeedChainEditor::showLength()
@@ -349,16 +368,41 @@ void FeedChainEditor::flush()
 {
     // A value typed but not entered yet counts, as Ctrl+S leaves the focus in its field.
     for (auto* box : findChildren<QDoubleSpinBox*>()) box->interpretText();
-    if (commitTimer_.isActive() || dragging_) commit();
+    if (!drag_) {
+        if (commitTimer_.isActive()) commit();
+        return;
+    }
+    // A drag under way is not saved, as its release or Escape is still to come: what it began
+    // from is, an edit that was waiting included, and the drag carries on from there.
+    drag_->pending = false;
+    if (drag_->chain != deckChain_ && commit_) commit_(drag_->chain);
 }
 
-void FeedChainEditor::setEditedChain(const model::FeedChain& chain, bool done)
+void FeedChainEditor::setEditedChain(const model::FeedChain& chain, ChainEditStage stage)
 {
+    if (!drag_) {
+        drag_ = DragStart{this->chain(), deck_ != nullptr && deck_->isModified(),
+            commitTimer_.isActive()};
+    }
+    if (stage == ChainEditStage::Cancelled) {
+        restoreDragStart();
+        return;
+    }
     showChain(chain);
-    // A drag writes once, when it ends.
-    dragging_ = !done;
+    // A drag writes once, when it ends, and only what it changed.
     edited(false);
-    if (done) commit();
+    if (stage == ChainEditStage::Moving) return;
+    if (this->chain() == drag_->chain) restoreDragStart();
+    else commit();
+}
+
+void FeedChainEditor::restoreDragStart()
+{
+    const auto start = *std::exchange(drag_, std::nullopt);
+    showChain(start.chain);
+    if (preview_) preview_(start.chain);
+    if (deck_ != nullptr) deck_->setModified(start.deckModified);
+    if (start.pending) commitTimer_.start();
 }
 
 void FeedChainEditor::edited(bool schedule)
@@ -374,7 +418,7 @@ void FeedChainEditor::edited(bool schedule)
 void FeedChainEditor::commit()
 {
     commitTimer_.stop();
-    dragging_ = false;
+    drag_.reset();
     if (updating_) return;
     const auto edited = chain();
     if (edited == deckChain_ || !commit_) return;
@@ -388,13 +432,13 @@ void FeedChainEditor::lineTypePicked()
     if (type == QString::fromLatin1(model::CustomLineType) && lastLineType_ != type) {
         if (const auto* preset = model::findFeedLinePreset(lastLineType_.toStdString())) {
             updating_ = true;
-            lineImpedance_->setValue(preset->characteristicImpedanceOhms);
-            velocityFactor_->setValue(preset->velocityFactor);
-            loss_->setValue(preset->loss.dbPer100Feet);
-            lossFrequency_->setValue(preset->loss.frequencyMHz);
+            showValue(lineImpedance_, preset->characteristicImpedanceOhms);
+            showValue(velocityFactor_, preset->velocityFactor);
+            showValue(loss_, preset->loss.dbPer100Feet);
+            showValue(lossFrequency_, preset->loss.frequencyMHz);
             secondPoint_->setChecked(true);
-            secondLoss_->setValue(preset->secondLoss.dbPer100Feet);
-            secondLossFrequency_->setValue(preset->secondLoss.frequencyMHz);
+            showValue(secondLoss_, preset->secondLoss.dbPer100Feet);
+            showValue(secondLossFrequency_, preset->secondLoss.frequencyMHz);
             updating_ = false;
         }
     }

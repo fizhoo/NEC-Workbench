@@ -2,11 +2,13 @@
 
 #include "model/LengthUnit.h"
 #include "model/ModelSetup.h"
+#include "ui/analysis/ChainEdit.h"
 
 #include <QTimer>
 #include <QWidget>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -33,11 +35,14 @@ class FeedChainEditor final : public QWidget {
 public:
     FeedChainEditor(QTextDocument* deck, QWidget* parent = nullptr);
 
-    // Writes an edit that is waiting for editing to pause, or for a drag to end.
+    // Writes an edit that is waiting for editing to pause. A drag under way is left to finish:
+    // the chain it began from is written instead, and Escape then goes back to that.
     void flush();
     // A chain edited elsewhere, as a matching part dragged on the Smith chart: shown and
-    // previewed at once, and written when done.
-    void setEditedChain(const model::FeedChain& chain, bool done);
+    // previewed at each step, and written once when done, as one Undo step. Cancelled, or done
+    // with nothing changed, puts back the chain, the pending edit and the deck's modified state
+    // as they were when the drag began, and writes nothing.
+    void setEditedChain(const model::FeedChain& chain, ChainEditStage stage);
 
     // The deck's chain and sources. A chain being edited is kept until it is written.
     void setData(const model::ModelSetup& setup);
@@ -57,18 +62,33 @@ private:
     // flushed or committed).
     void edited(bool schedule = true);
     void commit();
+    // Ends a drag with what it began from.
+    void restoreDragStart();
     void lineTypePicked();
 
     QTextDocument* deck_{};
     std::optional<model::FeedChain> deckChain_;
+    // Shows a value in a box, remembering it exactly: a box rounds to its decimals and holds to
+    // its range, so an untouched one gives back the value it was shown, not its rounding.
+    void showValue(QDoubleSpinBox* box, double value);
+    [[nodiscard]] auto valueOf(const QDoubleSpinBox* box) const -> double;
+
+    // Each box's value as shown, and the exact value it stands for.
+    std::map<const QDoubleSpinBox*, std::pair<double, double>> exact_;
     // The line length as shown, in meters and in its written unit, so an untouched length is
     // written back as it was.
     std::optional<std::pair<double, bool>> shownLength_;
     double shownLengthValue_{};
     bool feet_{};
     bool updating_{};
-    // A drag on the Smith chart is under way: its chain is written when it ends.
-    bool dragging_{};
+    // A drag on the Smith chart is under way: what it began from, its chain written when it ends.
+    struct DragStart {
+        std::optional<model::FeedChain> chain;
+        bool deckModified{};
+        // An edit was waiting for editing to pause.
+        bool pending{};
+    };
+    std::optional<DragStart> drag_;
     QString lastLineType_;
     QTimer commitTimer_;
     std::function<void(std::optional<model::FeedChain>)> preview_;
