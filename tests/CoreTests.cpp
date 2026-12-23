@@ -1368,6 +1368,53 @@ void testFeedChainOrder()
                 == "CM NECWB match feedpoint balun 9:1\nCM NECWB feed tuner auto\n"
                    "CM NECWB feed balun 4:1 at=radio\nCM NECWB feed line RG-213 length=10m\n" + tail,
         "Feed order: of two baluns the last counts, and the other is reported and kept");
+    // Removing the balun leaves none to count: the overridden lines go with it.
+    auto noBaluns = *twoRead.chain;
+    std::erase_if(noBaluns.match, isBalun);
+    const auto noBalunsDeck = withFeedChain(twoBaluns, noBaluns);
+    const auto noBalunsRead = read(noBalunsDeck);
+    expect(noBalunsDeck == "CM NECWB feed tuner auto\nCM NECWB feed line RG-213 length=66ft\n" + tail
+            && noBalunsRead.chain && !necwb::model::findBalun(*noBalunsRead.chain)
+            && noBalunsRead.issues.size() == 1,
+        "Feed order: removing the balun removes the match-spelled balun it overrode");
+    const auto oldOverridden = "CM NECWB feed balun 4:1 at=feedpoint\nCM NECWB feed tuner auto\n"
+                               "CM NECWB match feedpoint balun 9:1\n" + tail;
+    auto oldChain = *read(oldOverridden).chain;
+    std::erase_if(oldChain.match, isBalun);
+    const auto oldDeck = withFeedChain(oldOverridden, oldChain);
+    const auto oldRead = read(oldDeck);
+    expect(necwb::model::findBalun(*read(oldOverridden).chain)->value == 9.0
+            && oldDeck.find("balun") == std::string::npos
+            && (!oldRead.chain || !necwb::model::findBalun(*oldRead.chain)),
+        "Feed order: removing the balun removes the old-style balun line it overrode");
+    const auto twoOld = "CM NECWB feed balun 4:1\nCM NECWB feed balun 9:1\nCM NECWB feed line RG-213 length=1m\n" + tail;
+    auto twoOldChain = *read(twoOld).chain;
+    std::erase_if(twoOldChain.match, isBalun);
+    const auto twoOldRead = read(withFeedChain(twoOld, twoOldChain));
+    expect(twoOldRead.chain && !necwb::model::findBalun(*twoOldRead.chain),
+        "Feed order: removing a balun written twice the old way leaves none");
+    // The balun that counts written above the one it overrides: still the one that counts.
+    auto movedBalun = *twoRead.chain;
+    auto* counting = necwb::model::findBalun(movedBalun);
+    counting->place = MatchPlace::Along;
+    counting->distanceMeters = 3.0;
+    const auto movedDeck = withFeedChain(twoBaluns, movedBalun);
+    const auto movedRead = read(movedDeck);
+    expect(movedRead.chain && *movedRead.chain == movedBalun
+            && movedDeck.find("balun 9:1") != std::string::npos && movedRead.issues.size() == 2,
+        "Feed order: a balun moved below the one it overrides keeps that one, still reported");
+    // Written above the one it overrides, which would then count: that one goes.
+    const auto above = "CM NECWB match radio shunt-c 10pF\nCM NECWB match feedpoint balun 9:1\n"
+                       "CM NECWB feed balun 4:1 at=radio\n" + tail;
+    auto aboveChain = *read(above).chain;
+    auto* aboveBalun = necwb::model::findBalun(aboveChain);
+    aboveBalun->place = MatchPlace::Along;
+    aboveBalun->distanceMeters = 3.0;
+    const auto aboveDeck = withFeedChain(above, aboveChain);
+    const auto aboveRead = read(aboveDeck);
+    expect(aboveRead.chain && *aboveRead.chain == aboveChain
+            && aboveDeck.find("balun 9:1") == std::string::npos,
+        "Feed order: a balun written above the one it overrides removes that one");
 }
 
 // The place grammar and the length rules: a distance is kept as written whatever the line's

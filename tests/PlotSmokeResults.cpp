@@ -3135,6 +3135,72 @@ auto feedPositions(QApplication& application) -> int
     return 0;
 }
 
+// Distances along the line through a change of display unit: the balun's and a match part's
+// distance, edited and written, show converted from what they are now, back again, and stay
+// exactly as written through an edit of another field.
+auto feedDistanceUnits(QApplication& application) -> int
+{
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Meter);
+    std::string deckText = "CM units\n"
+                           "CM NECWB feed line RG-213 length=20m\n"
+                           "CM NECWB match 3m balun 4:1\n"
+                           "CM NECWB match 5m shunt-c 47pF\n"
+                           "CE\nEN\n";
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    reread();
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        reread();
+        editor.setData(setup);
+    });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    auto* balun = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedBalunDistance"));
+    auto* part = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    if (balun == nullptr || part == nullptr || length == nullptr || list == nullptr)
+        return NECWB_SMOKE_FAILURE("feed distance fields");
+    const auto near = [](double value, double expected) { return std::abs(value - expected) < 0.002; };
+    const auto has = [&deckText](const char* line) { return deckText.find(line) != std::string::npos; };
+
+    balun->setValue(6.0);
+    Q_EMIT balun->editingFinished();
+    list->setCurrentRow(0);
+    part->setValue(7.0);
+    Q_EMIT part->editingFinished();
+    application.processEvents();
+    const auto written = has("CM NECWB match 6m balun 4:1\n") && has("CM NECWB match 7m shunt-c 47pF\n");
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    application.processEvents();
+    const auto inFeet = near(balun->value(), 19.685) && near(part->value(), 22.966);
+    editor.setLengthUnit(necwb::model::LengthUnit::Meter);
+    application.processEvents();
+    const auto inMeters = near(balun->value(), 6.0) && near(part->value(), 7.0);
+    // In feet again, the line made longer: only its line changes.
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    length->setValue(length->value() + 10.0);
+    editor.flush();
+    const auto kept = has("CM NECWB match 6m balun 4:1\n") && has("CM NECWB match 7m shunt-c 47pF\n")
+        && !has("length=20m");
+
+    const std::array checks{std::pair{"written", written}, std::pair{"shown in feet", inFeet},
+        std::pair{"shown in meters", inMeters}, std::pair{"kept", kept}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed distance units %s failed (balun %g, part %g):\n%s\n", name,
+            balun->value(), part->value(), deckText.c_str());
+        return NECWB_SMOKE_FAILURE("feed distance units");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -3307,6 +3373,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"matching path and drag", &matchingPathAndDrag},
         {"matching drag safety", &matchingDragSafety},
         {"feed positions", &feedPositions},
+        {"feed distance units", &feedDistanceUnits},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},

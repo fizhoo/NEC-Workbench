@@ -285,6 +285,10 @@ balun among them when it uses the ordered spelling). Positions: `feedpoint`, `ra
   item). When a match-spelled balun line is involved, the overridden line is marked
   "ignored" (kept as written on edits, excluded from the match-line alignment) and Model
   Check reports it: `A feed system has one balun: line N's counts, not this one`.
+  An overridden line is kept only while it stays overridden: if writing the chain would let
+  one count (the balun removed, or the counting one written above it), `withFeedChain`
+  removes every balun line but the counting one and writes again, so the deck never reads
+  back a balun other than the chain's.
 - A bad place (negative, not a number, no unit, `10` alone) is a Model Check issue on its
   line: `Match part: unknown place "10"; expected feedpoint, radio or a distance such as 10ft
   or 3m`. The line is kept on edits (#40).
@@ -580,6 +584,11 @@ MainWindow gets no new logic.
   along). Its At offers Feedpoint end, Along line (with a distance box) and Radio end.
 - `MatchNetworkEditor::setElements` with parts equal to its own keeps the list but takes the
   new ids, so the Feed page's id anchor stays valid after a commit is read back.
+- When `setData` finds the page already equal to the deck's chain it does not redraw, but
+  `adoptChain` takes the deck's exact values, balun anchor and ids as the page's baseline,
+  so an untouched field never gives back an older value. A change of display unit converts
+  the balun's current distance (not the loaded one) and makes it the baseline. Match parts'
+  distances live in the network editor's own parts and were already converted correctly.
 - A part's distance box shows "N ft from the radio", or the warning when the part is past
   the end or there is no line; a red note under the line lists `partWarnings`.
 - The match part's At offers Feedpoint end, Along line (with a distance box) and Radio end.

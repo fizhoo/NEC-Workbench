@@ -227,8 +227,12 @@ void FeedChainEditor::setData(const model::ModelSetup& setup)
             source_->addItem(tr("W%1:S%2").arg(tag).arg(segment), QPoint(tag, segment));
         source_->setCurrentIndex(std::max(0, source_->findData(selected)));
     }
-    // Keep an edit that is not written yet; otherwise show the deck's chain.
-    if (!commitTimer_.isActive() && !drag_ && chain() != deckChain_) showChain(deckChain_);
+    // Keep an edit that is not written yet; otherwise show the deck's chain, or, when the page
+    // already says the same, take its exact values as what the page shows.
+    if (!commitTimer_.isActive() && !drag_) {
+        if (chain() != deckChain_) showChain(deckChain_);
+        else if (deckChain_) adoptChain(*deckChain_);
+    }
     updateRows();
 }
 
@@ -240,10 +244,15 @@ void FeedChainEditor::setLengthUnit(model::LengthUnit unit)
     feet_ = feet;
     network_->setFeet(feet_);
     showLength();
-    if (current && shownBalun_) {
+    // The balun's distance as it is now, edited or not, which stays exact while untouched.
+    if (const auto* balun = current ? model::findBalun(*current) : nullptr) {
         const QSignalBlocker blocker(balunDistance_);
-        balunDistance_->setValue(shownBalun_->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
+        balunDistance_->setValue(balun->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
         shownBalunDistance_ = balunDistance_->value();
+        if (shownBalun_) {
+            shownBalun_->distanceMeters = balun->distanceMeters;
+            shownBalun_->distanceInFeet = balun->distanceInFeet;
+        }
     }
     if (current && current->line && shownLength_) {
         const QSignalBlocker blocker(length_);
@@ -378,6 +387,46 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     network_->setElements(std::move(parts));
     updating_ = false;
     updateRows();
+}
+
+void FeedChainEditor::adoptChain(const model::FeedChain& chain)
+{
+    const auto remember = [this](QDoubleSpinBox* box, double value) {
+        exact_[box] = {box->value(), value};
+    };
+    const auto balunAt = model::balunIndex(chain);
+    shownBalun_ = balunAt ? std::optional{chain.match[*balunAt]} : std::nullopt;
+    std::vector<model::MatchElement> parts;
+    balunSlot_ = 0;
+    balunAhead_.reset();
+    for (std::size_t index = 0; index < chain.match.size(); ++index) {
+        if (chain.match[index].kind == model::MatchKind::Balun) {
+            if (index == balunAt) balunSlot_ = parts.size();
+            continue;
+        }
+        if (balunAt && index > *balunAt && !balunAhead_) balunAhead_ = chain.match[index].id;
+        parts.push_back(chain.match[index]);
+    }
+    if (shownBalun_) {
+        remember(ratio_, shownBalun_->value);
+        remember(balunLoss_, shownBalun_->lossDb);
+    }
+    shownBalunDistance_ = balunDistance_->value();
+    if (const auto& line = chain.line) {
+        shownLength_ = std::pair{line->lengthMeters, line->lengthInFeet};
+        shownLengthValue_ = length_->value();
+        if (line->type == model::CustomLineType) {
+            remember(lineImpedance_, line->characteristicImpedanceOhms);
+            remember(velocityFactor_, line->velocityFactor);
+            remember(loss_, line->loss.dbPer100Feet);
+            remember(lossFrequency_, line->loss.frequencyMHz);
+            if (line->secondLoss) {
+                remember(secondLoss_, line->secondLoss->dbPer100Feet);
+                remember(secondLossFrequency_, line->secondLoss->frequencyMHz);
+            }
+        }
+    }
+    network_->setElements(std::move(parts));
 }
 
 void FeedChainEditor::showValue(QDoubleSpinBox* box, double value)

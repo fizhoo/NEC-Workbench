@@ -60,6 +60,10 @@ public:
 private:
     [[nodiscard]] auto chain() const -> std::optional<model::FeedChain>;
     void showChain(const std::optional<model::FeedChain>& chain);
+    // The chain the page already says, as the deck now has it: its exact values, the balun's
+    // place among the parts and the parts' ids become what the page shows, without touching
+    // the fields, so an untouched field gives back the deck's value and not an older one.
+    void adoptChain(const model::FeedChain& chain);
     void showLength();
     void updateRows();
     // A value changed: preview it, and write it once editing pauses (or, unscheduled, when

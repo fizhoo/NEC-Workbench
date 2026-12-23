@@ -791,7 +791,54 @@ auto alignedEdits(std::span<const FeedChainLine> old, std::span<const std::strin
 
 }
 
+namespace {
+
+// A balun line, in either spelling, by its canonical text.
+auto isBalunLine(std::string_view canonical) -> bool
+{
+    const auto words = tokens(canonical);
+    return (words.size() > 3 && words[2] == "feed" && words[3] == "balun")
+        || (words.size() > 4 && words[2] == "match" && words[4] == "balun");
+}
+
+// The same balun, or none in either.
+auto sameBalun(const std::optional<model::FeedChain>& first,
+    const std::optional<model::FeedChain>& second) -> bool
+{
+    const auto* a = first ? model::findBalun(*first) : nullptr;
+    const auto* b = second ? model::findBalun(*second) : nullptr;
+    return a == nullptr || b == nullptr ? a == b : *a == *b;
+}
+
+auto writeChain(std::string_view source, const std::optional<model::FeedChain>& chain)
+    -> std::string;
+
+}
+
 auto withFeedChain(std::string_view source, const std::optional<model::FeedChain>& chain)
+    -> std::string
+{
+    auto result = writeChain(source, chain);
+    // Balun lines another one overrides are kept as written while they stay overridden. Should
+    // one of them count once written (the balun removed, or written above it), every balun
+    // line but the one that counts goes, and the chain is written again.
+    if (sameBalun(readFeedChain(NecParser{}.parse(result)).chain, chain)) return result;
+    const auto read = readFeedChain(NecParser{}.parse(source));
+    std::vector<std::size_t> balunLines;
+    for (const auto& line : read.readLines) {
+        if (isBalunLine(line.canonical)) balunLines.push_back(line.lineNumber);
+    }
+    if (balunLines.size() < 2) return result;
+    std::string stripped(source);
+    // From the bottom up, all but the last, which is the one that counts.
+    for (auto line = balunLines.rbegin() + 1; line != balunLines.rend(); ++line)
+        stripped = removeSourceLine(stripped, *line).value_or(stripped);
+    return writeChain(stripped, chain);
+}
+
+namespace {
+
+auto writeChain(std::string_view source, const std::optional<model::FeedChain>& chain)
     -> std::string
 {
     const auto document = NecParser{}.parse(source);
@@ -857,6 +904,8 @@ auto withFeedChain(std::string_view source, const std::optional<model::FeedChain
     for (const auto& line : inserted)
         result = insertSourceLine(result, index++, line + ending).value_or(result);
     return result;
+}
+
 }
 
 }

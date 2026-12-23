@@ -84,7 +84,10 @@ struct FeedChainRead {
 // ones go where the first unreadable one is, else at the end of the opening comment block,
 // before its CE; a deck with no opening block gets one, ended by CE. Removing the last feed
 // lines from a block that holds nothing else removes its CE too, giving back the deck as it
-// was before the chain was added.
+// was before the chain was added. A balun line another one overrides is kept while it stays
+// overridden; when it would count once written (the balun removed, or the one that counts
+// written above it), every balun line but the one that counts is removed, so the deck never
+// reads back a balun other than the chain's.
 [[nodiscard]] auto withFeedChain(std::string_view source,
     const std::optional<model::FeedChain>& chain) -> std::string;
 
