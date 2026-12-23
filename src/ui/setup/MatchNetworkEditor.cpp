@@ -5,6 +5,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QListWidget>
 #include <QMenu>
 #include <QSignalBlocker>
@@ -43,6 +44,7 @@ constexpr std::array Kinds{
     KindInfo{MatchKind::SeriesLine, QT_TRANSLATE_NOOP("MatchNetworkEditor", "Series line"), "", 1.0, 0.0},
     KindInfo{MatchKind::OpenStub, QT_TRANSLATE_NOOP("MatchNetworkEditor", "Open stub"), "", 1.0, 0.0},
     KindInfo{MatchKind::ShortStub, QT_TRANSLATE_NOOP("MatchNetworkEditor", "Shorted stub"), "", 1.0, 0.0},
+    KindInfo{MatchKind::Balun, QT_TRANSLATE_NOOP("MatchNetworkEditor", "Balun"), " : 1", 1.0, 4.0},
 };
 
 auto info(MatchKind kind) -> const KindInfo&
@@ -55,10 +57,33 @@ auto kindName(MatchKind kind) -> QString
     return QCoreApplication::translate("MatchNetworkEditor", info(kind).name);
 }
 
+auto lengthText(double meters, bool feet) -> QString
+{
+    return feet ? QObject::tr("%1 ft").arg(meters * FeetPerMeter, 0, 'g', 4)
+                : QObject::tr("%1 m").arg(meters, 0, 'g', 4);
+}
+
 auto lengthText(const model::FeedLine& line) -> QString
 {
-    return line.lengthInFeet ? QObject::tr("%1 ft").arg(line.lengthMeters * FeetPerMeter, 0, 'g', 4)
-                             : QObject::tr("%1 m").arg(line.lengthMeters, 0, 'g', 4);
+    return lengthText(line.lengthMeters, line.lengthInFeet);
+}
+
+// At the same place: the same end, or the same distance along the line.
+auto samePlace(const model::MatchElement& first, const model::MatchElement& second) -> bool
+{
+    return first.place == second.place
+        && (first.place != model::MatchPlace::Along
+            || first.distanceMeters == second.distanceMeters);
+}
+
+auto placeTip(const model::MatchElement& element) -> QString
+{
+    if (element.place == model::MatchPlace::Along) {
+        return QObject::tr("At %1 from the antenna along the line")
+            .arg(lengthText(element.distanceMeters, element.distanceInFeet));
+    }
+    return element.place == model::MatchPlace::Radio ? QObject::tr("At the radio end")
+                                                     : QObject::tr("At the feedpoint end");
 }
 
 auto spin(QWidget* parent, const char* name, double minimum, double maximum, int decimals)
@@ -113,6 +138,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     add->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(add);
     for (const auto& kind : Kinds) {
+        if (kind.kind == MatchKind::Balun) continue;
         auto* action = menu->addAction(kindName(kind.kind));
         action->setObjectName(QStringLiteral("matchAdd%1").arg(static_cast<int>(kind.kind)));
         connect(action, &QAction::triggered, this, [this, which = kind.kind] { this->add(which); });
@@ -139,9 +165,22 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     place_ = new QComboBox(this);
     place_->setObjectName(QStringLiteral("matchPlace"));
     place_->addItem(tr("Feedpoint end"), static_cast<int>(model::MatchPlace::Feedpoint));
+    place_->addItem(tr("Along line"), static_cast<int>(model::MatchPlace::Along));
     place_->addItem(tr("Radio end"), static_cast<int>(model::MatchPlace::Radio));
-    place_->setToolTip(tr("Between the feedpoint and the balun or line, or between them and the "
-                          "radio"));
+    place_->setToolTip(tr("Between the feedpoint and the line, at a distance along the line, or "
+                          "between the line and the radio"));
+    distance_ = spin(this, "matchDistance", 0.0, 100000.0, 3);
+    distance_->setToolTip(tr("Distance from the antenna along the main line; a series line in "
+                             "the match does not count"));
+    distanceNote_ = new QLabel(this);
+    distanceNote_->setObjectName(QStringLiteral("matchDistanceNote"));
+    distanceNote_->setWordWrap(true);
+    distanceRow_ = new QWidget(this);
+    auto* distanceLayout = new QVBoxLayout(distanceRow_);
+    distanceLayout->setContentsMargins(0, 0, 0, 0);
+    distanceLayout->setSpacing(0);
+    distanceLayout->addWidget(distance_);
+    distanceLayout->addWidget(distanceNote_);
     value_ = spin(this, "matchValue", 0.0001, 1.0e7, 4);
     q_ = spin(this, "matchQ", 0.0, 100000.0, 0);
     q_->setSpecialValueText(tr("Ideal"));
@@ -161,6 +200,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     loss_ = spin(this, "matchLineLoss", 0.0, 1000.0, 4);
     loss_->setToolTip(tr("Matched loss, scaled as √f; 0 for a lossless line"));
     form_->addRow(tr("At"), place_);
+    form_->addRow(tr("Distance"), distanceRow_);
     form_->addRow(tr("Value"), value_);
     form_->addRow(tr("Q"), q_);
     form_->addRow(tr("Line"), line_);
@@ -186,6 +226,10 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
         });
         connect(box, &QDoubleSpinBox::editingFinished, this, [this] { changed(true); });
     };
+    field(distance_, [this](model::MatchElement& element, double value) {
+        element.distanceMeters = feet_ ? value / FeetPerMeter : value;
+        element.distanceInFeet = feet_;
+    });
     field(value_, [](model::MatchElement& element, double value) {
         element.value = value * info(element.kind).scale;
     });
@@ -210,15 +254,23 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
 
 void MatchNetworkEditor::setElements(std::vector<model::MatchElement> elements)
 {
-    if (elements == elements_) return;
+    // The same parts need no new list, but take their ids, which the Feed page goes by.
+    const auto same = elements == elements_;
     elements_ = std::move(elements);
-    showList();
+    if (!same) showList();
 }
 
 void MatchNetworkEditor::setFeet(bool feet)
 {
     feet_ = feet;
     showSelected();
+}
+
+void MatchNetworkEditor::setLineLength(std::optional<double> meters)
+{
+    if (meters == lineLength_) return;
+    lineLength_ = meters;
+    showDistanceNote();
 }
 
 void MatchNetworkEditor::setChangedCallback(std::function<void(bool)> callback)
@@ -271,8 +323,8 @@ void MatchNetworkEditor::move(int step)
     const auto row = selected();
     const auto other = row + step;
     if (row < 0 || other < 0 || other >= static_cast<int>(elements_.size())
-        || elements_[static_cast<std::size_t>(other)].place
-            != elements_[static_cast<std::size_t>(row)].place)
+        || !samePlace(elements_[static_cast<std::size_t>(other)],
+            elements_[static_cast<std::size_t>(row)]))
         return;
     std::swap(elements_[static_cast<std::size_t>(row)], elements_[static_cast<std::size_t>(other)]);
     showList();
@@ -287,12 +339,15 @@ void MatchNetworkEditor::placePicked()
     auto element = elements_[static_cast<std::size_t>(row)];
     const auto place = static_cast<model::MatchPlace>(place_->currentData().toInt());
     if (element.place == place) return;
-    // It crosses the balun and line: it lands next to them at its new end.
+    // It lands next to the line: last at the feedpoint end, first at the radio end, and along
+    // the line at the distance it had, or at 0.
     element.place = place;
     elements_.erase(elements_.begin() + row);
-    const auto firstRadio = std::ranges::find(elements_, model::MatchPlace::Radio,
-        &model::MatchElement::place);
-    const auto at = elements_.insert(firstRadio, element);
+    const auto after = place == model::MatchPlace::Feedpoint ? 0 : 1;
+    const auto next = std::ranges::find_if(elements_, [after](const auto& other) {
+        return model::placeRank(other.place) > after;
+    });
+    const auto at = elements_.insert(next, element);
     showList();
     list_->setCurrentRow(static_cast<int>(at - elements_.begin()));
     changed(true);
@@ -324,7 +379,9 @@ void MatchNetworkEditor::fieldsEdited()
     if (row >= 0) {
         list_->item(row)->setText(QStringLiteral("%1 · %2").arg(row + 1)
             .arg(matchElementText(elements_[static_cast<std::size_t>(row)])));
+        list_->item(row)->setToolTip(placeTip(elements_[static_cast<std::size_t>(row)]));
     }
+    showDistanceNote();
     changed(false);
 }
 
@@ -337,8 +394,7 @@ void MatchNetworkEditor::showList()
         const auto& element = elements_[index];
         auto* item = new QListWidgetItem(QStringLiteral("%1 · %2").arg(index + 1)
             .arg(matchElementText(element)), list_);
-        item->setToolTip(element.place == model::MatchPlace::Radio ? tr("At the radio end")
-                                                                    : tr("At the feedpoint end"));
+        item->setToolTip(placeTip(element));
     }
     if (!elements_.empty())
         list_->setCurrentRow(std::clamp(row, 0, static_cast<int>(elements_.size()) - 1));
@@ -359,10 +415,11 @@ void MatchNetworkEditor::showSelected()
     const auto reactive = element && model::isReactiveElement(kind);
     const auto custom = line && element->line.type == model::CustomLineType;
     remove_->setEnabled(element != nullptr);
-    up_->setEnabled(row > 0 && elements_[static_cast<std::size_t>(row) - 1].place == element->place);
+    up_->setEnabled(row > 0 && samePlace(elements_[static_cast<std::size_t>(row) - 1], *element));
     down_->setEnabled(element && row + 1 < static_cast<int>(elements_.size())
-        && elements_[static_cast<std::size_t>(row) + 1].place == element->place);
+        && samePlace(elements_[static_cast<std::size_t>(row) + 1], *element));
     form_->setRowVisible(place_, element != nullptr);
+    form_->setRowVisible(distanceRow_, element && element->place == model::MatchPlace::Along);
     form_->setRowVisible(value_, element && !line);
     form_->setRowVisible(q_, reactive);
     form_->setRowVisible(line_, line);
@@ -371,10 +428,13 @@ void MatchNetworkEditor::showSelected()
     form_->setRowVisible(velocityFactor_, custom);
     form_->setRowVisible(loss_, custom);
     if (element) {
-        const QSignalBlocker blockers[]{QSignalBlocker(place_), QSignalBlocker(value_),
+        const QSignalBlocker blockers[]{QSignalBlocker(place_), QSignalBlocker(distance_),
+            QSignalBlocker(value_),
             QSignalBlocker(q_), QSignalBlocker(line_), QSignalBlocker(length_),
             QSignalBlocker(lineImpedance_), QSignalBlocker(velocityFactor_), QSignalBlocker(loss_)};
         place_->setCurrentIndex(place_->findData(static_cast<int>(element->place)));
+        distance_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+        distance_->setValue(element->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
         const auto& shown = info(kind);
         value_->setSuffix(QString::fromUtf8(shown.unit));
         value_->setDecimals(kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor
@@ -390,6 +450,29 @@ void MatchNetworkEditor::showSelected()
         loss_->setValue(element->line.loss.dbPer100Feet);
     }
     updating_ = false;
+    showDistanceNote();
+}
+
+void MatchNetworkEditor::showDistanceNote()
+{
+    const auto row = selected();
+    if (row < 0 || elements_[static_cast<std::size_t>(row)].place != model::MatchPlace::Along) return;
+    const auto& element = elements_[static_cast<std::size_t>(row)];
+    const auto length = lineLength_.value_or(0.0);
+    QString note;
+    auto warning = false;
+    if (!lineLength_) {
+        note = tr("No line: worked out at the feedpoint end, after the feedpoint parts");
+        warning = true;
+    } else if (element.distanceMeters > length || (length <= 0.0 && element.distanceMeters > 0.0)) {
+        note = tr("Past the line's end: worked out at %1").arg(lengthText(length, feet_));
+        warning = true;
+    } else {
+        note = tr("%1 from the radio").arg(lengthText(length - element.distanceMeters, feet_));
+    }
+    distanceNote_->setText(note);
+    distanceNote_->setStyleSheet(warning ? QStringLiteral("color: #c0392b;")
+                                         : QStringLiteral("color: palette(mid);"));
 }
 
 void MatchNetworkEditor::changed(bool now)

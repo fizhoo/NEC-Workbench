@@ -89,8 +89,11 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     balunPlace_ = combo(this, "feedBalunPlace");
     balunPlace_->setToolTip(tr("Where the balun sits: at the antenna, or at the radio end of the "
                                "line, as for ladder line into a balun at the tuner"));
-    balunPlace_->addItem(tr("Feedpoint end"), static_cast<int>(model::BalunPlace::Feedpoint));
-    balunPlace_->addItem(tr("Radio end"), static_cast<int>(model::BalunPlace::Radio));
+    balunPlace_->addItem(tr("Feedpoint end"), static_cast<int>(model::MatchPlace::Feedpoint));
+    balunPlace_->addItem(tr("Along line"), static_cast<int>(model::MatchPlace::Along));
+    balunPlace_->addItem(tr("Radio end"), static_cast<int>(model::MatchPlace::Radio));
+    balunDistance_ = spin(this, "feedBalunDistance", 0.0, 100000.0, 3, {});
+    balunDistance_->setToolTip(tr("Distance from the antenna along the line"));
     balunLoss_ = spin(this, "feedBalunLoss", 0.0, 1000.0, 2, tr(" dB"));
     balunLoss_->setSingleStep(0.1);
     balunLoss_->setToolTip(tr("A fixed loss, as a matched pad on the balun's radio side"));
@@ -135,6 +138,7 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     form_->addRow(tr("Balun"), balun_);
     form_->addRow(tr("Ratio"), ratio_);
     form_->addRow(tr("At"), balunPlace_);
+    form_->addRow(tr("Distance"), balunDistance_);
     form_->addRow(tr("Loss"), balunLoss_);
     form_->addRow(tr("Line"), line_);
     form_->addRow(tr("Length"), length_);
@@ -143,14 +147,19 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     form_->addRow(tr("Line loss"), lossRow_);
     form_->addRow(QString{}, secondPoint_);
     form_->addRow(QString{}, secondLossRow_);
+    warning_ = new QLabel(this);
+    warning_->setObjectName(QStringLiteral("feedWarning"));
+    warning_->setWordWrap(true);
+    warning_->setStyleSheet(QStringLiteral("color: #c0392b;"));
+    form_->addRow(warning_);
     form_->addRow(tr("Source"), source_);
     network_ = new MatchNetworkEditor(this);
     form_->addRow(tr("Match"), network_);
-    note_ = new QLabel(tr("Feedpoint → match → balun → line → radio, the balun at either end of "
-                          "the line and the match parts at either end of both. Ratios are "
-                          "antenna side : radio side. Worked out after the solve, so changes "
-                          "need no new run; drag a match part's end on the Smith chart. Saved in "
-                          "the deck as CM NECWB lines."),
+    note_ = new QLabel(tr("Feedpoint → match → balun → line → radio, the balun and match parts "
+                          "at either end of the line or at a distance along it, measured from "
+                          "the antenna. Ratios are antenna side : radio side. Worked out after "
+                          "the solve, so changes need no new run; drag a match part's end on the "
+                          "Smith chart. Saved in the deck as CM NECWB lines."),
         this);
     note_->setObjectName(QStringLiteral("feedNote"));
     note_->setWordWrap(true);
@@ -174,8 +183,8 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
         });
     }
     connect(line_, &QComboBox::activated, this, [this] { lineTypePicked(); });
-    for (auto* box : {ratio_, balunLoss_, length_, lineImpedance_, velocityFactor_, loss_,
-             lossFrequency_, secondLoss_, secondLossFrequency_}) {
+    for (auto* box : {ratio_, balunLoss_, balunDistance_, length_, lineImpedance_,
+             velocityFactor_, loss_, lossFrequency_, secondLoss_, secondLossFrequency_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { edited(); });
         connect(box, &QDoubleSpinBox::editingFinished, this, [this] { commit(); });
     }
@@ -231,6 +240,11 @@ void FeedChainEditor::setLengthUnit(model::LengthUnit unit)
     feet_ = feet;
     network_->setFeet(feet_);
     showLength();
+    if (current && shownBalun_) {
+        const QSignalBlocker blocker(balunDistance_);
+        balunDistance_->setValue(shownBalun_->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
+        shownBalunDistance_ = balunDistance_->value();
+    }
     if (current && current->line && shownLength_) {
         const QSignalBlocker blocker(length_);
         length_->setValue(current->line->lengthMeters * (feet_ ? FeetPerMeter : 1.0));
@@ -252,11 +266,33 @@ void FeedChainEditor::setCommitCallback(std::function<void(std::optional<model::
 auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
 {
     model::FeedChain chain;
+    chain.match = network_->elements();
     const auto ratio = balun_->currentData().toDouble();
     if (ratio != 0.0) {
-        chain.balun = model::FeedBalun{ratio == CustomRatio ? valueOf(ratio_) : ratio,
-            valueOf(balunLoss_),
-            static_cast<model::BalunPlace>(balunPlace_->currentData().toInt())};
+        auto balun = shownBalun_.value_or(model::MatchElement{});
+        balun.kind = model::MatchKind::Balun;
+        balun.value = ratio == CustomRatio ? valueOf(ratio_) : ratio;
+        balun.lossDb = valueOf(balunLoss_);
+        const auto place = static_cast<model::MatchPlace>(balunPlace_->currentData().toInt());
+        // An untouched distance is written as it was.
+        if (place == model::MatchPlace::Along
+            && !(shownBalun_ && balunDistance_->value() == shownBalunDistance_)) {
+            balun.distanceMeters = balunDistance_->value() / (feet_ ? FeetPerMeter : 1.0);
+            balun.distanceInFeet = feet_;
+        }
+        // Where it was among the parts while its place is the same: ahead of the part it was
+        // ahead of, wherever that is now listed. Else next to the line.
+        const auto moved = !shownBalun_ || shownBalun_->place != place;
+        balun.place = place;
+        auto slot = place == model::MatchPlace::Radio ? std::size_t{0} : chain.match.size();
+        if (!moved && !balunAhead_) {
+            slot = chain.match.size();
+        } else if (!moved) {
+            const auto ahead = std::ranges::find(chain.match, *balunAhead_, &model::MatchElement::id);
+            slot = ahead != chain.match.end() ? static_cast<std::size_t>(ahead - chain.match.begin())
+                                              : std::min(balunSlot_, chain.match.size());
+        }
+        chain.match.insert(chain.match.begin() + static_cast<std::ptrdiff_t>(slot), balun);
     }
     const auto type = line_->currentData().toString();
     if (!type.isEmpty()) {
@@ -281,7 +317,6 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
     }
     if (const auto source = source_->currentData(); source.isValid())
         chain.source = std::pair{source.toPoint().x(), source.toPoint().y()};
-    chain.match = network_->elements();
     if (chain.empty()) return std::nullopt;
     return chain;
 }
@@ -290,17 +325,34 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
 {
     updating_ = true;
     const QSignalBlocker blockers[]{QSignalBlocker(balun_), QSignalBlocker(ratio_),
-        QSignalBlocker(balunPlace_), QSignalBlocker(balunLoss_), QSignalBlocker(line_),
+        QSignalBlocker(balunPlace_), QSignalBlocker(balunDistance_), QSignalBlocker(balunLoss_),
+        QSignalBlocker(line_),
         QSignalBlocker(length_), QSignalBlocker(lineImpedance_), QSignalBlocker(velocityFactor_),
         QSignalBlocker(loss_), QSignalBlocker(lossFrequency_), QSignalBlocker(secondPoint_),
         QSignalBlocker(secondLoss_), QSignalBlocker(secondLossFrequency_), QSignalBlocker(source_)};
-    const auto balun = chain ? chain->balun : std::nullopt;
-    const auto preset = balun ? balun_->findData(balun->ratio) : 0;
+    // The balun has its own fields; the other parts are the matching network's.
+    const auto balunAt = chain ? model::balunIndex(*chain) : std::nullopt;
+    shownBalun_ = balunAt ? std::optional{chain->match[*balunAt]} : std::nullopt;
+    std::vector<model::MatchElement> parts;
+    balunSlot_ = 0;
+    balunAhead_.reset();
+    for (std::size_t index = 0; chain && index < chain->match.size(); ++index) {
+        if (chain->match[index].kind == model::MatchKind::Balun) {
+            if (index == balunAt) balunSlot_ = parts.size();
+            continue;
+        }
+        if (balunAt && index > *balunAt && !balunAhead_) balunAhead_ = chain->match[index].id;
+        parts.push_back(chain->match[index]);
+    }
+    const auto& balun = shownBalun_;
+    const auto preset = balun ? balun_->findData(balun->value) : 0;
     balun_->setCurrentIndex(!balun ? 0 : preset > 0 ? preset : balun_->findData(CustomRatio));
-    showValue(ratio_, balun ? balun->ratio : 4.0);
+    showValue(ratio_, balun ? balun->value : 4.0);
     balunPlace_->setCurrentIndex(balunPlace_->findData(static_cast<int>(
-        balun ? balun->place : model::BalunPlace::Feedpoint)));
+        balun ? balun->place : model::MatchPlace::Feedpoint)));
     showValue(balunLoss_, balun ? balun->lossDb : 0.0);
+    balunDistance_->setValue(balun ? balun->distanceMeters * (feet_ ? FeetPerMeter : 1.0) : 0.0);
+    shownBalunDistance_ = balunDistance_->value();
 
     const auto line = chain ? chain->line : std::nullopt;
     line_->setCurrentIndex(line ? std::max(0, line_->findData(QString::fromStdString(line->type))) : 0);
@@ -323,7 +375,7 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     const auto source = chain && chain->source
         ? QVariant(QPoint(chain->source->first, chain->source->second)) : QVariant{};
     source_->setCurrentIndex(std::max(0, source_->findData(source)));
-    network_->setElements(chain ? chain->match : std::vector<model::MatchElement>{});
+    network_->setElements(std::move(parts));
     updating_ = false;
     updateRows();
 }
@@ -344,6 +396,21 @@ auto FeedChainEditor::valueOf(const QDoubleSpinBox* box) const -> double
 void FeedChainEditor::showLength()
 {
     length_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+    balunDistance_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+}
+
+void FeedChainEditor::showLineNotes()
+{
+    const auto current = chain();
+    network_->setLineLength(current && current->line ? std::optional{model::lineLength(*current)}
+                                                     : std::nullopt);
+    QStringList warnings;
+    if (current) {
+        for (const auto& warning : model::partWarnings(*current))
+            warnings.push_back(QString::fromStdString(warning.message));
+    }
+    warning_->setText(warnings.join(QLatin1Char('\n')));
+    form_->setRowVisible(warning_, !warnings.isEmpty());
 }
 
 void FeedChainEditor::updateRows()
@@ -353,6 +420,8 @@ void FeedChainEditor::updateRows()
     const auto custom = type == QString::fromLatin1(model::CustomLineType);
     form_->setRowVisible(ratio_, balun_->currentData().toDouble() == CustomRatio);
     form_->setRowVisible(balunPlace_, hasBalun);
+    form_->setRowVisible(balunDistance_, hasBalun
+        && balunPlace_->currentData().toInt() == static_cast<int>(model::MatchPlace::Along));
     form_->setRowVisible(balunLoss_, hasBalun);
     form_->setRowVisible(length_, !type.isEmpty());
     form_->setRowVisible(lineImpedance_, custom);
@@ -362,6 +431,7 @@ void FeedChainEditor::updateRows()
     form_->setRowVisible(secondLossRow_, custom && secondPoint_->isChecked());
     form_->setRowVisible(source_, source_->count() > 2);
     line_->setToolTip(line_->itemData(line_->currentIndex(), Qt::ToolTipRole).toString());
+    showLineNotes();
 }
 
 void FeedChainEditor::flush()
@@ -409,6 +479,7 @@ void FeedChainEditor::edited(bool schedule)
 {
     if (updating_) return;
     const auto edited = chain();
+    showLineNotes();
     if (preview_) preview_(edited);
     if (edited != deckChain_ && deck_ != nullptr) deck_->setModified(true);
     if (schedule) commitTimer_.start();

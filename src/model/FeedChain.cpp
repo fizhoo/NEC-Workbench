@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
+#include <sstream>
 
 namespace necwb::model {
 namespace {
@@ -46,6 +48,150 @@ auto isReactiveElement(MatchKind kind) -> bool
 {
     return kind == MatchKind::SeriesInductor || kind == MatchKind::ShuntInductor
         || kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor;
+}
+
+auto newPartId() -> std::uint64_t
+{
+    static std::atomic<std::uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+auto MatchElement::operator==(const MatchElement& other) const -> bool
+{
+    const auto along = place == MatchPlace::Along;
+    return kind == other.kind && place == other.place && value == other.value && q == other.q
+        && line == other.line && lossDb == other.lossDb
+        && (!along || (distanceMeters == other.distanceMeters
+                          && distanceInFeet == other.distanceInFeet));
+}
+
+auto FeedChain::operator==(const FeedChain& other) const -> bool
+{
+    if (line != other.line || source != other.source || match.size() != other.match.size())
+        return false;
+    const auto order = electricalOrder(*this);
+    const auto otherOrder = electricalOrder(other);
+    for (std::size_t index = 0; index < order.size(); ++index) {
+        if (!(match[order[index]] == other.match[otherOrder[index]])) return false;
+    }
+    return true;
+}
+
+auto placeRank(MatchPlace place) -> int
+{
+    switch (place) {
+    case MatchPlace::Feedpoint: return 0;
+    case MatchPlace::Along: return 1;
+    case MatchPlace::Radio: return 2;
+    }
+    return 0;
+}
+
+auto electricalOrder(const FeedChain& chain) -> std::vector<std::size_t>
+{
+    std::vector<std::size_t> order(chain.match.size());
+    for (std::size_t index = 0; index < order.size(); ++index) order[index] = index;
+    std::ranges::stable_sort(order, [&chain](std::size_t first, std::size_t second) {
+        const auto& a = chain.match[first];
+        const auto& b = chain.match[second];
+        if (placeRank(a.place) != placeRank(b.place)) return placeRank(a.place) < placeRank(b.place);
+        return a.place == MatchPlace::Along && a.distanceMeters < b.distanceMeters;
+    });
+    return order;
+}
+
+auto lineLength(const FeedChain& chain) -> double
+{
+    return chain.line ? std::max(0.0, chain.line->lengthMeters) : 0.0;
+}
+
+auto effectiveDistance(const FeedChain& chain, const MatchElement& element) -> double
+{
+    return std::clamp(element.distanceMeters, 0.0, lineLength(chain));
+}
+
+auto balunIndex(const FeedChain& chain) -> std::optional<std::size_t>
+{
+    for (auto index = chain.match.size(); index-- > 0;) {
+        if (chain.match[index].kind == MatchKind::Balun) return index;
+    }
+    return std::nullopt;
+}
+
+auto findBalun(FeedChain& chain) -> MatchElement*
+{
+    const auto index = balunIndex(chain);
+    return index ? &chain.match[*index] : nullptr;
+}
+
+auto findBalun(const FeedChain& chain) -> const MatchElement*
+{
+    const auto index = balunIndex(chain);
+    return index ? &chain.match[*index] : nullptr;
+}
+
+auto makeBalun(double ratio, double lossDb, MatchPlace place) -> MatchElement
+{
+    MatchElement balun;
+    balun.kind = MatchKind::Balun;
+    balun.value = ratio;
+    balun.lossDb = lossDb;
+    balun.place = place;
+    return balun;
+}
+
+auto partKindName(MatchKind kind) -> std::string_view
+{
+    switch (kind) {
+    case MatchKind::SeriesInductor: return "Series L";
+    case MatchKind::ShuntInductor: return "Shunt L";
+    case MatchKind::SeriesCapacitor: return "Series C";
+    case MatchKind::ShuntCapacitor: return "Shunt C";
+    case MatchKind::SeriesResistor: return "Series R";
+    case MatchKind::ShuntResistor: return "Shunt R";
+    case MatchKind::Transformer: return "Transformer";
+    case MatchKind::SeriesLine: return "Series line";
+    case MatchKind::OpenStub: return "Open stub";
+    case MatchKind::ShortStub: return "Shorted stub";
+    case MatchKind::Balun: return "Balun";
+    }
+    return "Part";
+}
+
+namespace {
+
+auto lengthText(double meters, bool feet) -> std::string
+{
+    std::ostringstream output;
+    output.precision(6);
+    output << (feet ? meters / 0.3048 : meters) << (feet ? " ft" : " m");
+    return output.str();
+}
+
+}
+
+auto partWarnings(const FeedChain& chain) -> std::vector<PartWarning>
+{
+    std::vector<PartWarning> warnings;
+    const auto length = lineLength(chain);
+    const auto feet = chain.line && chain.line->lengthInFeet;
+    for (std::size_t index = 0; index < chain.match.size(); ++index) {
+        const auto& part = chain.match[index];
+        if (part.place != MatchPlace::Along) continue;
+        const auto at = std::string(partKindName(part.kind)) + " at "
+            + lengthText(part.distanceMeters, part.distanceInFeet);
+        if (length <= 0.0) {
+            if (part.distanceMeters > 0.0 || !chain.line) {
+                const auto why = chain.line ? " is on a line of length 0" : " has no line to sit on";
+                warnings.push_back({index,
+                    at + why + ": worked out at the feedpoint end, after the feedpoint parts"});
+            }
+        } else if (part.distanceMeters > length) {
+            warnings.push_back({index, at + " is past the end of the " + lengthText(length, feet)
+                    + " line: worked out at " + lengthText(length, feet)});
+        }
+    }
+    return warnings;
 }
 
 auto feedLinePresets() -> std::span<const FeedLinePreset>

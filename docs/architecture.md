@@ -130,9 +130,13 @@ state while another is shown. The collapsible results column is on the right. Th
   the Smith chart draws it whole and `SweepPlotsView` its SWR within the model's
   frequencies, in the column's thumbnail and the full view alike.
 - The feed system (balun, line and matching network between the feedpoint and the radio) is
-  post-solve circuit math, tied to the deck but never given to a solver. `model/FeedChain`
-  holds it (the network as `FeedChain::match`, each part's kind, place, value, Q and line)
-  and the line presets (datasheet Z0, velocity factor and two matched-loss points);
+  post-solve circuit math, tied to the deck but never given to a solver; its design, for
+  this and the next pull requests, is `docs/design/feed-chain-order.md`. `model/FeedChain`
+  holds it: one main line, and every part, the balun included, in `FeedChain::match`, each
+  with its kind, place (feedpoint, along the line at a distance, radio), value, Q, line and
+  a runtime-only id that equality ignores. `electricalOrder` sorts the parts by place and
+  distance, list order breaking ties, and equality compares chains in that order; the line
+  presets (datasheet Z0, velocity factor and two matched-loss points);
   `nec/FeedChainComment` reads and writes it as `CM NECWB feed` and `CM NECWB match` lines
   in the opening comment
   block (`withFeedChain` places them before `CE`, adding the block when there is none), and
@@ -144,7 +148,13 @@ state while another is shown. The collapsible results column is on the right. Th
   its last line, which is the one that counts (earlier ones it overrides are left as
   written); match lines are aligned among themselves only, so their order in the deck, which
   is their electrical order, is kept. A loss line a preset line ignores is marked `ignored`
-  and kept unless a loss line is written. A feed or match line it cannot read, such as one a newer Workbench
+  and kept unless a loss line is written. The balun has two spellings: `feed balun … at=`
+  for its legacy places (last at the feedpoint end, first at the radio end, placed there
+  when all lines are read) and `match <place> balun` anywhere, in list order;
+  `feedChainLines` uses the first where it applies unless the deck already uses the second
+  (`FeedChainRead::orderedBalun`), so old decks keep their text. A balun line another one
+  overrides, with a match spelling involved, is `ignored`, kept and reported. Model Check
+  also reports parts along the line where it cannot hold them (`model::partWarnings`). A feed or match line it cannot read, such as one a newer Workbench
   wrote, is never changed, moved or removed. `normalizedDeck` strips every `CM NECWB` line, like `Z0`, so the solver input
   and `solverDeckIdentity` ignore them and editing the chain never makes results stale.
   The math is Qt-free in `analysis`: `TwoPort` (ABCD matrices: cascade, input and load
@@ -152,8 +162,9 @@ state while another is shown. The collapsible results column is on the right. Th
   per meter from Z0, velocity factor and the √f + f loss fit, giving the complex Zc and
   propagation constant), `MatchNetwork` (each match part as a two-port, scaled by a fraction
   for drawing its path, and the inverse that finds the value reaching a dragged impedance)
-  and `FeedChain` (the chain's parts in order from the feedpoint, each part's two-port, the
-  path at one frequency part by part, the chain's two-port with the radio at port 1, forward
+  and `FeedChain` (`electricalSequence`: the parts from the feedpoint with the main line cut
+  into slices at each part along it, the only order every result uses; each step's
+  two-port, the balun's pad matched by its place; the path at one frequency step by step, the chain's two-port with the radio at port 1, forward
   and back between the planes, chain loss, and the fed source). `FeedPlanes`
   carries the chain, the plane shown and where a measured file was measured; it is
   `ResultState::feed`, which `ResultsController` owns (`setFeedChain` from the deck or the

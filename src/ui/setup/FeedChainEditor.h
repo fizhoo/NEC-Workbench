@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -25,9 +27,11 @@ namespace necwb::ui {
 class MatchNetworkEditor;
 
 // The feed system page of the properties pane, from the model tree's Feed row: a balun or unun
-// (ratio antenna side : radio side, at the feedpoint or the radio end, with a fixed loss), a
-// line (a preset or custom, its length in feet or meters as the app's length unit) and a
-// matching network (MatchNetworkEditor). Every change shows at once in the results; it is
+// (ratio antenna side : radio side, at the feedpoint end, along the line or at the radio end,
+// with a fixed loss), a line (a preset or custom, its length in feet or meters as the app's
+// length unit) and a matching network (MatchNetworkEditor). The balun keeps its place among the
+// parts while its own place is unchanged; moved to another, it goes last at the feedpoint end or
+// first at the radio end. A part along the line where it cannot be is warned about. Every change shows at once in the results; it is
 // written to the deck's CM NECWB lines as one Undo step when a field is left, a choice is made,
 // or editing pauses. An edit not yet written marks the deck modified, so Save is offered at
 // once; flush writes it before the deck is saved.
@@ -65,6 +69,9 @@ private:
     // Ends a drag with what it began from.
     void restoreDragStart();
     void lineTypePicked();
+    // The main line's length for the match parts' notes, and the warning for parts along the
+    // line where it cannot hold them.
+    void showLineNotes();
 
     QTextDocument* deck_{};
     std::optional<model::FeedChain> deckChain_;
@@ -79,6 +86,13 @@ private:
     // written back as it was.
     std::optional<std::pair<double, bool>> shownLength_;
     double shownLengthValue_{};
+    // The balun shown, exactly; the part listed right after it, by id, which it stays ahead of
+    // (nothing: it was last); and how many parts were listed before it, for when that part goes.
+    std::optional<model::MatchElement> shownBalun_;
+    std::optional<std::uint64_t> balunAhead_;
+    std::size_t balunSlot_{};
+    // Its distance along the line as shown, to tell an untouched one.
+    double shownBalunDistance_{};
     bool feet_{};
     bool updating_{};
     // A drag on the Smith chart is under way: what it began from, its chain written when it ends.
@@ -97,6 +111,7 @@ private:
     QComboBox* balun_{};
     QDoubleSpinBox* ratio_{};
     QComboBox* balunPlace_{};
+    QDoubleSpinBox* balunDistance_{};
     QDoubleSpinBox* balunLoss_{};
     QComboBox* line_{};
     QDoubleSpinBox* length_{};
@@ -112,6 +127,7 @@ private:
     QComboBox* source_{};
     MatchNetworkEditor* network_{};
     QLabel* note_{};
+    QLabel* warning_{};
 };
 
 }

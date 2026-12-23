@@ -22,15 +22,21 @@ namespace necwb::nec {
 //
 //   CM NECWB match feedpoint shunt-c 120pF q=500
 //   CM NECWB match feedpoint series-l 1.2uH
+//   CM NECWB match 10ft open-stub RG-213 length=2.4ft
 //   CM NECWB match radio short-stub custom z0=50 vf=0.66 loss=0.5dB/100ft@10MHz length=1.6m
+//   CM NECWB match radio balun 4:1 loss=0.2dB
 //
 // "loss" belongs to a custom line, its second point being optional; "source" names the
 // source by tag and segment when the deck has more than one. The balun ratio is antenna
-// side : radio side. A "match" line is one part of the matching network: its place
-// (feedpoint or radio), its kind (series-l, shunt-l, series-c, shunt-c, series-r, shunt-r,
-// transformer, line, open-stub, short-stub) and its value, with q= for an inductor or
-// capacitor; a line or stub is written like a feed line, a custom one with an optional
-// loss= (lossless without). Each place's parts are listed from the antenna toward the radio.
+// side : radio side. A "match" line is one part: its place (feedpoint, radio, or a distance
+// from the antenna along the line such as 10ft or 3.2m), its kind (series-l, shunt-l,
+// series-c, shunt-c, series-r, shunt-r, transformer, line, open-stub, short-stub, balun) and
+// its value, with q= for an inductor or capacitor and loss=<dB> for the balun; a line or stub
+// is written like a feed line, a custom one with an optional loss= (lossless without). Parts
+// at the same place are in the order listed, from the antenna toward the radio. The balun has
+// two spellings: "feed balun … at=" puts it last among the feedpoint parts or first among the
+// radio ones, as every deck before positioned parts has it, and "match <place> balun" puts it
+// where it is listed. docs/design/feed-chain-order.md has the whole grammar.
 
 // A CM line that starts "NECWB": Workbench's own, which no solver is given.
 [[nodiscard]] auto isWorkbenchComment(std::string_view line) -> bool;
@@ -44,25 +50,33 @@ struct FeedChainIssue {
 struct FeedChainLine {
     std::size_t lineNumber{};
     std::string canonical;
-    // Read, but without effect: a loss line for a preset line. Kept unless a loss is written.
+    // Read, but without effect: a loss line for a preset line, or a balun another one
+    // overrides. Kept unless a line of its kind is written in its place.
     bool ignored{};
 };
 
 struct FeedChainRead {
     // Nothing when the deck has no feed lines.
     std::optional<model::FeedChain> chain;
-    // Lines that could not be read; the chain holds what the others say.
+    // Lines that could not be read, or that were read with a warning (a part along the line
+    // where it cannot be, a balun another one overrides); the chain holds what the others say.
     std::vector<FeedChainIssue> issues;
     // Every feed and match line, by line number, whether it could be read or not.
     std::vector<std::size_t> lineNumbers;
     // The lines that were read, in order. A line missing here (unreadable, or written by a
     // newer Workbench) is never changed or removed when the chain is written.
     std::vector<FeedChainLine> readLines;
+    // The balun that counts is written as a match line.
+    bool orderedBalun{};
 };
 
 [[nodiscard]] auto readFeedChain(const NecDocument& document) -> FeedChainRead;
-// The lines that describe a chain, without line endings; none for an empty chain.
-[[nodiscard]] auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>;
+// The lines that describe a chain, without line endings; none for an empty chain. The balun is
+// written as a feed line when it is last at the feedpoint end or first at the radio end, the
+// places that spelling gives it, unless orderedBalun asks for a match line; otherwise as a match
+// line, among the others in list order.
+[[nodiscard]] auto feedChainLines(const model::FeedChain& chain, bool orderedBalun = false)
+    -> std::vector<std::string>;
 // The source with its feed and match lines changed to say the chain, or removed for nothing or
 // an empty chain, changing as few lines as it can: a line that says the same keeps its text, a
 // changed one is replaced where it stands, and a new one goes beside its neighbours. A feed or

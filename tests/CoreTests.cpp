@@ -70,6 +70,12 @@ namespace {
 
 auto failures = 0;
 
+// The balun, to remove it from a chain's parts.
+auto isBalun(const necwb::model::MatchElement& element) -> bool
+{
+    return element.kind == necwb::model::MatchKind::Balun;
+}
+
 void expect(bool condition, const char* message)
 {
     if (!condition) {
@@ -472,7 +478,7 @@ void testFeedPlanesAfterTuning()
     const std::complex<double> model{60.0, 20.0};
     for (const auto ratio : {4.0, 9.0}) {
         necwb::model::FeedChain chain;
-        chain.balun = necwb::model::FeedBalun{ratio, 0.0, necwb::model::BalunPlace::Feedpoint};
+        chain.match.push_back(necwb::model::makeBalun(ratio, 0.0, necwb::model::MatchPlace::Feedpoint));
         const auto planes = [&chain](ReferencePlane shown, ReferencePlane measuredAt) {
             return FeedPlanes{chain, shown, measuredAt};
         };
@@ -502,15 +508,15 @@ void testFeedPlanesAfterTuning()
 void testFeedChainMath()
 {
     using namespace necwb::analysis;
-    using necwb::model::BalunPlace;
-    using necwb::model::FeedBalun;
     using necwb::model::FeedChain;
+    using necwb::model::MatchPlace;
+    using necwb::model::makeBalun;
     using necwb::model::FeedLine;
     const auto close = [](std::complex<double> first, std::complex<double> second,
                            double tolerance) { return std::abs(first - second) <= tolerance; };
 
     // An ideal 4:1 balun alone: 200 Ω at the feedpoint is 50 Ω at the radio, and back.
-    const FeedChain balunOnly{FeedBalun{4.0, 0.0, BalunPlace::Feedpoint}, std::nullopt, std::nullopt};
+    const FeedChain balunOnly{std::nullopt, std::nullopt, {makeBalun(4.0)}};
     const auto radio = impedanceAtPlane(balunOnly, 14.0, 50.0, {200.0, 40.0},
         ReferencePlane::Feedpoint, ReferencePlane::Radio);
     expect(radio && close(*radio, {50.0, 10.0}, 1.0e-9), "Feed: a 4:1 balun divides Z by 4");
@@ -521,7 +527,7 @@ void testFeedChainMath()
     expect(lossless && std::abs(*lossless) < 1.0e-9, "Feed: an ideal balun loses nothing");
     // Its loss is a matched pad: 1 dB into a matched load.
     FeedChain lossy = balunOnly;
-    lossy.balun->lossDb = 1.0;
+    necwb::model::findBalun(lossy)->lossDb = 1.0;
     const auto padLoss = feedChainLossDb(lossy, 14.0, 50.0, 200.0);
     const auto padded = impedanceAtPlane(lossy, 14.0, 50.0, 200.0, ReferencePlane::Feedpoint,
         ReferencePlane::Radio);
@@ -532,8 +538,8 @@ void testFeedChainMath()
     FeedLine coax;
     coax.type = "RG-213";
     coax.lengthMeters = 20.0;
-    for (const auto place : {BalunPlace::Feedpoint, BalunPlace::Radio}) {
-        const FeedChain chain{FeedBalun{4.0, 0.3, place}, coax, std::nullopt};
+    for (const auto place : {MatchPlace::Feedpoint, MatchPlace::Radio}) {
+        const FeedChain chain{coax, std::nullopt, {makeBalun(4.0, 0.3, place)}};
         const std::complex<double> feedpoint{180.0, -90.0};
         const auto atRadio = impedanceAtPlane(chain, 7.1, 50.0, feedpoint,
             ReferencePlane::Feedpoint, ReferencePlane::Radio);
@@ -548,7 +554,7 @@ void testFeedChainMath()
     FeedLine ladder;
     ladder.type = "450-ladder";
     ladder.lengthMeters = 15.0;
-    const FeedChain tuner{FeedBalun{9.0, 0.0, BalunPlace::Radio}, ladder, std::nullopt};
+    const FeedChain tuner{ladder, std::nullopt, {makeBalun(9.0, 0.0, MatchPlace::Radio)}};
     const auto zc = characteristicImpedance(*lineSpec(ladder), 14.0);
     const auto atTuner = impedanceAtPlane(tuner, 14.0, 50.0, zc, ReferencePlane::Feedpoint,
         ReferencePlane::Radio);
@@ -557,7 +563,7 @@ void testFeedChainMath()
     // An unknown line type has no two-port.
     FeedLine unknown;
     unknown.type = "RG-999";
-    expect(!feedChainTwoPort(FeedChain{std::nullopt, unknown, std::nullopt}, 14.0, 50.0),
+    expect(!feedChainTwoPort(FeedChain{unknown, std::nullopt, {}}, 14.0, 50.0),
         "Feed: an unknown line type cannot be worked out");
 
     // The source fed: the named one, else the lowest.
@@ -568,10 +574,10 @@ void testFeedChainMath()
     feedpoints[1].segment = 9;
     expect(fedSource(FeedChain{}, feedpoints) == std::pair{1, 9},
         "Feed: without a named source the lowest tag and segment is fed");
-    expect(fedSource(FeedChain{std::nullopt, std::nullopt, std::pair{3, 5}}, feedpoints)
+    expect(fedSource(FeedChain{std::nullopt, std::pair{3, 5}, {}}, feedpoints)
             == std::pair{3, 5},
         "Feed: the named source is fed");
-    expect(fedSource(FeedChain{std::nullopt, std::nullopt, std::pair{7, 1}}, feedpoints)
+    expect(fedSource(FeedChain{std::nullopt, std::pair{7, 1}, {}}, feedpoints)
             == std::pair{1, 9},
         "Feed: a named source the run does not have falls back to the lowest");
 
@@ -675,10 +681,10 @@ void testMatchNetwork()
     FeedChain atRadio = network;
     atRadio.line = coax;
     for (auto& element : atRadio.match) element.place = MatchPlace::Radio;
-    const auto parts = chainParts(atRadio);
-    expect(parts.size() == 3 && parts[0].kind == ChainPart::Kind::Line
-            && parts[1] == ChainPart{ChainPart::Kind::Match, 0}
-            && parts[2] == ChainPart{ChainPart::Kind::Match, 1},
+    const auto parts = electricalSequence(atRadio);
+    expect(parts.size() == 3 && parts[0] == ChainStep{ChainStep::Kind::Slice, 0, 0.0, 10.0}
+            && parts[1] == ChainStep{ChainStep::Kind::Part, 0}
+            && parts[2] == ChainStep{ChainStep::Kind::Part, 1},
         "Match: radio parts follow the line, from the antenna toward the radio");
 
     // The path: from the feedpoint to the radio impedance, one segment per part, the series
@@ -696,7 +702,7 @@ void testMatchNetwork()
     const auto linePath = chainPath(withLine, 14.0, 50.0, {30.0, 20.0});
     const auto radio = impedanceAtPlane(withLine, 14.0, 50.0, {30.0, 20.0},
         ReferencePlane::Feedpoint, ReferencePlane::Radio);
-    expect(linePath.size() == 2 && linePath[0].part.kind == ChainPart::Kind::Line && radio
+    expect(linePath.size() == 2 && linePath[0].step.kind == ChainStep::Kind::Slice && radio
             && close(linePath.back().impedances.back(), *radio, 1.0e-9),
         "Match: a line's path ends where the chain does");
 
@@ -860,7 +866,6 @@ void testMatchNetworkComments()
 void testFeedChainComments()
 {
     using namespace necwb::nec;
-    using necwb::model::BalunPlace;
     const std::string deck = "CM 40 m dipole\n"
                              "CM NECWB feed balun 4:1 at=radio loss=0.2dB\n"
                              "CM NECWB feed line custom z0=450 vf=0.91 length=66ft\n"
@@ -873,8 +878,8 @@ void testFeedChainComments()
     expect(read.chain && read.issues.empty() && read.lineNumbers.size() == 4,
         "Feed lines: a full chain reads without issues");
     const auto& chain = *read.chain;
-    expect(chain.balun && chain.balun->ratio == 4.0 && chain.balun->lossDb == 0.2
-            && chain.balun->place == BalunPlace::Radio,
+    expect(necwb::model::findBalun(chain) && necwb::model::findBalun(chain)->value == 4.0 && necwb::model::findBalun(chain)->lossDb == 0.2
+            && necwb::model::findBalun(chain)->place == necwb::model::MatchPlace::Radio,
         "Feed lines: the balun's ratio, loss and place");
     expect(chain.line && chain.line->type == "custom" && chain.line->lengthInFeet
             && std::abs(chain.line->lengthMeters - 66.0 * 0.3048) < 1.0e-12
@@ -931,7 +936,7 @@ void testFeedChainComments()
         "CM NECWB feed balun four\nCM NECWB feed line RG-999 length=3m\n"
         "CM NECWB feed line RG-58 length=10\nCM NECWB feed loss 1@10MHz\nCM NECWB feed tuner\n"
         "CE\nEN\n"));
-    expect(bad.issues.size() == 5 && bad.chain && !bad.chain->balun && !bad.chain->line,
+    expect(bad.issues.size() == 5 && bad.chain && !necwb::model::findBalun(*bad.chain) && !bad.chain->line,
         "Feed lines: each unreadable line is reported");
     const auto custom = readFeedChain(NecParser{}.parse(
         "CM NECWB feed line custom z0=75 vf=0.8 length=5m\nCE\nEN\n"));
@@ -970,7 +975,7 @@ void testFeedChainHandWritten()
     auto chain = *read(deck).chain;
     expect(withFeedChain(deck, chain) == deck, "Feed hand-written: the same chain changes nothing");
     auto ratio = chain;
-    ratio.balun->ratio = 9.0;
+    necwb::model::findBalun(ratio)->value = 9.0;
     expect(withFeedChain(deck, ratio)
             == shunt + unknown + "CM NECWB feed balun 9:1 at=feedpoint\n" + line + tail,
         "Feed hand-written: a new balun ratio changes the balun line only");
@@ -988,7 +993,11 @@ void testFeedChainHandWritten()
         "Feed hand-written: a part added behind another goes after it");
     auto noLine = chain;
     noLine.line.reset();
-    noLine.balun->place = necwb::model::BalunPlace::Radio;
+    // Moved to the radio end it goes first there, as the Feed page puts it.
+    auto radioBalun = *necwb::model::findBalun(noLine);
+    radioBalun.place = MatchPlace::Radio;
+    std::erase_if(noLine.match, isBalun);
+    noLine.match.insert(noLine.match.begin(), radioBalun);
     expect(withFeedChain(deck, noLine) == shunt + unknown + "CM NECWB feed balun 4:1 at=radio\n" + tail,
         "Feed hand-written: removing one item and changing another leaves the rest in place");
 
@@ -1018,16 +1027,16 @@ void testFeedChainHandWritten()
     // first is left as written; removing the item removes both.
     const auto declaredTwice = balun + unknown + "CM NECWB feed balun 9:1\n" + line + tail;
     auto last = *read(declaredTwice).chain;
-    expect(last.balun && last.balun->ratio == 9.0 && withFeedChain(declaredTwice, last) == declaredTwice,
+    expect(necwb::model::findBalun(last) && necwb::model::findBalun(last)->value == 9.0 && withFeedChain(declaredTwice, last) == declaredTwice,
         "Feed hand-written: a balun declared twice reads the last, and writing it changes nothing");
     auto sixteen = last;
-    sixteen.balun->ratio = 16.0;
+    necwb::model::findBalun(sixteen)->value = 16.0;
     const auto sixteenDeck = withFeedChain(declaredTwice, sixteen);
     expect(sixteenDeck == balun + unknown + "CM NECWB feed balun 16:1 at=feedpoint\n" + line + tail
             && read(sixteenDeck).chain == sixteen,
         "Feed hand-written: the balun declared last is the one rewritten");
     auto none = last;
-    none.balun.reset();
+    std::erase_if(none.match, isBalun);
     expect(withFeedChain(declaredTwice, none) == unknown + line + tail,
         "Feed hand-written: removing a balun declared twice removes both lines");
 
@@ -1037,7 +1046,7 @@ void testFeedChainHandWritten()
     const auto stray = balun + line + loss + tail;
     const auto strayRead = read(stray);
     auto presetEdit = *strayRead.chain;
-    presetEdit.balun->ratio = 9.0;
+    necwb::model::findBalun(presetEdit)->value = 9.0;
     const auto presetDeck = withFeedChain(stray, presetEdit);
     expect(strayRead.issues.size() == 1 && withFeedChain(stray, *strayRead.chain) == stray
             && presetDeck == "CM NECWB feed balun 9:1 at=feedpoint\n" + line + loss + tail
@@ -1062,21 +1071,22 @@ void testFeedChainUnknownLines()
     const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
     const std::string balun = "CM NECWB feed balun 4:1 at=feedpoint\n";
     const std::string line = "CM NECWB feed line RG-213 length=66ft\n";
-    const std::string newer = "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n";
+    // A kind a later Workbench might write, which this one cannot read.
+    const std::string newer = "CM NECWB match 10ft choke 5kohm\n";
     // Readable, but not as Workbench writes it: kept while it says the same.
     const std::string shunt = "cm necwb match RADIO shunt-c 120pf\n";
     const std::string unknown = "CM NECWB feed tuner auto\n";
     const auto deck = "CM dipole\n" + balun + line + newer + shunt + unknown + tail;
     const auto read = readFeedChain(NecParser{}.parse(deck));
     expect(read.chain && read.issues.size() == 2 && read.lineNumbers.size() == 5
-            && read.readLines.size() == 3 && read.chain->match.size() == 1,
+            && read.readLines.size() == 3 && read.chain->match.size() == 2,
         "Feed unknown lines: the unreadable lines are reported and left out of the chain");
     auto chain = *read.chain;
 
     expect(withFeedChain(deck, chain) == deck,
         "Feed unknown lines: writing the same chain changes nothing, its own spelling included");
     auto noBalun = chain;
-    noBalun.balun.reset();
+    std::erase_if(noBalun.match, isBalun);
     expect(withFeedChain(deck, noBalun) == "CM dipole\n" + line + newer + shunt + unknown + tail,
         "Feed unknown lines: removing the balun removes its line only");
     auto changed = chain;
@@ -1100,13 +1110,13 @@ void testFeedChainUnknownLines()
     // Removing a line before an unknown one keeps the unknown one where it was among the rest.
     const auto ordered = balun + line + unknown + "CM NECWB match radio shunt-c 120pF\n" + tail;
     auto withoutBalun = *readFeedChain(NecParser{}.parse(ordered)).chain;
-    withoutBalun.balun.reset();
+    std::erase_if(withoutBalun.match, isBalun);
     expect(withFeedChain(ordered, withoutBalun)
             == line + unknown + "CM NECWB match radio shunt-c 120pF\n" + tail,
         "Feed unknown lines: the order around an unknown line is kept");
     // The lines left still read the same, the unknown ones still reported.
     const auto again = readFeedChain(NecParser{}.parse(withFeedChain(deck, added)));
-    expect(again.chain && again.chain->match.size() == 2 && again.issues.size() == 2,
+    expect(again.chain && again.chain->match.size() == 3 && again.issues.size() == 2,
         "Feed unknown lines: written, the deck reads back the chain and the same issues");
 
     // Only unreadable lines: a new chain goes before the first of them, and they stay.
@@ -1122,17 +1132,536 @@ void testFeedChainUnknownLines()
 
     // CR LF decks keep their line endings through every kind of edit.
     const std::string crlf = "CM dipole\r\nCM NECWB feed balun 4:1 at=feedpoint\r\n"
-                             "CM NECWB match 10ft open-stub RG-213 length=2.4ft\r\n"
+                             "CM NECWB match 10ft choke 5kohm\r\n"
                              "CM NECWB match radio shunt-c 120pF\r\nCE\r\nEN\r\n";
     auto crlfChain = *readFeedChain(NecParser{}.parse(crlf)).chain;
-    crlfChain.balun.reset();
+    std::erase_if(crlfChain.match, isBalun);
     crlfChain.match[0].value = 150e-12;
     crlfChain.match.push_back({MatchKind::SeriesInductor, MatchPlace::Radio, 1.2e-6, std::nullopt, {}});
     expect(withFeedChain(crlf, crlfChain) == "CM dipole\r\n"
-                "CM NECWB match 10ft open-stub RG-213 length=2.4ft\r\n"
+                "CM NECWB match 10ft choke 5kohm\r\n"
                 "CM NECWB match radio shunt-c 150pF\r\nCM NECWB match radio series-l 1.2uH\r\n"
                 "CE\r\nEN\r\n",
         "Feed unknown lines: CR LF line endings are kept");
+}
+
+// The electrical order of positioned parts (docs/design/feed-chain-order.md): one main line cut
+// into slices at each part along it, endpoint parts as before, and every #37/#38 deck in the
+// order chainParts gave it: feedpoint parts in list order, the feedpoint balun, the line, the
+// radio balun, the radio parts in list order.
+void testFeedChainOrder()
+{
+    using namespace necwb::analysis;
+    using namespace necwb::nec;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchElement;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const auto read = [](const std::string& deck) { return readFeedChain(NecParser{}.parse(deck)); };
+    // A step as text: "line", "B" for the balun, else the kind and value of the part.
+    const auto describe = [](const FeedChain& chain) {
+        std::vector<std::string> steps;
+        for (const auto& step : electricalSequence(chain)) {
+            if (step.kind == ChainStep::Kind::Slice) {
+                steps.push_back("line");
+                continue;
+            }
+            const auto& part = chain.match[step.index];
+            steps.push_back(part.kind == MatchKind::Balun ? std::string("B")
+                                                         : std::to_string(part.value));
+        }
+        return steps;
+    };
+
+    // Every legacy combination, written as #37/#38 wrote it, its radio parts listed first.
+    auto legacyCases = 0;
+    auto legacyOrdered = true;
+    auto legacyKept = true;
+    for (const auto feedpointParts : {0, 1, 2}) {
+        for (const auto balun : {0, 1, 2}) {
+            for (const auto line : {false, true}) {
+                for (const auto radioParts : {0, 1, 2}) {
+                    std::string deck = "CM legacy\n";
+                    std::vector<std::string> expected;
+                    if (balun != 0)
+                        deck += std::string("CM NECWB feed balun 4:1 at=")
+                            + (balun == 1 ? "feedpoint" : "radio") + "\n";
+                    if (line) deck += "CM NECWB feed line RG-213 length=66ft\n";
+                    for (auto index = 0; index < radioParts; ++index)
+                        deck += "CM NECWB match radio series-r " + std::to_string(20 + index) + "ohm\n";
+                    for (auto index = 0; index < feedpointParts; ++index)
+                        deck += "CM NECWB match feedpoint series-r " + std::to_string(10 + index) + "ohm\n";
+                    for (auto index = 0; index < feedpointParts; ++index)
+                        expected.push_back(std::to_string(10.0 + index));
+                    if (balun == 1) expected.push_back("B");
+                    if (line) expected.push_back("line");
+                    if (balun == 2) expected.push_back("B");
+                    for (auto index = 0; index < radioParts; ++index)
+                        expected.push_back(std::to_string(20.0 + index));
+                    deck += tail;
+                    const auto result = read(deck);
+                    if (!result.chain) continue;
+                    ++legacyCases;
+                    legacyOrdered = legacyOrdered && result.issues.empty()
+                        && describe(*result.chain) == expected;
+                    legacyKept = legacyKept && withFeedChain(deck, *result.chain) == deck;
+                }
+            }
+        }
+    }
+    expect(legacyCases == 53 && legacyOrdered,
+        "Feed order: every #37/#38 combination keeps its electrical order");
+    expect(legacyKept, "Feed order: every #37/#38 deck writes back byte for byte");
+    // A feedpoint balun read before the feedpoint parts still follows them.
+    const auto balunFirst = read("CM NECWB feed balun 4:1 at=feedpoint\n"
+                                 "CM NECWB match feedpoint series-r 10ohm\n" + tail);
+    expect(balunFirst.chain && describe(*balunFirst.chain) == std::vector<std::string>{
+               std::to_string(10.0), "B"},
+        "Feed order: the legacy feedpoint balun is last at the feedpoint wherever its line is");
+
+    // The worked example: one 66 ft RG-213 line, an open stub at 10 ft, a shunt C at 25 ft.
+    const auto example = "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+                         "CM NECWB feed line RG-213 length=66ft\n"
+                         "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                         "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                         "CM NECWB match 25ft shunt-c 120pF\n"
+                         "CM NECWB match radio transformer 2:1\n" + tail;
+    const auto exampleRead = read(example);
+    const auto foot = 0.3048;
+    const auto sameMeters = [](double first, double second) { return std::abs(first - second) < 1.0e-12; };
+    const auto sequence = exampleRead.chain ? electricalSequence(*exampleRead.chain)
+                                            : std::vector<ChainStep>{};
+    const auto slice = [&](std::size_t at, double from, double to) {
+        return at < sequence.size() && sequence[at].kind == ChainStep::Kind::Slice
+            && sameMeters(sequence[at].fromMeters, from * foot) && sameMeters(sequence[at].toMeters, to * foot);
+    };
+    const auto partAt = [&](std::size_t at, MatchKind kind) {
+        return at < sequence.size() && sequence[at].kind == ChainStep::Kind::Part
+            && exampleRead.chain->match[sequence[at].index].kind == kind;
+    };
+    expect(exampleRead.issues.empty() && sequence.size() == 8 && partAt(0, MatchKind::SeriesInductor)
+            && partAt(1, MatchKind::Balun) && slice(2, 0.0, 10.0) && partAt(3, MatchKind::OpenStub)
+            && slice(4, 10.0, 25.0) && partAt(5, MatchKind::ShuntCapacitor) && slice(6, 25.0, 66.0)
+            && partAt(7, MatchKind::Transformer),
+        "Feed order: parts along the line cut it into slices between them");
+    expect(exampleRead.chain && withFeedChain(example, *exampleRead.chain) == example
+            && feedChainLines(*exampleRead.chain).size() == 6,
+        "Feed order: positioned parts write back as they were written");
+    const auto& stubPart = exampleRead.chain->match[1];
+    expect(stubPart.place == MatchPlace::Along && stubPart.distanceInFeet
+            && sameMeters(stubPart.distanceMeters, 10.0 * foot) && stubPart.line.lengthInFeet,
+        "Feed order: a distance is read in its unit");
+
+    // Ids: a new one for each part, kept by copies, never compared.
+    MatchElement first;
+    MatchElement second;
+    auto copy = first;
+    expect(first.id != second.id && copy.id == first.id && first == second,
+        "Feed ids: new parts differ, copies keep theirs, and ids are not compared");
+    const auto again = read(withFeedChain(example, *exampleRead.chain));
+    expect(again.chain && *again.chain == *exampleRead.chain
+            && again.chain->match[0].id != exampleRead.chain->match[0].id,
+        "Feed ids: a chain written and read back is equal, with new ids");
+    // Equality is electrical: other places in another list order are equal, the same place not.
+    FeedChain listed;
+    // The series L at the feedpoint and the transformer at the radio.
+    listed.match = {exampleRead.chain->match[3], exampleRead.chain->match[0]};
+    FeedChain reversed;
+    reversed.match = {exampleRead.chain->match[0], exampleRead.chain->match[3]};
+    auto samePlace = reversed;
+    samePlace.match[1].place = MatchPlace::Feedpoint;
+    auto swapped = samePlace;
+    std::swap(swapped.match[0], swapped.match[1]);
+    expect(listed == reversed && !(samePlace == swapped),
+        "Feed equality: list order counts only among parts at the same place");
+    // A distance counts only along the line.
+    auto atFeedpoint = exampleRead.chain->match[0];
+    auto movedAway = atFeedpoint;
+    movedAway.distanceMeters = 5.0;
+    expect(atFeedpoint == movedAway, "Feed equality: an endpoint part has no distance");
+
+    // Parts at the same distance keep list order; the balun is ordered like any other part.
+    FeedLine ideal;
+    ideal.type = necwb::model::CustomLineType;
+    ideal.characteristicImpedanceOhms = 50.0;
+    ideal.velocityFactor = 1.0;
+    ideal.loss = {10.0, 0.0};
+    ideal.lengthMeters = 10.0;
+    MatchElement stub;
+    stub.kind = MatchKind::OpenStub;
+    stub.place = MatchPlace::Along;
+    stub.distanceMeters = 4.0;
+    stub.line = ideal;
+    stub.line.lengthMeters = 1.3;
+    auto balunAt4 = necwb::model::makeBalun(4.0, 0.0, MatchPlace::Along);
+    balunAt4.distanceMeters = 4.0;
+    FeedChain stubFirst;
+    stubFirst.line = ideal;
+    stubFirst.match = {stub, balunAt4};
+    FeedChain balunFirst2 = stubFirst;
+    std::swap(balunFirst2.match[0], balunFirst2.match[1]);
+    const auto radioZ = [](const FeedChain& chain) {
+        return impedanceAtPlane(chain, 14.2, 50.0, {120.0, -40.0}, ReferencePlane::Feedpoint,
+            ReferencePlane::Radio);
+    };
+    const auto stubThenBalun = radioZ(stubFirst);
+    const auto balunThenStub = radioZ(balunFirst2);
+    expect(stubThenBalun && balunThenStub && std::abs(*stubThenBalun - *balunThenStub) > 1.0,
+        "Feed order: a stub before the balun differs from one after it at the same distance");
+    expect(!(stubFirst == balunFirst2), "Feed order: the two orders are different chains");
+    const auto orderDeck = [&](const FeedChain& chain) { return withFeedChain("CM order\nCE\nEN\n", chain); };
+    const auto stubFirstDeck = orderDeck(stubFirst);
+    const auto balunFirstDeck = orderDeck(balunFirst2);
+    expect(stubFirstDeck.find("CM NECWB match 4m open-stub") < stubFirstDeck.find("CM NECWB match 4m balun 4:1")
+            && balunFirstDeck.find("CM NECWB match 4m balun 4:1") < balunFirstDeck.find("CM NECWB match 4m open-stub")
+            && read(stubFirstDeck).chain == stubFirst && read(balunFirstDeck).chain == balunFirst2,
+        "Feed order: same-place order, the balun's included, is written and read back");
+    // The legacy spelling only where it says the right order.
+    FeedChain legacySpelled;
+    auto feedpointStub = stub;
+    feedpointStub.place = MatchPlace::Feedpoint;
+    legacySpelled.match = {feedpointStub, necwb::model::makeBalun(4.0)};
+    FeedChain orderedSpelled;
+    orderedSpelled.match = {necwb::model::makeBalun(4.0), feedpointStub};
+    const auto legacyLines = feedChainLines(legacySpelled);
+    const auto orderedLines = feedChainLines(orderedSpelled);
+    expect(legacyLines.size() == 2 && legacyLines[0] == "CM NECWB feed balun 4:1 at=feedpoint"
+            && orderedLines.size() == 2 && orderedLines[0] == "CM NECWB match feedpoint balun 4:1"
+            && read(orderDeck(orderedSpelled)).chain == orderedSpelled,
+        "Feed order: a balun ahead of a feedpoint part is written as a match line, in order");
+    FeedChain radioOrdered;
+    auto radioStub = stub;
+    radioStub.place = MatchPlace::Radio;
+    auto radioBalun = necwb::model::makeBalun(9.0, 0.5, MatchPlace::Radio);
+    radioOrdered.match = {radioStub, radioBalun};
+    const auto radioLines = feedChainLines(radioOrdered);
+    FeedChain radioLegacy;
+    radioLegacy.match = {radioBalun, radioStub};
+    expect(radioLines.back() == "CM NECWB match radio balun 9:1 loss=0.5dB"
+            && feedChainLines(radioLegacy).front() == "CM NECWB feed balun 9:1 at=radio loss=0.5dB",
+        "Feed order: at the radio end the legacy spelling is first, the match spelling anywhere");
+    // A balun written as a match line stays one while it can, even where the feed spelling would
+    // do; a hand-written one is not respelled by an unrelated edit.
+    const auto handOrdered = "CM NECWB match feedpoint series-r 10ohm\nCM NECWB match feedpoint balun 4:1\n"
+                             "CM NECWB feed line RG-213 length=66ft\n" + tail;
+    auto handChain = *read(handOrdered).chain;
+    handChain.line->lengthMeters = 30.0;
+    handChain.line->lengthInFeet = false;
+    expect(withFeedChain(handOrdered, handChain)
+            == "CM NECWB match feedpoint series-r 10ohm\nCM NECWB match feedpoint balun 4:1\n"
+               "CM NECWB feed line RG-213 length=30m\n" + tail,
+        "Feed order: a balun written as a match line keeps its spelling through another edit");
+
+    // Two balun lines: the last counts; with a match one involved, the other is reported and kept.
+    const auto twoBaluns = "CM NECWB match feedpoint balun 9:1\nCM NECWB feed tuner auto\n"
+                           "CM NECWB feed balun 4:1 at=radio\nCM NECWB feed line RG-213 length=66ft\n" + tail;
+    const auto twoRead = read(twoBaluns);
+    auto twoChain = *twoRead.chain;
+    twoChain.line->lengthMeters = 10.0;
+    twoChain.line->lengthInFeet = false;
+    expect(twoRead.issues.size() == 2 && twoRead.issues[1].lineNumber == 1
+            && necwb::model::findBalun(twoChain)->value == 4.0
+            && std::ranges::count_if(twoChain.match, isBalun) == 1
+            && withFeedChain(twoBaluns, twoChain)
+                == "CM NECWB match feedpoint balun 9:1\nCM NECWB feed tuner auto\n"
+                   "CM NECWB feed balun 4:1 at=radio\nCM NECWB feed line RG-213 length=10m\n" + tail,
+        "Feed order: of two baluns the last counts, and the other is reported and kept");
+}
+
+// The place grammar and the length rules: a distance is kept as written whatever the line's
+// length; past the end it is worked out at the end, and without a line at the feedpoint end,
+// with a warning naming where.
+void testFeedChainPositions()
+{
+    using namespace necwb::analysis;
+    using namespace necwb::nec;
+    using necwb::model::FeedChain;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+    const auto read = [](const std::string& deck) { return readFeedChain(NecParser{}.parse(deck)); };
+
+    const auto places = read("CM NECWB feed line RG-213 length=20m\n"
+                             "CM NECWB match FEEDPOINT shunt-c 10pF\nCM NECWB match 10FT shunt-c 20pF\n"
+                             "CM NECWB match 3.2m shunt-c 30pF\nCM NECWB match 0ft shunt-c 40pF\n"
+                             "CM NECWB match Radio shunt-c 50pF\n"
+                             "CM NECWB match 12.34567890123ft shunt-c 60pF\n" + tail);
+    const auto& parts = places.chain->match;
+    expect(places.issues.empty() && parts.size() == 6 && parts[0].place == MatchPlace::Feedpoint
+            && parts[1].place == MatchPlace::Along && parts[1].distanceInFeet
+            && std::abs(parts[1].distanceMeters - 3.048) < 1.0e-12
+            && parts[2].place == MatchPlace::Along && !parts[2].distanceInFeet
+            && parts[2].distanceMeters == 3.2 && parts[3].place == MatchPlace::Along
+            && parts[3].distanceMeters == 0.0 && parts[4].place == MatchPlace::Radio,
+        "Feed places: feedpoint, radio and distances in ft or m, in any case");
+    const auto lines = feedChainLines(*places.chain);
+    expect(lines.size() == 7 && lines[2] == "CM NECWB match 10ft shunt-c 20pF"
+            && lines[3] == "CM NECWB match 3.2m shunt-c 30pF" && lines[4] == "CM NECWB match 0ft shunt-c 40pF"
+            && lines[6] == "CM NECWB match 12.3456789ft shunt-c 60pF",
+        "Feed places: a distance is written in its own unit, to 10 significant digits");
+
+    const auto bad = read("CM NECWB match 10 shunt-c 1pF\nCM NECWB match -2ft shunt-c 1pF\n"
+                          "CM NECWB match tenft shunt-c 1pF\nCM NECWB feed balun 4:1 at=10ft\n"
+                          "CM NECWB match radio balun\nCM NECWB match radio balun 4:1 q=3\n" + tail);
+    const auto message = [&bad](std::size_t index) {
+        return index < bad.issues.size() ? bad.issues[index].message : std::string{};
+    };
+    expect(bad.issues.size() == 6 && bad.chain && bad.chain->match.empty()
+            && message(0) == "Match part: unknown place \"10\"; expected feedpoint, radio or a distance "
+                             "such as 10ft or 3m"
+            && message(1) == "Match part: a distance along the line must be 0 or more, in ft or m"
+            && message(3).find("CM NECWB match 10ft balun 4:1") != std::string::npos
+            && message(4).find("ratio") != std::string::npos
+            && message(5).find("loss=") != std::string::npos,
+        "Feed places: bad places, a feed balun along the line and bad balun lines are refused");
+    const auto balunLine = read("CM NECWB match 7.5m balun 4:1 loss=0.25dB\nCM NECWB match radio balun 1:1\n" + tail);
+    const auto* balun = balunLine.chain ? necwb::model::findBalun(*balunLine.chain) : nullptr;
+    expect(balun && balun->value == 1.0 && balun->lossDb == 0.0 && balunLine.chain->match.size() == 1
+            && balunLine.issues.size() == 1 && balunLine.issues[0].lineNumber == 1,
+        "Feed places: a balun as a match line, with or without loss");
+
+    // Past the end: worked out at the end, kept as written, and warned about with both.
+    const auto past = "CM NECWB feed line RG-213 length=66ft\nCM NECWB match 80ft shunt-c 120pF\n"
+                      "CM NECWB match 70ft shunt-c 10pF\n" + tail;
+    const auto pastRead = read(past);
+    auto atEnd = *pastRead.chain;
+    atEnd.match[0].distanceMeters = atEnd.match[1].distanceMeters = 66.0 * 0.3048;
+    const auto sequence = electricalSequence(*pastRead.chain);
+    const auto pastZ = impedanceAtPlane(*pastRead.chain, 14.2, 50.0, {70.0, 30.0},
+        ReferencePlane::Feedpoint, ReferencePlane::Radio);
+    const auto endZ = impedanceAtPlane(atEnd, 14.2, 50.0, {70.0, 30.0}, ReferencePlane::Feedpoint,
+        ReferencePlane::Radio);
+    expect(pastRead.issues.size() == 2 && pastRead.issues[0].lineNumber == 2
+            && pastRead.issues[0].message
+                == "Shunt C at 80 ft is past the end of the 66 ft line: worked out at 66 ft"
+            && sequence.size() == 3 && sequence[1].index == 1 && sequence[2].index == 0
+            && pastZ && endZ && std::abs(*pastZ - *endZ) < 1.0e-12
+            && withFeedChain(past, *pastRead.chain) == past,
+        "Feed positions: past the end is worked out at the end, in order, kept and warned about");
+    // No line, or a line of length 0: everything along collapses to 0, nothing is rewritten.
+    auto noLine = *pastRead.chain;
+    noLine.line.reset();
+    const auto noLineDeck = withFeedChain(past, noLine);
+    const auto noLineRead = read(noLineDeck);
+    expect(noLineDeck == "CM NECWB match 80ft shunt-c 120pF\nCM NECWB match 70ft shunt-c 10pF\n" + tail
+            && noLineRead.issues.size() == 2
+            && noLineRead.issues[0].message == "Shunt C at 80 ft has no line to sit on: worked out at "
+                                               "the feedpoint end, after the feedpoint parts"
+            && electricalSequence(noLine).size() == 2,
+        "Feed positions: removing the line keeps the parts along it and warns");
+    auto zeroLine = *pastRead.chain;
+    zeroLine.line->lengthMeters = 0.0;
+    const auto zeroSequence = electricalSequence(zeroLine);
+    expect(necwb::model::partWarnings(zeroLine).size() == 2 && zeroSequence.size() == 3
+            && zeroSequence[2].kind == ChainStep::Kind::Slice && zeroSequence[2].toMeters == 0.0,
+        "Feed positions: a line of length 0 still appears once, after the parts collapsed onto it");
+    // A line with nothing along it is one slice, and a zero-length one is still there.
+    FeedChain plain;
+    plain.line = necwb::model::FeedLine{};
+    expect(electricalSequence(plain).size() == 1, "Feed positions: a line of length 0 is one step");
+    // Moving a part leaves the solver's deck alone.
+    const auto moved = withFeedChain(past, [&] {
+        auto chain = *pastRead.chain;
+        chain.match[0].distanceMeters = 3.0;
+        chain.match[0].distanceInFeet = false;
+        return chain;
+    }());
+    expect(moved != past && solverDeckIdentity(moved) == solverDeckIdentity(past),
+        "Feed positions: moving a part leaves the solver input alone");
+}
+
+// Shorted shunt stubs on a lossless 50 Ω line (VF 1, so λ = c/f), placed where the line's
+// admittance crosses g = 1. Every expected value was worked out by hand
+// (docs/design/feed-chain-order.md §12.1) and is written here as a number.
+void testSingleStubMatch()
+{
+    using namespace necwb::analysis;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchElement;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    constexpr auto frequency = 14.2;
+    constexpr auto wavelength = 21.112144929577465;
+    FeedLine ideal;
+    ideal.type = necwb::model::CustomLineType;
+    ideal.characteristicImpedanceOhms = 50.0;
+    ideal.velocityFactor = 1.0;
+    ideal.loss = {10.0, 0.0};
+    ideal.lengthMeters = 0.5 * wavelength;
+    const auto matched = [&](std::complex<double> load, double d, double l, std::complex<double> y,
+                             const char* what) {
+        MatchElement stub;
+        stub.kind = MatchKind::ShortStub;
+        stub.place = MatchPlace::Along;
+        stub.distanceMeters = d * wavelength;
+        stub.line = ideal;
+        stub.line.lengthMeters = l * wavelength;
+        FeedChain chain;
+        chain.line = ideal;
+        chain.match = {stub};
+        const auto path = chainPath(chain, frequency, 50.0, load);
+        // Before the stub: the slice up to it, or the load itself at d = 0.
+        const auto before = d > 0.0 ? path.front().impedances.back() : load;
+        const auto admittance = 50.0 / before;
+        const auto radio = impedanceAtPlane(chain, frequency, 50.0, load, ReferencePlane::Feedpoint,
+            ReferencePlane::Radio);
+        const auto gamma = radio ? std::abs((*radio - 50.0) / (*radio + 50.0)) : 1.0;
+        const auto swr = (1.0 + gamma) / (1.0 - gamma);
+        expect(std::abs(admittance.real() - 1.0) < 1.0e-8 && std::abs(admittance - y) < 1.0e-7,
+            (std::string("Single stub: ") + what + ", the stub sits on g = 1").c_str());
+        expect(radio && std::abs(*radio - 50.0) < 1.0e-6 && swr < 1.000001,
+            (std::string("Single stub: ") + what + ", 50 + j0 Ω, SWR 1").c_str());
+    };
+    // 100 Ω: y = 0.5, g = 1 at βd = arctan(±√2).
+    matched(100.0, 0.15204336199, 0.15204336199, {1.0, 0.70710678119}, "100 Ω, first solution");
+    matched(100.0, 0.34795663801, 0.34795663801, {1.0, -0.70710678119}, "100 Ω, second solution");
+    // 25 − j25 Ω: y = 1 + j1, on g = 1 already at d = 0; then at βd = arctan 2.
+    matched({25.0, -25.0}, 0.0, 0.125, {1.0, 1.0}, "25 − j25 Ω at the feedpoint end of the line");
+    matched({25.0, -25.0}, 0.17620819117, 0.375, {1.0, -1.0}, "25 − j25 Ω, second solution");
+
+    // Lossy RG-213 (0.6608 dB/100 ft, Zc 50.0008 − j0.2488 Ω at 14.2 MHz): the lossless
+    // positions no longer match exactly. Expected values from an independent RLGC calculation
+    // of the preset's figures.
+    const std::array lossy{std::pair{0.15204336199, std::complex<double>{49.70500, 0.19836}},
+        std::pair{0.34795663801, std::complex<double>{48.59753, -0.96627}}};
+    const std::array lossySwr{1.0071563, 1.0351523};
+    for (std::size_t solution = 0; solution < lossy.size(); ++solution) {
+        const auto [d, expected] = lossy[solution];
+        FeedLine coax;
+        coax.type = "RG-213";
+        coax.lengthInFeet = true;
+        coax.lengthMeters = 66.0 * 0.3048;
+        MatchElement stub;
+        stub.kind = MatchKind::ShortStub;
+        stub.place = MatchPlace::Along;
+        stub.distanceMeters = d * 0.66 * wavelength;
+        stub.line = coax;
+        stub.line.lengthMeters = d * 0.66 * wavelength;
+        FeedChain chain;
+        chain.line = coax;
+        chain.match = {stub};
+        const auto path = chainPath(chain, frequency, 50.0, 100.0);
+        const auto after = path.size() == 3 ? path[1].impedances.back() : std::complex<double>{};
+        const auto gamma = std::abs((after - 50.0) / (after + 50.0));
+        const auto swr = (1.0 + gamma) / (1.0 - gamma);
+        expect(std::abs(after - expected) < 1.0e-4 && std::abs(swr - lossySwr[solution]) < 1.0e-6,
+            "Single stub: on lossy RG-213 the lossless solution leaves a small mismatch");
+    }
+}
+
+// A matched pad terminated off its own impedance dissipates more than its nominal loss, and not
+// a little: a 6 dB pad matched to 50 Ω, into 500 Ω (or 5 Ω), takes 10.6198314 dB (worked out by
+// hand from the pad's chain matrix). The balun's pad is matched by its place, not its load.
+void testBalunMismatch()
+{
+    using namespace necwb::analysis;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchPlace;
+    const auto loss = [](const FeedChain& chain, double reference, std::complex<double> antenna) {
+        return feedChainLossDb(chain, 14.2, reference, antenna).value_or(-1.0);
+    };
+    const FeedChain one{std::nullopt, std::nullopt, {necwb::model::makeBalun(1.0, 6.0)}};
+    expect(std::abs(loss(one, 50.0, 50.0) - 6.0) < 1.0e-9
+            && std::abs(loss(one, 50.0, 500.0) - 10.6198314410) < 1.0e-8
+            && std::abs(loss(one, 50.0, 5.0) - 10.6198314410) < 1.0e-8,
+        "Balun mismatch: a 6 dB pad into a 10:1 mismatch takes 10.62 dB");
+    const FeedChain four{std::nullopt, std::nullopt, {necwb::model::makeBalun(4.0, 6.0)}};
+    expect(std::abs(loss(four, 50.0, 2000.0) - 10.6198314410) < 1.0e-8,
+        "Balun mismatch: the pad sees the antenna through the balun's ratio");
+    // Along a lossless 50 Ω line, the pad is matched to the line, not the chart's 75 Ω.
+    FeedLine ideal;
+    ideal.type = necwb::model::CustomLineType;
+    ideal.characteristicImpedanceOhms = 50.0;
+    ideal.velocityFactor = 1.0;
+    ideal.loss = {10.0, 0.0};
+    ideal.lengthMeters = 10.0;
+    auto along = necwb::model::makeBalun(1.0, 6.0, MatchPlace::Along);
+    const FeedChain onLine{ideal, std::nullopt, {along}};
+    expect(std::abs(loss(onLine, 75.0, 500.0) - 10.6198314410) < 1.0e-8
+            && balunPadImpedance(onLine, along, 75.0) == 50.0,
+        "Balun mismatch: along the line the pad is matched to the line's Z0");
+    auto atRadio = along;
+    atRadio.place = MatchPlace::Radio;
+    expect(balunPadImpedance(FeedChain{ideal, std::nullopt, {atRadio}}, atRadio, 75.0) == 75.0
+            && balunPadImpedance(FeedChain{std::nullopt, std::nullopt, {along}}, along, 75.0) == 75.0,
+        "Balun mismatch: at the radio end, or with no line, the pad is matched to the reference");
+}
+
+// Splitting the main line changes nothing: k slices, with parts that do nothing between them,
+// give the whole line's two-port, lossless and lossy; and a distributed chain goes forward and
+// back to where it started.
+void testFeedChainSlices()
+{
+    using namespace necwb::analysis;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchElement;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    FeedLine ideal;
+    ideal.type = necwb::model::CustomLineType;
+    ideal.characteristicImpedanceOhms = 50.0;
+    ideal.velocityFactor = 1.0;
+    ideal.loss = {10.0, 0.0};
+    FeedLine coax;
+    coax.type = "RG-213";
+    auto exact = true;
+    for (auto line : {ideal, coax}) {
+        line.lengthMeters = 30.0;
+        const auto whole = lineTwoPort(*lineSpec(line), 30.0, 21.0);
+        for (const auto k : {1, 2, 7}) {
+            FeedChain chain;
+            chain.line = line;
+            for (auto cut = 1; cut < k; ++cut) {
+                MatchElement nothing;
+                nothing.kind = MatchKind::OpenStub;
+                nothing.place = MatchPlace::Along;
+                nothing.distanceMeters = 30.0 * cut / k;
+                nothing.line = ideal;
+                chain.match.push_back(nothing);
+            }
+            const auto split = feedChainTwoPort(chain, 21.0, 50.0);
+            const auto near = [](std::complex<double> a, std::complex<double> b) {
+                return std::abs(a - b) <= 1.0e-12 * std::max(1.0, std::abs(b));
+            };
+            exact = exact && split && electricalSequence(chain).size() == static_cast<std::size_t>(2 * k - 1)
+                && near(split->a, whole.a) && near(split->b, whole.b) && near(split->c, whole.c)
+                && near(split->d, whole.d);
+        }
+    }
+    expect(exact, "Feed slices: k slices of a line are the line, lossless and lossy");
+
+    // The worked example's shape, forward to the radio and back, and measured data moved back.
+    FeedChain chain;
+    coax.lengthMeters = 66.0 * 0.3048;
+    chain.line = coax;
+    MatchElement seriesL{MatchKind::SeriesInductor, MatchPlace::Feedpoint, 1.2e-6, 200.0, {}};
+    MatchElement openStub{MatchKind::OpenStub, MatchPlace::Along, 0.0, std::nullopt, coax};
+    openStub.line.lengthMeters = 2.4 * 0.3048;
+    openStub.distanceMeters = 10.0 * 0.3048;
+    MatchElement shuntC{MatchKind::ShuntCapacitor, MatchPlace::Along, 120e-12, std::nullopt, {}};
+    shuntC.distanceMeters = 25.0 * 0.3048;
+    MatchElement transformer{MatchKind::Transformer, MatchPlace::Radio, 2.0, std::nullopt, {}};
+    chain.match = {seriesL, necwb::model::makeBalun(4.0, 0.2), openStub, shuntC, transformer};
+    const std::complex<double> feedpoint{180.0, -90.0};
+    const auto radio = impedanceAtPlane(chain, 14.2, 50.0, feedpoint, ReferencePlane::Feedpoint,
+        ReferencePlane::Radio);
+    const auto back = radio ? impedanceAtPlane(chain, 14.2, 50.0, *radio, ReferencePlane::Radio,
+                                  ReferencePlane::Feedpoint)
+                            : std::nullopt;
+    const auto path = chainPath(chain, 14.2, 50.0, feedpoint);
+    const FeedPlanes planes{chain, ReferencePlane::Feedpoint, ReferencePlane::Radio};
+    const auto measured = radio ? planes.measured(14.2, 50.0, *radio) : std::nullopt;
+    expect(radio && back && std::abs(*back - feedpoint) < 1.0e-7 && path.size() == 8
+            && std::abs(path.back().impedances.back() - *radio) < 1.0e-9 && measured
+            && std::abs(*measured - feedpoint) < 1.0e-7,
+        "Feed slices: a distributed chain goes to the radio and back, and de-embeds a measurement");
+    const auto lossDb = feedChainLossDb(chain, 14.2, 50.0, feedpoint);
+    expect(lossDb && *lossDb > 0.2, "Feed slices: the distributed chain loses at least its balun's loss");
 }
 
 void testTouchstoneParsing()
@@ -6336,6 +6865,11 @@ auto main() -> int
     testFeedChainComments();
     testMatchNetwork();
     testMatchNetworkComments();
+    testFeedChainOrder();
+    testFeedChainPositions();
+    testSingleStubMatch();
+    testBalunMismatch();
+    testFeedChainSlices();
 
     if (failures != 0) {
         std::cerr << failures << " test assertion(s) failed\n";

@@ -63,21 +63,34 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
     }
     QStringList parts;
     QStringList details;
-    const auto balunPart = [&chain] {
-        const auto& balun = *chain->balun;
-        return QObject::tr("%1:1").arg(compact(balun.ratio));
-    };
+    const auto balunAt = model::balunIndex(*chain);
+    const auto* balun = balunAt ? &chain->match[*balunAt] : nullptr;
+    const auto balunPart = [balun] { return QObject::tr("%1:1").arg(compact(balun->value)); };
     const auto matchPart = [&chain](model::MatchPlace place) {
-        const auto count = std::ranges::count(chain->match, place, &model::MatchElement::place);
+        const auto count = std::ranges::count_if(chain->match, [place](const auto& element) {
+            return element.place == place && element.kind != model::MatchKind::Balun;
+        });
         if (count == 0) return QString{};
         return place == model::MatchPlace::Radio
             ? QObject::tr("%n-part match at radio", nullptr, static_cast<int>(count))
+            : place == model::MatchPlace::Along
+            ? QObject::tr("%n-part match along the line", nullptr, static_cast<int>(count))
             : QObject::tr("%n-part match", nullptr, static_cast<int>(count));
+    };
+    // Where a part sits, for the tooltip.
+    const auto placeText = [](const model::MatchElement& element) {
+        if (element.place == model::MatchPlace::Along) {
+            return QObject::tr("%1 %2 along the line")
+                .arg(compact(element.distanceInFeet ? element.distanceMeters / 0.3048
+                                                    : element.distanceMeters),
+                    element.distanceInFeet ? QObject::tr("ft") : QObject::tr("m"));
+        }
+        return element.place == model::MatchPlace::Radio ? QObject::tr("at the radio end")
+                                                         : QObject::tr("at the feedpoint end");
     };
     if (const auto match = matchPart(model::MatchPlace::Feedpoint); !match.isEmpty())
         parts.push_back(match);
-    if (chain->balun && chain->balun->place == model::BalunPlace::Feedpoint)
-        parts.push_back(balunPart());
+    if (balun && balun->place == model::MatchPlace::Feedpoint) parts.push_back(balunPart());
     if (chain->line) {
         const auto& line = *chain->line;
         parts.push_back(QObject::tr("%1 %2 %3").arg(compact(line.lengthInFeet
@@ -85,24 +98,22 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
             line.lengthInFeet ? QObject::tr("ft") : QObject::tr("m"),
             QString::fromStdString(line.type)));
     }
-    if (chain->balun && chain->balun->place == model::BalunPlace::Radio)
-        parts.push_back(balunPart());
+    if (const auto match = matchPart(model::MatchPlace::Along); !match.isEmpty())
+        parts.push_back(match);
+    if (balun && balun->place != model::MatchPlace::Feedpoint) parts.push_back(balunPart());
     if (const auto match = matchPart(model::MatchPlace::Radio); !match.isEmpty())
         parts.push_back(match);
-    if (chain->balun) {
-        details.push_back(QObject::tr("Balun %1:1 (antenna side : radio side) at the %2 end%3")
-            .arg(compact(chain->balun->ratio),
-                chain->balun->place == model::BalunPlace::Radio ? QObject::tr("radio")
-                                                                : QObject::tr("feedpoint"),
-                chain->balun->lossDb > 0.0
-                    ? QObject::tr(", %1 dB loss").arg(compact(chain->balun->lossDb)) : QString{}));
+    if (balun) {
+        details.push_back(QObject::tr("Balun %1:1 (antenna side : radio side) %2%3")
+            .arg(compact(balun->value), placeText(*balun),
+                balun->lossDb > 0.0
+                    ? QObject::tr(", %1 dB loss").arg(compact(balun->lossDb)) : QString{}));
     }
-    for (std::size_t index = 0; index < chain->match.size(); ++index) {
-        const auto& element = chain->match[index];
-        details.push_back(QObject::tr("Match %1: %2 at the %3 end").arg(index + 1)
-            .arg(matchElementText(element),
-                element.place == model::MatchPlace::Radio ? QObject::tr("radio")
-                                                          : QObject::tr("feedpoint")));
+    auto number = 0;
+    for (const auto& element : chain->match) {
+        if (element.kind == model::MatchKind::Balun) continue;
+        details.push_back(QObject::tr("Match %1: %2 %3").arg(++number)
+            .arg(matchElementText(element), placeText(element)));
     }
     if (chain->source) {
         details.push_back(QObject::tr("Feeds source W%1:S%2")

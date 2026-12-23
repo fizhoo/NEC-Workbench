@@ -1,0 +1,588 @@
+# Feed-chain order: positioned parts on one physical feedline
+
+Status: approved design (2026-12-19), written down with PR A (2026-12-23).
+This file is the reference for PR A to PR D. Start from it after a context reset: it records
+what was decided, what is built, and what is still to build. Where the code and this file
+disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
+
+| PR | Scope | State |
+|---|---|---|
+| PR 0 (#40) | Drag threshold, Esc cancel, no Undo step when nothing changed, unreadable feed lines kept, exact values kept, overlay regression tests | merged (44852f3) |
+| PR A | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | open, not merged |
+| PR B | Physical Feed page list | not started |
+| PR C | Selection-first chart interaction and position dragging | not started |
+| PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | not started |
+| Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
+
+Each PR is authorised separately. Do only the authorised one, open it into main, do not
+merge, and stop for review.
+
+## 1. Terms
+
+- **Main line**: the one physical feedline from the antenna to the radio (`FeedChain::line`).
+  There is at most one.
+- **Part**: anything placed on the feed system other than the main line: the balun, an ideal
+  transformer, a series or shunt L, C or R, a series line, an open or shorted stub.
+  Stored in `FeedChain::match`, in list order.
+- **Place**: where a part sits. `Feedpoint` (at the antenna end, before the main line),
+  `Along` (at a distance from the antenna along the main line) or `Radio` (at the radio end,
+  after the main line).
+- **Slice**: a section of the main line between two cut points. Slices are derived, never
+  stored and never edited on their own.
+- **Electrical sequence**: the derived list of parts and slices, from the antenna toward the
+  radio, that every calculation walks.
+- **Series line**: a part (kind `SeriesLine`) with its own line type and length. It is not
+  the main line and its length does not count toward positions along the main line.
+
+## 2. Data model (`src/model/FeedChain.h`, Qt-free)
+
+The physical model is the single source of truth. The electrical sequence is derived from it
+(§3) and is never stored.
+
+```
+FeedChain
+  line:    optional<FeedLine>          the main line (type, length, custom figures)
+  source:  optional<(tag, segment)>    the source it feeds
+  match:   vector<MatchElement>        every part, balun included, in list order
+
+MatchElement                           one part (the name predates the balun joining it)
+  kind:    SeriesInductor | ShuntInductor | SeriesCapacitor | ShuntCapacitor
+           | SeriesResistor | ShuntResistor | Transformer | SeriesLine | OpenStub
+           | ShortStub | Balun
+  place:   Feedpoint | Along | Radio
+  distanceMeters, distanceInFeet       Along only: distance from the antenna along the
+                                       main line, and the unit it is written in
+  value:   H, F, Ω, or the ratio (Transformer, Balun); unused for lines and stubs
+  q:       optional unloaded Q (L and C only)
+  line:    FeedLine (SeriesLine, OpenStub, ShortStub only)
+  lossDb:  Balun only: fixed loss as a matched pad on its radio side
+  id:      runtime-only identity
+```
+
+Rules:
+
+1. **One main line.** Positions are measured along it only.
+2. **At most one balun.** Any number of transformers. Reading a deck with more than one
+   balun line keeps the last one (§6.3).
+3. **Ids are runtime-only.** Every `MatchElement` gets a fresh process-unique id when it is
+   constructed; copies keep it. Ids are never written to the deck and never compared: two
+   chains that differ only in ids are equal. Parsing, saving and reloading therefore never
+   makes equal networks compare different. PR C uses ids to keep a part's identity through a
+   drag and to synchronise selection; nothing may key on list index or number across edits.
+4. **Equality is electrical.** `FeedChain ==` compares the line, the source, and the parts in
+   electrical order (§3.1), each part ignoring its id, and ignoring the distance fields unless
+   the part is `Along`. Two lists that differ only in the order of parts at different places
+   are equal (they evaluate identically); two lists that order parts at the same place
+   differently are not.
+5. **List order is file order.** The parser keeps the deck's order of match lines, so writing
+   back an unchanged or partly changed chain does not move hand-written lines (#40). The list
+   order matters electrically only as the tie-break among parts at the same place (§3.1).
+6. **Distances are stored independently of the line length.** Changing the line length never
+   rewrites a distance (§5).
+
+Helpers in the model: `electricalOrder(chain)` (§3.1), `balunIndex(chain)`,
+`partWarnings(chain)` (§5), `partRank(place)`, `effectiveDistance`.
+
+### 2.1 Worked example
+
+The physical system: antenna → series L at the feedpoint → 4:1 balun at the feedpoint →
+66 ft RG-213, with an open stub at 10 ft and a shunt C at 25 ft → 2:1 transformer at the radio.
+
+```
+list (file order)                     electrical sequence (antenna → radio)
+ #a Series L 1.2 µH   Feedpoint        1  part #a            L1
+ #b Balun 4:1         Feedpoint        2  part #b            B2
+ #c Open stub 2.4 ft  Along 10 ft      3  slice 0–10 ft
+ #d Shunt C 120 pF    Along 25 ft      4  part #c            OS3
+ #e Transformer 2:1   Radio            5  slice 10–25 ft
+                                       6  part #d            C4
+                                       7  slice 25–66 ft
+                                       8  part #e            T5
+```
+
+Deck lines (§6):
+
+```
+CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB
+CM NECWB feed line RG-213 length=66ft
+CM NECWB match feedpoint series-l 1.2uH q=200
+CM NECWB match 10ft open-stub RG-213 length=2.4ft
+CM NECWB match 25ft shunt-c 120pF
+CM NECWB match radio transformer 2:1
+```
+
+## 3. Electrical sequence (`src/analysis/FeedChain.h`, Qt-free)
+
+### 3.1 Order
+
+`electricalOrder(chain)` returns the part indices sorted **stably** by
+`(rank, requested distance)`, where rank is Feedpoint 0, Along 1, Radio 2 and the requested
+distance counts only for Along. Ties keep list order. Sorting uses the *requested* distance,
+not the effective one, so parts past the end of a short line keep their physical order.
+
+### 3.2 Slices
+
+`electricalSequence(chain)` (which replaced `chainParts`) walks the ordered parts and cuts the
+main line at each Along part's **effective distance** `min(distance, line length)`:
+
+- Feedpoint parts, then the slice from 0 to the first cut, then the part, the next slice,
+  and so on, then the slice from the last cut to the line's end, then the Radio parts.
+- A slice is emitted only when it has positive length, except that a line that yields no
+  slice at all (length 0, or every part at 0) still yields one zero-length slice, so the line
+  always appears in the sequence and the path, as it did before.
+- Without a main line, Along parts sit at 0, between the Feedpoint and Radio parts, in their
+  sorted order (§5).
+
+Each step is a `ChainStep{kind Part | Slice, index, fromMeters, toMeters}`; Part steps carry
+the part's index into `match`.
+
+### 3.3 Evaluation
+
+Every consumer goes through `electricalSequence` and `chainStepTwoPort`, so the path, the
+impedance at either plane, the chain loss, the SWR plots, the key numbers, the Smith CSV and
+measured de-embedding cannot disagree:
+
+- **Forward** (feedpoint → radio, `chainPath`, `FeedPlanes::model`): start from the feedpoint
+  impedance and for each step `Z = inputImpedance(step, Z)`. `chainPath` samples each step by
+  `fraction` (a slice by length, a part as `matchElementTwoPort` scales it).
+- **Backward** (radio → feedpoint, de-embedding measured data): cascade the steps from the
+  radio end, `T = S_n · … · S_1`, then `loadImpedance(T, Z_radio)`.
+- **Loss**: `powerLossDb(T, Z_feedpoint)`: the matched loss plus what mismatch adds. It is
+  not small in general (§4.4).
+- A slice is `lineTwoPort(spec, (to − from) · fraction)`. Splitting the line into slices is
+  exact: k slices with no parts between them equal the whole line to rounding (tested to
+  1e-12 relative, lossless and lossy).
+
+Old #37/#38 decks give exactly the sequence `chainParts` gave: feedpoint parts in file order,
+the feedpoint balun, the line, the radio balun, the radio parts in file order. A test checks
+every legacy combination.
+
+## 4. Balun and transformer rules
+
+### 4.1 Physics
+
+- Ratio is **antenna side : radio side, as impedances**: a 4:1 balun turns 200 Ω at the
+  antenna into 50 Ω at the radio. Port 2 faces the antenna, port 1 the radio.
+- One electrical primitive behind both: an ideal transformer of that ratio, and for the balun
+  a matched pad of `lossDb` on its radio side: `cascade(matchedPad(loss, Zpad),
+  idealTransformer(ratio))`. A transformer is the same with no pad.
+- They stay separate user-facing kinds: the balun marks the balanced/unbalanced boundary, has
+  a loss, and has its existing deck syntax; a transformer is an ideal matching part.
+- Adjacent transformers or baluns multiply their ratios. Nothing depends on neighbours.
+
+### 4.2 Pad impedance (legacy rule, kept)
+
+The impedance the balun's pad is matched to depends only on the balun's own place:
+
+| Balun place | Main line | Zpad |
+|---|---|---|
+| Feedpoint | present | line's nominal real Z0 |
+| Along | present | line's nominal real Z0 |
+| Radio | any | chart reference impedance |
+| any | none | chart reference impedance |
+
+With ladder line (450 Ω) and a balun at the feedpoint, the pad is matched to 450 Ω, which is
+right for a balun feeding ladder line.
+
+### 4.3 Equal-position order and its serialization
+
+Parts at the same place are electrically ordered by list order, and the balun is an ordered
+part like any other: a stub just before the balun and a stub just after it are different
+circuits. The user rejected a fixed balun tie rule; same-place order, the balun included,
+is explicit, reorderable (PR B) and saved.
+
+Serialization keeps every existing deck byte-identical and needs one runtime model only:
+
+- **Legacy spelling** `CM NECWB feed balun <ratio> at=feedpoint|radio [loss=<dB>]` means the
+  legacy position: **last** of the Feedpoint parts (at=feedpoint) or **first** of the Radio
+  parts (at=radio). It is placed **after all lines are read**: appended to the end of the
+  list (feedpoint) or inserted at the front (radio); with the stable sort this is exactly
+  the legacy order, wherever the line stands in the deck (a feed balun line above feedpoint
+  match lines still follows them; a test pins this).
+- **Ordered spelling** `CM NECWB match <place> balun <ratio> [loss=<dB>]` places the balun
+  among the match lines in file order, like any other part. `<place>` may be feedpoint, radio
+  or a distance.
+- **The writer chooses**: the legacy spelling when the balun is at Feedpoint and last of the
+  Feedpoint group, or at Radio and first of the Radio group (so all #37/#38 decks keep their
+  text); otherwise the ordered spelling, written in sequence with the other match lines.
+  When the deck already spells the balun that counts as a match line
+  (`FeedChainRead::orderedBalun`), `withFeedChain` keeps that spelling even where the legacy
+  one would do, so a hand-written line is never respelled by an unrelated edit. A
+  balun Along the line always uses the ordered spelling; `feed balun at=10ft` is refused with
+  a message that names the ordered spelling.
+- A deck with the ordered spelling opened in a build without PR A: the line is an unknown
+  match kind, reported by Model Check and kept by Feed-page edits (#40); that build simply has
+  no balun.
+
+### 4.4 Mismatch
+
+A matched pad terminated in something other than Zpad dissipates more than its nominal loss.
+This is physical and is not small in general: a 6 dB pad matched to 50 Ω, loaded with 500 Ω,
+gives a power ratio of 10.6198 dB (4.62 dB above nominal), the same with 5 Ω. Tests pin these
+values (§11). Do not describe the mismatch loss as negligible anywhere.
+
+## 5. Positions and length rules
+
+- Distances are measured **from the antenna along the main line**. The Feed page shows the
+  remaining distance to the radio beside it (`… · 41 ft from radio`).
+- A distance is ≥ 0 and finite, stored in meters with a feet flag, written with 10
+  significant digits in its own unit (`10ft` stays `10ft`).
+- **Endpoint versus distance.** Feedpoint and Radio are attachments, not distances. A Radio
+  part follows the radio when the line length changes. An Along part keeps its requested
+  distance. `Along 0 ft` is just past the Feedpoint parts and the feedpoint balun, on the
+  line side; `Along <length>` is just before the Radio parts. Neither becomes an endpoint by
+  itself; changing between endpoint and distance is always an explicit choice.
+- **Past the end.** A distance greater than the line length is evaluated at the end, keeps its
+  requested value, and gives a Model Check warning on its line naming both:
+  `Shunt C at 80 ft is past the end of the 66 ft line: worked out at 66 ft`.
+- **No line, or length 0.** Along parts collapse to 0 in their sorted order and warn:
+  `Shunt C at 25 ft has no line to sit on: worked out at the feedpoint end, after the
+  feedpoint parts` (with a line of length 0: `… is on a line of length 0: …`; a part at
+  exactly 0 on it is not warned about). Removing or zeroing the line never deletes,
+  converts or rewrites a part.
+  The Feed page shows the same warning while it applies (PR A: a note under the line; PR B:
+  on the part rows), so an intentional removal explains the collapse.
+- The series line is a part, not part of the main line: a 5 ft series line at 10 ft does not
+  move a part at 20 ft, which stays 20 ft along the main line.
+- The out-of-range and collapse warnings come from one Qt-free function,
+  `partWarnings(chain)`, used by Model Check (with line numbers) and the Feed page.
+
+## 6. Grammar (`src/nec/FeedChainComment.*`)
+
+### 6.1 Lines
+
+One grammar, a strict superset of #37/#38:
+
+```
+CM NECWB feed balun <ratio> [at=feedpoint|radio] [loss=<dB>dB]
+CM NECWB feed line <type> length=<len> [z0=<Ω>] [vf=<0..1>]
+CM NECWB feed loss <dB>dB/100ft@<MHz>MHz [<dB>dB/100ft@<MHz>MHz]
+CM NECWB feed source <tag> <segment>
+CM NECWB match <place> <kind> <value or line> [q=<Q>] [loss=<dB>dB]
+
+<place> := feedpoint | radio | <number>ft | <number>m
+<kind>  := series-l | shunt-l | series-c | shunt-c | series-r | shunt-r
+         | transformer | line | open-stub | short-stub | balun
+<len>   := <number>ft | <number>m
+```
+
+Words are case-insensitive. `loss=` on a match line belongs to the balun only (`match …
+balun 4:1 loss=0.2dB`) and, as before, to a custom line or stub (`loss=…dB/100ft@…MHz`).
+
+### 6.2 Writer
+
+`feedChainLines` writes: the legacy balun line if the legacy spelling applies (§4.3), the
+line, its loss line for a custom line, the source, then every match line in list order (the
+balun among them when it uses the ordered spelling). Positions: `feedpoint`, `radio`,
+`<d/0.3048>ft` or `<d>m` by the part's feet flag, 10 significant digits.
+
+### 6.3 Reader
+
+- Match lines are read in file order into the list. A legacy balun line is placed as §4.3
+  says.
+- More than one balun line: the last one read (either spelling) is the balun. Two legacy
+  lines behave exactly as before (no message; the earlier one is overridden like any feed
+  item). When a match-spelled balun line is involved, the overridden line is marked
+  "ignored" (kept as written on edits, excluded from the match-line alignment) and Model
+  Check reports it: `A feed system has one balun: line N's counts, not this one`.
+- A bad place (negative, not a number, no unit, `10` alone) is a Model Check issue on its
+  line: `Match part: unknown place "10"; expected feedpoint, radio or a distance such as 10ft
+  or 3m`. The line is kept on edits (#40).
+- Position warnings (§5) are Model Check warnings on the part's line.
+
+### 6.4 Compatibility and preservation
+
+- Every #37/#38/#40 deck reads to the same electrical sequence and writes back
+  byte-identically; opening and saving rewrites nothing (Save writes the editor text;
+  `withFeedChain` runs only on a Feed-page edit).
+- #40 protections stay: unreadable and unknown lines are kept where they are; unchanged lines
+  keep their spelling; a changed line is replaced where it stands; feed items match their
+  last line; exact values survive untouched fields; a click changes nothing.
+- NECWB comments never reach the solver; moving a part changes neither the solver input nor
+  `solverDeckIdentity` (tested).
+
+## 7. Interaction rules (PR C)
+
+- **Selection first.** Unselected parts show only their path and label. A click on a part's
+  path or label selects it and changes nothing. Normal chart Fit, pan, wheel zoom, point
+  selection, double-click Fit and the Measured menu keep working.
+- **Handles only on the selected part.**
+  - Value handle: filled circle, radius 5 px, at the part's output (radio-side) end, in the
+    part's family colour with a white ring.
+  - Position handle: only for Along parts; a square of 7 px at the part's input (antenna-side)
+    end, on the main line's trajectory, in the line colour with a white ring.
+  - Hit areas about 8 px. The selected part's handles win over everything else.
+  - Cursor and tooltip say which: "Drag: C4 value", "Drag: C4 position along RG-213".
+- **Overlapping handles** (an open stub at 0 length, a matched line): the value handle wins a
+  press; holding Shift while pressing picks the position handle; the Feed page's fields and
+  the network strip remain an alternative for either. Repeated clicks on stacked labels cycle
+  the selection.
+- **Drag transaction.** On press: snapshot the part id, handle kind, the original chain, the
+  feedpoint impedance at At: and the frequency. Live solves arriving mid-drag do not change
+  the snapshot. Nothing changes until the pointer passes `QApplication::startDragDistance()`
+  (PR 0). Esc restores the snapshot. Release commits one Undo step only if the chain changed.
+  Returning to the press point restores the exact chain (PR 0).
+- **Position dragging** uses the real lossy model and projects onto its trajectory:
+  - With the dragged part removed, compute Z before the part for x between its clamp limits
+    through the actual slices, sampled adaptively (at least 64 samples per half wavelength),
+    mapped to Γ on screen.
+  - Each move searches only near the current x, within a quarter wavelength each way, for
+    the nearest trajectory point to the pointer in screen space. This follows continuous
+    electrical phase, so it cannot jump by half a wavelength on a long line or a tight
+    lossy spiral; a line whose Z0 differs from the chart's needs no special case.
+  - The position is **clamped between the neighbouring Along parts** (or 0 and the line
+    length). Parts never cross mid-drag, so numbers never change under the pointer. Parts
+    clamped together keep their list order. Reordering is explicit, on the Feed page.
+  - Nearly matched line: if the trajectory over half a wavelength spans less than 12 px,
+    position dragging is off for that part, its handle is hollow, and the tooltip says "Line
+    is matched here: set the position on the Feed page".
+- **Value dragging** keeps `elementForImpedance`. Improving it with a 1-D Newton refinement on
+  the real lossy model is a separate later PR.
+- **Selection sync** is by part id between chart, network strip and Feed page, never by
+  number.
+
+## 8. Feed page layout (PR B)
+
+The main line is configured once on top; below it one physical list in electrical order,
+with read-only derived slice rows and the ANTENNA and RADIO ends. The selected part's fields
+are below the list. It fits the existing narrow properties pane; MainWindow gains no logic.
+
+```
+Source  [First source      ▾]
+Line    [RG-213 ▾]  Length [ 66   ] ft
+── Network  (antenna → radio) ─────────
+   ANTENNA
+ ▸ L1  Series L    1.2 µH    Feedpoint
+   B2  Balun 4:1   0.2 dB    Feedpoint
+   ┃   RG-213      10 ft     0–10 ft
+   OS3 Open stub   2.4 ft    at 10 ft
+   ┃   RG-213      15 ft     10–25 ft
+   C4  Shunt C     120 pF    at 25 ft
+   ┃   RG-213      41 ft     25–66 ft
+   T5  Transformer 2:1       Radio
+   RADIO
+ [+ ▾] [−] [↑] [↓]        ↑↓: same place only
+── C4  Shunt C ─────────────────────────
+ Value [ 120   ] pF     Q [ Ideal ]
+ At    ( ) Feedpoint end
+       (•) Along line [ 25    ] ft  · 41 ft from radio
+       ( ) Radio end
+```
+
+- The balun is a row like any part; its ratio and loss are its fields. The separate balun
+  controls at the top go away.
+- ↑/↓ swap only with the neighbour at the same place (same endpoint, or same distance), the
+  balun included; that is the only way to reorder equal positions.
+- `+` inserts after the selection at the same place; with nothing selected, last at the
+  feedpoint. A second balun cannot be added (the menu item is disabled while one exists).
+- A slice row selects the main line, highlights all its slices on the chart and focuses
+  Length. Slice rows cannot be removed or moved.
+- Past-the-end and no-line warnings show on the affected rows and in the part's fields.
+
+## 9. Colours and labels (PR D)
+
+Family colours are kept (user decision), restrained, always combined with labels, line
+styles and selection emphasis so colour is never the only cue.
+
+| Family | Label | Proposed colour | Line style |
+|---|---|---|---|
+| Main line slices | (none; "RG-213" once) | blue-grey #5F7A8A | solid |
+| Balun | B | purple #6B3FA0 | solid |
+| Transformer | T | purple #6B3FA0 | solid |
+| Inductor (series or shunt) | L | green #4E8A1E | solid |
+| Capacitor (series or shunt) | C | amber #B07A00 | solid |
+| Resistor (series or shunt) | R | brown #8A5A3C | solid |
+| Open / shorted stub | OS / SS | teal #00838F | solid |
+| Series line | TL | blue-grey #5F7A8A | dashed |
+
+- These are starting values. PR D checks them against the actual palette: theme highlight,
+  trace red (220,50,45), green (35,150,85), purple (135,75,180), orange (230,130,20), measured
+  magenta (200,30,140), and the old chain accent #d96c00 (which collides with the 5th trace
+  colour and is retired). Each family colour must keep at least 3:1 contrast on both chart
+  backgrounds and stay visibly apart from the trace colours; adjust and record the final
+  values here.
+- The measured marker is a diamond, so diamonds are not used for chain handles.
+- Labels number parts in electrical order across all families: B1 L2 C3 OS4 SS5 T6 TL7. The
+  main line has no number. Hovering any slice highlights all slices.
+- The selected part is emphasised by weight (thicker), a white outline and its handles,
+  independently of colour.
+- ANT and RADIO markers at the path's ends, and small direction arrows at each part's end
+  (antenna → radio).
+- The readout gains one line for the selected part: input → output impedance and its loss.
+- Image export adds one elided caption line with the chain.
+- The readout's "Chain loss -0.00 dB" negative zero is fixed here.
+
+## 10. Network strip (PR D)
+
+A compact, collapsible horizontal strip directly below the Smith chart, above the readout:
+
+```
+ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO   [▾]
+```
+
+- Each part chip carries its family colour and label; slice items are plain text. Hover
+  highlights the part's arc on the chart; click selects it (synchronised by id with the chart
+  and Feed page). It reaches parts whose arcs overlap or vanish (a stub of length 0).
+- Qt implementation: a `NetworkStrip` widget owned by `SmithChartView`, placed in its layout
+  between the chart and the readout. Inside, a `QScrollArea` with horizontal scrolling only,
+  holding flat checkable `QToolButton` chips in an exclusive `QButtonGroup`, slices as
+  `QLabel`s. One row high (font height + padding); it scrolls horizontally on narrow windows
+  and keeps the selected chip visible (`ensureWidgetVisible`). A checkable toolbar button
+  collapses it to nothing; the state is saved in QSettings. Chips are focusable, have
+  accessible names ("C3, shunt capacitor 120 pF, at 25 ft"), and Left/Right move the
+  selection.
+- The Feed page remains the detailed editor; the strip only selects.
+
+## 11. Measured and historical overlays
+
+Four networks are distinct: (a) the network present when a measurement was made, (b) the
+network being tuned, (c) the network used for de-embedding, (d) the plane shown. Today
+(b) = (c).
+
+- A measurement shown at the plane it was measured at is never moved by tuning.
+- A measurement shown at the other plane is moved through the **current** feed system.
+  Tuning the network therefore moves a measurement "taken at the radio" when it is shown at
+  the feedpoint. This is documented in the user guide and locked by tests (PR 0) for all four
+  measured-at × shown combinations, before and after a chain edit.
+- The historical overlay is moved through the current feed system too: it compares antennas,
+  not feed systems. No historical feed-system comparison is planned.
+- Later: a "measured through" chain snapshot taken when a file is tagged, so a measurement is
+  de-embedded through the network it was measured with.
+
+PR A must keep those tests passing unchanged; positioned parts change nothing in how planes
+are chosen.
+
+## 12. Tests
+
+### 12.1 PR A (core, `tests/CoreTests.cpp`)
+
+- Legacy order: for every combination of feedpoint parts, balun (none, feedpoint, radio),
+  line (none, present), radio parts, the new sequence equals the old `chainParts` order.
+- Legacy round trip: every #37/#38 line reads and writes back byte for byte; a hand-ordered
+  legacy deck evaluates the same and writes back unchanged.
+- Ids: unique on construction, kept by copies, ignored by `==`; parse → write → parse gives
+  an equal chain.
+- Equality: parts at different places in different list order compare equal; parts at the
+  same place in different order do not.
+- Split-line equivalence: a line cut into k slices by k − 1 open stubs of length 0 (which
+  do nothing) equals the whole line to 1e-12 relative, lossless and lossy RG-213, for
+  k = 1, 2, 7.
+- Sequence: parts at the endpoints and along; two and more parts along; parts sharing a
+  distance keep list order; balun at the feedpoint, along and at the radio, with the pad Z
+  rule; zero-length slices skipped, but a zero-length line still appears once.
+- Same-position balun order: a stub before vs after the balun at the same distance gives
+  different results, and each order round-trips through the deck; legacy spelling chosen only
+  for the legacy positions.
+- Grammar: every place form (`feedpoint`, `radio`, `10ft`, `3.2m`, case-insensitive), bad
+  places refused with the message, `feed balun at=10ft` refused, balun as a match line with
+  and without loss, distances written in their own unit with 10 significant digits.
+- Out of range: a part past the end evaluates at the end, keeps its distance, warns with the
+  effective position; no line or length 0 collapses to 0 and warns; nothing is rewritten.
+- Unknown and overridden lines kept on edit; a newer-grammar line kept by this build. (The
+  #40 tests used `match 10ft open-stub …` as their "newer" line; PR A makes it readable, so
+  they now use `match 10ft choke 5kohm`, a kind no build reads yet.)
+- Forward/inverse on the worked example's chain: feedpoint → radio → feedpoint returns the
+  start; the path ends at the radio impedance; a measurement at the radio shown at the
+  feedpoint is de-embedded back to the start; the chain loss is at least the balun's.
+- Solver input and `solverDeckIdentity` unchanged when a part moves.
+- **Single shorted stub, hard-coded expectations** (lossless custom 50 Ω line, VF 1, so one
+  wavelength is c/f; at 14.2 MHz λ = 21.112145 m). Expected values are written in the test as
+  numbers, never computed through `lineTwoPort`:
+  - **R_L = 100 Ω.** z_L = 2, y_L = 0.5, Γ_L = 1/3 ∠ 0°, SWR 2.
+    The g = 1 circle is reached at βd = arctan(±√2):
+
+    | | βd | d/λ | y at d | b_stub | stub βl | l/λ |
+    |---|---|---|---|---|---|---|
+    | 1 | 54.7356° | 0.1520434 | 1 + j0.7071 | −0.7071 | 54.7356° | 0.1520434 |
+    | 2 | 125.2644° | 0.3479566 | 1 − j0.7071 | +0.7071 | 125.2644° | 0.3479566 |
+
+    With the stub: Z = 50 + j0 Ω, SWR 1.000. Here d = l, a coincidence that would hide a
+    swapped-variable bug, hence the second case.
+  - **Z_L = 25 − j25 Ω.** z_L = 0.5 − j0.5, y_L = 1 + j1 (already on g = 1),
+    Γ_L = 0.4472136 ∠ −116.5651°, SWR 2.618034.
+    - Solution 1: d = 0 (the endpoint case: the stub at `Along 0`), shorted stub
+      l = 0.125 λ.
+    - Solution 2: βd = arctan 2, d = 0.1762082 λ, y = 1 − j1, shorted stub l = 0.375 λ.
+    - With the stub: 50 + j0 Ω, SWR 1.000.
+  - Each case also reads the admittance just before the stub off the path and checks it is
+    the hard-coded y, on g = 1 (Re y = 1 to 1e-8).
+- **Lossy RG-213** (preset, 14.2 MHz, 0.6608 dB/100 ft, VF 0.66, λ_g = 13.934 m,
+  Zc = 50.0008 − j0.2488 Ω), 100 Ω load, the lossless solutions placed by distance with
+  stubs of the lossless length: the match is no longer exact. Expected, from an independent
+  RLGC calculation (Python, written from the preset's two loss points, not from the C++):
+  - solution 1: Z after the stub 49.70500 + j0.19836 Ω, SWR 1.0071563;
+  - solution 2: Z after the stub 48.59753 − j0.96627 Ω, SWR 1.0351523.
+
+  The design review's estimate of "about 1.01 to 1.02" was loose (its table mixed in
+  positions re-solved on the lossy line); these are the values to trust. Only a joint 2-D
+  solve over (d, l) on the lossy model reaches 50 + j0.
+- **Large mismatch**: a 1:1 balun with 6 dB loss, Zpad 50 Ω, antenna 500 Ω → chain loss
+  10.6198314 dB (and 5 Ω → the same); 50 Ω → 6.0000 dB. A 4:1 balun with the antenna at
+  2000 Ω gives the same 10.6198 dB. Along the line, Zpad is the line Z0.
+
+### 12.2 PR A (smoke)
+
+- The existing #37/#38/#40 smoke checks pass unchanged (drag safety, exact values, planes,
+  overlays).
+- `feed positions` (results group): a deck with a match-spelled balun ahead of a feedpoint
+  shunt C, a part along the line and one past its end. Untouched: no write, the past-end
+  warning shown. Line made longer: only the line's line changes, the warning goes. The
+  series L moved Along and given 30 ft: written `match 30ft series-l`, "70 ft from the
+  radio" shown, the balun still ahead of the shunt C. Line removed: the along parts stay
+  written and the page warns. (Disabling the balun's id anchor makes this step fail.)
+
+### 12.3 PR B (smoke)
+
+Physical list rows in electrical order with ANTENNA, slices and RADIO; ↑/↓ only within the
+same place, including the balun, and the order is saved; second balun refused; slice row
+selection; warnings on rows; remaining distance to the radio shown; exact values kept.
+
+### 12.4 PR C (core and smoke)
+
+Projection continuity on a 10-wavelength lossy line (x never jumps more than one sample step
+per move); matched-line case disables position dragging; clamping at neighbours; click
+selects without change; below-threshold drag no change; Esc restores; one Undo per drag;
+value vs position handle choice, including Shift for overlapping handles; selection synced
+chart ↔ Feed page by id; live solve mid-drag does not move the drag; no stale results after
+any chain edit; Fit, pan, zoom, point selection and measured interaction unaffected.
+
+### 12.5 PR D (smoke)
+
+Labels with 10 or more parts on a narrow chart; network strip collapse, scroll, hover
+highlight, click select and sync; family colours applied and the contrast rule checked in a
+test; ANT/RADIO markers; export caption; no "-0.00".
+
+## 13. Ownership
+
+| Concern | Owner |
+|---|---|
+| Physical model, order, warnings | `model/FeedChain` (Qt-free) |
+| Electrical sequence and evaluation | `analysis/FeedChain` (`electricalSequence`, `chainStepTwoPort`) |
+| Part two-ports, inverse value, position projection | `analysis/MatchNetwork` |
+| Grammar | `nec/FeedChainComment` |
+| Model Check | `nec/NecModelChecker` |
+| Drag transaction, selection bridge | `SmithChartView`, `ResultsController` |
+| Rendering, hit testing, strip | `SmithChartWidget`, `NetworkStrip` |
+| Feed page | `FeedChainEditor`, `MatchNetworkEditor` |
+
+MainWindow gets no new logic.
+
+## 14. PR A specifics
+
+- `FeedChain::balun`, `FeedBalun` and `BalunPlace` are gone; the balun is a `MatchElement` of
+  kind `Balun` in `match`. `chainParts`/`ChainPart` became `electricalSequence`/`ChainStep`.
+- The Feed page keeps its balun controls for now (PR B replaces them). It remembers the
+  balun exactly (all fields and its id) and **the id of the part listed right after it**,
+  and puts it back ahead of that part wherever it is now listed (falling back to the count
+  of parts before it if that part was removed; last if it was last). So moving or editing
+  another part never moves the balun past a part it was not moved past. When its At changes
+  it goes next to the line at the new end (last at the feedpoint, first at the radio, last
+  along). Its At offers Feedpoint end, Along line (with a distance box) and Radio end.
+- `MatchNetworkEditor::setElements` with parts equal to its own keeps the list but takes the
+  new ids, so the Feed page's id anchor stays valid after a commit is read back.
+- A part's distance box shows "N ft from the radio", or the warning when the part is past
+  the end or there is no line; a red note under the line lists `partWarnings`.
+- The match part's At offers Feedpoint end, Along line (with a distance box) and Radio end.
+- The Smith chart treats the balun as before: no handle, neutral colour, no number; match
+  parts keep their numbers (1-based among non-balun parts in list order) until PR D.
+- The model tree summary lists along-line parts.

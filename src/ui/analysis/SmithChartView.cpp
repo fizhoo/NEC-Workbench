@@ -564,9 +564,16 @@ void SmithChartView::refreshPath()
     }
     std::vector<SmithPathPart> parts;
     for (const auto& segment : path_) {
-        const auto match = segment.part.kind == analysis::ChainPart::Kind::Match;
-        parts.push_back({segment.impedances,
-            match ? QString::number(segment.part.index + 1) : QString{}, match});
+        // A matching part, numbered as the Feed page lists it; the balun and line are neither
+        // numbered nor dragged here.
+        const auto& match = feed_.chain->match;
+        const auto part = segment.step.kind == analysis::ChainStep::Kind::Part
+            && segment.step.index < match.size()
+            && match[segment.step.index].kind != model::MatchKind::Balun;
+        const auto number = part ? 1 + std::ranges::count_if(match.begin(),
+            match.begin() + static_cast<std::ptrdiff_t>(segment.step.index),
+            [](const auto& element) { return element.kind != model::MatchKind::Balun; }) : 0;
+        parts.push_back({segment.impedances, part ? QString::number(number) : QString{}, part});
     }
     chart_->setPath(std::move(parts));
 }
@@ -590,9 +597,9 @@ void SmithChartView::pathDragged(int part, std::optional<std::complex<double>> t
     if (stage == ChainEditStage::Done) dragStart_.reset();
     const auto* segment = part >= 0 && static_cast<std::size_t>(part) < path_.size()
         ? &path_[static_cast<std::size_t>(part)] : nullptr;
-    if (target && segment && segment->part.kind == analysis::ChainPart::Kind::Match
-        && segment->part.index < chain.match.size()) {
-        auto& element = chain.match[segment->part.index];
+    if (target && segment && segment->step.kind == analysis::ChainStep::Kind::Part
+        && segment->step.index < chain.match.size()) {
+        auto& element = chain.match[segment->step.index];
         if (const auto moved = analysis::elementForImpedance(element, selectedFrequencyMHz_,
                 segment->impedances.front(), *target))
             element = *moved;
