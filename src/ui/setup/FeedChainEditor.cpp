@@ -91,7 +91,7 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
                                "line, as for ladder line into a balun at the tuner"));
     balunPlace_->addItem(tr("Feedpoint end"), static_cast<int>(model::BalunPlace::Feedpoint));
     balunPlace_->addItem(tr("Radio end"), static_cast<int>(model::BalunPlace::Radio));
-    balunLoss_ = spin(this, "feedBalunLoss", 0.0, 20.0, 2, tr(" dB"));
+    balunLoss_ = spin(this, "feedBalunLoss", 0.0, 1000.0, 2, tr(" dB"));
     balunLoss_->setSingleStep(0.1);
     balunLoss_->setToolTip(tr("A fixed loss, as a matched pad on the balun's radio side"));
 
@@ -254,8 +254,8 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
     model::FeedChain chain;
     const auto ratio = balun_->currentData().toDouble();
     if (ratio != 0.0) {
-        chain.balun = model::FeedBalun{ratio == CustomRatio ? ratio_->value() : ratio,
-            balunLoss_->value(),
+        chain.balun = model::FeedBalun{ratio == CustomRatio ? valueOf(ratio_) : ratio,
+            valueOf(balunLoss_),
             static_cast<model::BalunPlace>(balunPlace_->currentData().toInt())};
     }
     const auto type = line_->currentData().toString();
@@ -271,11 +271,11 @@ auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
             line.lengthInFeet = feet_;
         }
         if (line.type == model::CustomLineType) {
-            line.characteristicImpedanceOhms = lineImpedance_->value();
-            line.velocityFactor = velocityFactor_->value();
-            line.loss = {lossFrequency_->value(), loss_->value()};
+            line.characteristicImpedanceOhms = valueOf(lineImpedance_);
+            line.velocityFactor = valueOf(velocityFactor_);
+            line.loss = {valueOf(lossFrequency_), valueOf(loss_)};
             if (secondPoint_->isChecked())
-                line.secondLoss = model::LineLossPoint{secondLossFrequency_->value(), secondLoss_->value()};
+                line.secondLoss = model::LineLossPoint{valueOf(secondLossFrequency_), valueOf(secondLoss_)};
         }
         chain.line = std::move(line);
     }
@@ -297,10 +297,10 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     const auto balun = chain ? chain->balun : std::nullopt;
     const auto preset = balun ? balun_->findData(balun->ratio) : 0;
     balun_->setCurrentIndex(!balun ? 0 : preset > 0 ? preset : balun_->findData(CustomRatio));
-    ratio_->setValue(balun ? balun->ratio : 4.0);
+    showValue(ratio_, balun ? balun->ratio : 4.0);
     balunPlace_->setCurrentIndex(balunPlace_->findData(static_cast<int>(
         balun ? balun->place : model::BalunPlace::Feedpoint)));
-    balunLoss_->setValue(balun ? balun->lossDb : 0.0);
+    showValue(balunLoss_, balun ? balun->lossDb : 0.0);
 
     const auto line = chain ? chain->line : std::nullopt;
     line_->setCurrentIndex(line ? std::max(0, line_->findData(QString::fromStdString(line->type))) : 0);
@@ -312,13 +312,13 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
                         : std::nullopt;
     const model::FeedLine defaults;
     const auto& custom = line && line->type == model::CustomLineType ? *line : defaults;
-    lineImpedance_->setValue(custom.characteristicImpedanceOhms);
-    velocityFactor_->setValue(custom.velocityFactor);
-    loss_->setValue(custom.loss.dbPer100Feet);
-    lossFrequency_->setValue(custom.loss.frequencyMHz);
+    showValue(lineImpedance_, custom.characteristicImpedanceOhms);
+    showValue(velocityFactor_, custom.velocityFactor);
+    showValue(loss_, custom.loss.dbPer100Feet);
+    showValue(lossFrequency_, custom.loss.frequencyMHz);
     secondPoint_->setChecked(custom.secondLoss.has_value());
-    secondLoss_->setValue(custom.secondLoss ? custom.secondLoss->dbPer100Feet : 0.0);
-    secondLossFrequency_->setValue(custom.secondLoss ? custom.secondLoss->frequencyMHz : 100.0);
+    showValue(secondLoss_, custom.secondLoss ? custom.secondLoss->dbPer100Feet : 0.0);
+    showValue(secondLossFrequency_, custom.secondLoss ? custom.secondLoss->frequencyMHz : 100.0);
 
     const auto source = chain && chain->source
         ? QVariant(QPoint(chain->source->first, chain->source->second)) : QVariant{};
@@ -326,6 +326,19 @@ void FeedChainEditor::showChain(const std::optional<model::FeedChain>& chain)
     network_->setElements(chain ? chain->match : std::vector<model::MatchElement>{});
     updating_ = false;
     updateRows();
+}
+
+void FeedChainEditor::showValue(QDoubleSpinBox* box, double value)
+{
+    box->setValue(value);
+    exact_[box] = {box->value(), value};
+}
+
+auto FeedChainEditor::valueOf(const QDoubleSpinBox* box) const -> double
+{
+    const auto found = exact_.find(box);
+    return found != exact_.end() && found->second.first == box->value() ? found->second.second
+                                                                         : box->value();
 }
 
 void FeedChainEditor::showLength()
@@ -419,13 +432,13 @@ void FeedChainEditor::lineTypePicked()
     if (type == QString::fromLatin1(model::CustomLineType) && lastLineType_ != type) {
         if (const auto* preset = model::findFeedLinePreset(lastLineType_.toStdString())) {
             updating_ = true;
-            lineImpedance_->setValue(preset->characteristicImpedanceOhms);
-            velocityFactor_->setValue(preset->velocityFactor);
-            loss_->setValue(preset->loss.dbPer100Feet);
-            lossFrequency_->setValue(preset->loss.frequencyMHz);
+            showValue(lineImpedance_, preset->characteristicImpedanceOhms);
+            showValue(velocityFactor_, preset->velocityFactor);
+            showValue(loss_, preset->loss.dbPer100Feet);
+            showValue(lossFrequency_, preset->loss.frequencyMHz);
             secondPoint_->setChecked(true);
-            secondLoss_->setValue(preset->secondLoss.dbPer100Feet);
-            secondLossFrequency_->setValue(preset->secondLoss.frequencyMHz);
+            showValue(secondLoss_, preset->secondLoss.dbPer100Feet);
+            showValue(secondLossFrequency_, preset->secondLoss.frequencyMHz);
             updating_ = false;
         }
     }

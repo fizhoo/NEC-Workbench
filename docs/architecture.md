@@ -174,6 +174,9 @@ state while another is shown. The collapsible results column is on the right. Th
   (before the full view's Back shortcut and the properties pane) and cancels the drag; so do
   the window's deactivation, the chart being hidden and a move without the button held, so a
   lost release never leaves the filter installed. The editor
+  remembers the exact value behind each box it shows (`showValue`/`valueOf`; the length
+  likewise), so `chain()` gives back the deck's chain exactly, a pending edit included, and
+  an untouched box never rewrites a rounded or clamped value. It
   snapshots its chain, the deck's modified state and any edit still waiting to be written
   when a drag begins; it previews each step, commits once when the drag ends with a change,
   and on Escape, or an end with nothing changed, restores the snapshot and writes nothing. A pending edit marks the deck modified

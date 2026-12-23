@@ -3,7 +3,10 @@
 // measured .s1p file on it, the solve selector, status messages.
 #include "PlotSmokeSupport.h"
 
+#include "nec/FeedChainComment.h"
 #include "ui/setup/FeedChainEditor.h"
+
+#include <sstream>
 
 namespace {
 
@@ -2637,6 +2640,8 @@ auto matchingDragSafety(QApplication& application) -> int
     necwb::model::ModelSetup setup;
     setup.feedChain = chain;
     auto commits = 0;
+    // The deck's text, once a check below starts keeping it.
+    std::string deckText;
     std::optional<necwb::model::FeedChain> previewed;
     editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
         previewed = shown;
@@ -2644,6 +2649,7 @@ auto matchingDragSafety(QApplication& application) -> int
     });
     editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
         ++commits;
+        if (!deckText.empty()) deckText = necwb::nec::withFeedChain(deckText, written);
         deck.setModified(true);
         setup.feedChain = std::move(written);
         editor.setData(setup);
@@ -2847,7 +2853,66 @@ auto matchingDragSafety(QApplication& application) -> int
     QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
     application.processEvents();
 
+    // Values finer than the Feed page's boxes show: the chain and the deck keep them exactly,
+    // through Escape, a drag back to the press, and an edit of another field.
+    auto precise = chain;
+    precise.balun = necwb::model::FeedBalun{4.37123, 30.125, necwb::model::BalunPlace::Feedpoint};
+    necwb::model::FeedLine custom;
+    custom.type = necwb::model::CustomLineType;
+    custom.lengthMeters = 7.0;
+    custom.characteristicImpedanceOhms = 75.1234;
+    custom.velocityFactor = 0.66667;
+    custom.loss = {10.5, 1.234567};
+    precise.line = custom;
+    deckText = necwb::nec::withFeedChain("CM precise\nCE\nEN\n", precise);
+    const auto deckBefore = deckText;
+    // The chain as the deck says it, its parts to the digits written.
+    const auto parsed = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    const auto parsedExact = parsed && parsed->balun == precise.balun && parsed->line == precise.line;
+    if (parsed) precise = *parsed;
+    reset(precise);
+    end = drag(QPoint(0, -25));
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
+    application.processEvents();
+    const auto preciseEscape = parsedExact && previewed == precise && commits == 0
+        && !deck.isModified() && deckText == deckBefore;
+    const auto preciseBack = roundTrip(2) && previewed == precise && deckText == deckBefore;
+    // A drag released writes the part dragged; the balun and line lines stay as written.
+    const auto changedLines = [&] {
+        auto count = 0;
+        std::istringstream before(deckBefore);
+        std::istringstream after(deckText);
+        std::string first;
+        std::string second;
+        while (std::getline(before, first) && std::getline(after, second)) count += first != second ? 1 : 0;
+        return count;
+    };
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
+    application.processEvents();
+    const auto preciseDragged = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+        && setup.feedChain->line == precise.line && changedLines() == 1
+        && deckText.find("loss=30.125dB") != std::string::npos;
+    // Another field edited on the Feed page: only its line changes.
+    reset(precise);
+    deckText = deckBefore;
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    if (length == nullptr) return NECWB_SMOKE_FAILURE("feed line length field");
+    length->setValue(length->value() + 1.0);
+    editor.flush();
+    const auto preciseEdit = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+        && setup.feedChain->match == precise.match
+        && setup.feedChain->line->characteristicImpedanceOhms == custom.characteristicImpedanceOhms
+        && setup.feedChain->line->velocityFactor == custom.velocityFactor
+        && setup.feedChain->line->loss == custom.loss && changedLines() == 1
+        && deckText.find("feed balun 4.37123:1 at=feedpoint loss=30.125dB") != std::string::npos;
+    deckText.clear();
+
     const std::array checks{std::pair{"click changes nothing", clickUnchanged},
+        std::pair{"exact chain back on Escape", preciseEscape},
+        std::pair{"exact chain back at the press", preciseBack},
+        std::pair{"exact values kept by a drag", preciseDragged},
+        std::pair{"exact values kept by another edit", preciseEdit},
         std::pair{"back to the press point", idealBack}, std::pair{"lossy back", lossyBack},
         std::pair{"keeps its grip", keepsGrip}, std::pair{"save then Escape", saveThenEscape},
         std::pair{"save then release", saveThenRelease},

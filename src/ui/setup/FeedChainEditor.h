@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -67,6 +68,13 @@ private:
 
     QTextDocument* deck_{};
     std::optional<model::FeedChain> deckChain_;
+    // Shows a value in a box, remembering it exactly: a box rounds to its decimals and holds to
+    // its range, so an untouched one gives back the value it was shown, not its rounding.
+    void showValue(QDoubleSpinBox* box, double value);
+    [[nodiscard]] auto valueOf(const QDoubleSpinBox* box) const -> double;
+
+    // Each box's value as shown, and the exact value it stands for.
+    std::map<const QDoubleSpinBox*, std::pair<double, double>> exact_;
     // The line length as shown, in meters and in its written unit, so an untouched length is
     // written back as it was.
     std::optional<std::pair<double, bool>> shownLength_;

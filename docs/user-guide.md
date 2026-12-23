@@ -633,7 +633,9 @@ changes, so a line you wrote your own way, or in another order, keeps its spelli
 place until you change what it says. A new match part goes beside the parts next to it in
 the network, so the order you wrote them in stays the order they apply. A feed item written
 twice counts as its last line says, and that is the line an edit changes; a `loss` line for
-a preset line, which has no effect, stays until the line becomes Custom. Choosing None
+a preset line, which has no effect, stays until the line becomes Custom. A value written
+more finely than its field shows, such as a 4.37123:1 ratio, is kept exactly until you
+change that field. Choosing None
 for both the balun and the line, and removing every match part, removes them.
 
 #### Matching Network
