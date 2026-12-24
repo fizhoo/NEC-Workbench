@@ -120,6 +120,8 @@ auto elementForImpedance(const model::MatchElement& element, double frequencyMHz
     case MatchKind::SeriesResistor: value = positive(addedImpedance.real()); break;
     case MatchKind::ShuntResistor: value = positive(1.0 / addedAdmittance.real()); break;
     case MatchKind::Transformer: value = positive(std::abs(before) / std::abs(target)); break;
+    // The balun is set on the Feed page, not dragged.
+    case MatchKind::Balun: return std::nullopt;
     case MatchKind::SeriesLine:
     case MatchKind::OpenStub:
     case MatchKind::ShortStub: {

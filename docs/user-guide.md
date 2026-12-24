@@ -590,9 +590,14 @@ the radio, so the results can show what the radio sees. It opens a compact page:
 - **Balun**: None, 1:1, 4:1, 9:1, 49:1 or Custom (any ratio). The ratio is always
   **antenna side : radio side**, as impedances: a 4:1 balun turns a 200 Ω antenna into 50 Ω
   at the radio. **At** places it at the **Feedpoint end** (feedpoint → balun → line →
-  radio, the usual coax-fed balun) or the **Radio end** (feedpoint → line → balun → radio,
-  as for ladder line into a 4:1 balun at the tuner). **Loss** is a fixed loss in dB, taken
-  as a matched pad on the balun's radio side.
+  radio, the usual coax-fed balun), **Along line** at a **Distance** from the antenna, or
+  the **Radio end** (feedpoint → line → balun → radio, as for ladder line into a 4:1 balun
+  at the tuner). **Loss** is a fixed loss in dB, taken as a matched pad on the balun's radio
+  side, matched to the line's Z0 at the feedpoint end or along the line, and to the chart's
+  Z0 at the radio end or with no line. A pad that sees a different impedance loses more than
+  its rating, and not a little: a 6 dB pad matched to 50 Ω into 500 Ω takes 10.6 dB. Moved
+  to another end, the balun goes next to the line there; it keeps its place among the match
+  parts otherwise.
 - **Line**: None, a preset, or Custom, and its **Length** in feet or meters, following the
   geometry's display unit (feet for feet and inches). The presets, from their datasheets:
   RG-58 (Belden 8240), RG-8X (Belden 9258), RG-213 (Belden 8267), LMR-400 and LMR-240 (Times
@@ -626,7 +631,8 @@ A deck with no comment block gets one, ending in `CE`. The results stay current,
 removing the feed system takes the block away again.
 
 The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
-and about a source no `EX` card excites, which then feeds the first source. A line
+about a source no `EX` card excites, which then feeds the first source, and about a part
+along the line where the line cannot hold it. A line
 Workbench cannot read, such as one a newer version wrote, is kept as it is and where it is
 when the Feed page writes the deck; the page changes only the lines whose meaning it
 changes, so a line you wrote your own way, or in another order, keeps its spelling and its
@@ -642,17 +648,27 @@ for both the balun and the line, and removing every match part, removes them.
 
 The **Match** list on the Feed page holds a matching network, worked out after the solve
 like the rest of the feed system. Each part sits at the **Feedpoint end** (between the
-feedpoint and the balun or line) or the **Radio end** (between them and the radio):
+feedpoint and the line), **Along line** at a **Distance** from the antenna, or the **Radio
+end** (between the line and the radio):
 
 ```
-feedpoint → feedpoint-end parts → balun and line → radio-end parts → radio
+feedpoint → feedpoint-end parts → line, cut at each part along it → radio-end parts → radio
 ```
+
+A distance is measured from the antenna along the feed line only: a series line in the
+match does not count. Under it the page shows how far the part is from the radio. The
+distance is kept as you set it whatever the line's length: a part past the line's end is
+worked out at the end, and with no line (or a line of length 0) every part along it is
+worked out at the feedpoint end, after the feedpoint parts; the page and Model Check say
+so, and nothing is deleted or rewritten. Parts at the same place apply in list order, the
+balun included: a stub just before the balun and one just after it are different circuits.
 
 - **+** adds a part after the selected one, at the same end: **Series L**, **Shunt L**,
   **Series C**, **Shunt C**, **Series R**, **Shunt R**, a **Transformer** (an ideal one,
   ratio antenna side : radio side as for the balun), a **Series line**, or an **Open
   stub** or **Shorted stub** (a line in shunt). **−** removes the selected part; **↑** and
-  **↓** move it toward the antenna or the radio within its end.
+  **↓** move it toward the antenna or the radio past a part at the same place (the same end,
+  or the same distance).
 - The list runs from the antenna toward the radio, numbered as the Smith chart numbers the
   parts' paths. Below it are the selected part's fields: **At**, its **Value** (µH, pF, Ω
   or the ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss
@@ -661,7 +677,7 @@ feedpoint → feedpoint-end parts → balun and line → radio-end parts → rad
   dB/100 ft scaled as √f, 0 for a lossless line. A new stub starts 1 m (3 ft) long. At
   length 0 an open stub does nothing and a shorted one shorts the line: the radio then sees
   0 Ω, and the strip shows its SWR as ∞. Changing **At** moves the part next to the
-  balun and line at its new end.
+  line at its new end; along the line it keeps the distance it had, or starts at 0.
 
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
 drawn part by part from the feedpoint impedance to the radio's: the balun and line in grey,
@@ -681,17 +697,24 @@ a drag saves the deck without it, and the drag carries on. The drag aims for the
 lossy stub the handle lands slightly off it.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
-antenna toward the radio:
+antenna toward the radio; a place is `feedpoint`, `radio`, or a distance such as `10ft` or
+`3.2m`:
 
 ```
 CM NECWB match feedpoint series-l 1.2uH q=200
-CM NECWB match feedpoint shunt-c 120pF
+CM NECWB match 10ft open-stub RG-213 length=2.4ft
+CM NECWB match 25ft shunt-c 120pF
 CM NECWB match radio short-stub custom z0=50 vf=0.66 loss=0.5dB/100ft@10MHz length=1.6m
 ```
 
 The kinds are `series-l`, `shunt-l`, `series-c`, `shunt-c`, `series-r`, `shunt-r`,
-`transformer`, `line`, `open-stub` and `short-stub`; values take units (`pH` to `H`, `pF`
-to `F`, `ohm` or `kohm`, a ratio such as `2.25:1`).
+`transformer`, `line`, `open-stub`, `short-stub` and `balun`; values take units (`pH` to
+`H`, `pF` to `F`, `ohm` or `kohm`, a ratio such as `2.25:1`). The balun is written as a
+`feed balun` line while it sits last at the feedpoint end or first at the radio end, as
+every older deck has it, and otherwise as a match line among the others, such as
+`CM NECWB match 10ft balun 4:1 loss=0.2dB` or a `match feedpoint balun` written ahead of
+a feedpoint part. Older versions of Workbench cannot read a distance or a balun match line:
+they report it and keep it as it is.
 
 ### Frequency
 

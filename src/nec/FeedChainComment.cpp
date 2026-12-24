@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <map>
@@ -171,6 +172,7 @@ constexpr std::array MatchKindNames{
     MatchKindName{model::MatchKind::SeriesLine, "line"},
     MatchKindName{model::MatchKind::OpenStub, "open-stub"},
     MatchKindName{model::MatchKind::ShortStub, "short-stub"},
+    MatchKindName{model::MatchKind::Balun, "balun"},
 };
 
 auto matchKindName(model::MatchKind kind) -> std::string_view
@@ -203,24 +205,91 @@ constexpr std::array CapacitanceUnits{UnitScale{"pF", 1e-12}, UnitScale{"nF", 1e
 constexpr std::array ResistanceUnits{UnitScale{"kohm", 1e3}, UnitScale{"ohm", 1.0},
     UnitScale{"\xCE\xA9", 1.0}};
 
-// "match feedpoint shunt-c 120pF q=500", "match radio line RG-213 length=2m".
+// A distance along the line, "10ft" or "3.2m": meters, and whether it was in feet. Nothing
+// for anything else; a negative one is refused by the caller.
+auto distance(std::string_view text) -> std::optional<std::pair<double, bool>>
+{
+    const auto feet = lower(text).ends_with("ft");
+    const auto meters = !feet && lower(text).ends_with('m');
+    if (!feet && !meters) return std::nullopt;
+    const auto value = number(text.substr(0, text.size() - (feet ? 2 : 1)));
+    if (!value || !std::isfinite(*value)) return std::nullopt;
+    return std::pair{feet ? *value * 0.3048 : *value, feet};
+}
+
+// "feedpoint", "radio", or a distance along the line.
+auto readPlace(std::string_view text, model::MatchElement& element) -> std::optional<std::string>
+{
+    const auto place = lower(text);
+    if (place == "feedpoint") {
+        element.place = model::MatchPlace::Feedpoint;
+    } else if (place == "radio") {
+        element.place = model::MatchPlace::Radio;
+    } else if (const auto along = distance(text)) {
+        if (along->first < 0.0)
+            return std::string("Match part: a distance along the line must be 0 or more, in ft or m");
+        element.place = model::MatchPlace::Along;
+        element.distanceMeters = along->first;
+        element.distanceInFeet = along->second;
+    } else {
+        return "Match part: unknown place \"" + std::string(text)
+            + "\"; expected feedpoint, radio or a distance such as 10ft or 3m";
+    }
+    return std::nullopt;
+}
+
+auto placeText(const model::MatchElement& element) -> std::string
+{
+    switch (element.place) {
+    case model::MatchPlace::Feedpoint: return "feedpoint";
+    case model::MatchPlace::Radio: return "radio";
+    case model::MatchPlace::Along: break;
+    }
+    return element.distanceInFeet ? format(element.distanceMeters / 0.3048) + "ft"
+                                  : format(element.distanceMeters) + "m";
+}
+
+// A balun's "loss=0.2dB".
+auto balunLoss(std::string_view text) -> std::optional<double>
+{
+    const auto loss = number(withoutSuffix(text, "dB"));
+    if (!loss || *loss < 0.0) return std::nullopt;
+    return loss;
+}
+
+// "match feedpoint shunt-c 120pF q=500", "match radio line RG-213 length=2m",
+// "match 10ft open-stub RG-213 length=2.4ft", "match feedpoint balun 4:1 loss=0.2dB".
 auto readMatch(std::span<const std::string_view> words, model::MatchElement& element)
     -> std::optional<std::string>
 {
     if (words.size() < 2)
         return std::string("Match part needs a place and a kind, such as feedpoint shunt-c 120pF");
-    const auto place = lower(words[0]);
-    if (place == "feedpoint") element.place = model::MatchPlace::Feedpoint;
-    else if (place == "radio") element.place = model::MatchPlace::Radio;
-    else return "Match part: unknown place \"" + std::string(words[0]) + "\"; expected feedpoint or radio";
+    if (auto error = readPlace(words[0], element)) return error;
     const auto kind = std::ranges::find(MatchKindNames, lower(words[1]), &MatchKindName::name);
     if (kind == MatchKindNames.end()) {
         return "Match part: unknown kind \"" + std::string(words[1]) + "\"; expected series-l, "
-               "shunt-l, series-c, shunt-c, series-r, shunt-r, transformer, line, open-stub or short-stub";
+               "shunt-l, series-c, shunt-c, series-r, shunt-r, transformer, line, open-stub, "
+               "short-stub or balun";
     }
     element.kind = kind->kind;
     const auto rest = words.subspan(2);
     if (model::isLineElement(element.kind)) return readLine(rest, "Match line", true, element.line);
+    if (element.kind == model::MatchKind::Balun) {
+        const auto value = rest.empty() ? std::nullopt : ratio(rest[0]);
+        if (!value || !(*value > 0.0))
+            return std::string("Match balun needs a ratio such as 4:1 (antenna side : radio side)");
+        element.value = *value;
+        for (const auto word : rest.subspan(1)) {
+            const auto pair = keyValue(word);
+            const auto loss = pair && pair->key == "loss" ? balunLoss(pair->value) : std::nullopt;
+            if (!loss) {
+                return "Match balun: unknown \"" + std::string(word)
+                    + "\"; expected loss=<0 dB or more>";
+            }
+            element.lossDb = *loss;
+        }
+        return std::nullopt;
+    }
     if (rest.empty()) return "Match " + std::string(kind->name) + " needs a value";
     using model::MatchKind;
     std::optional<double> value;
@@ -282,10 +351,14 @@ auto lineText(const model::FeedLine& line, bool inlineLoss) -> std::string
 auto matchText(const model::MatchElement& element) -> std::string
 {
     using model::MatchKind;
-    auto text = std::string("CM NECWB match ")
-        + (element.place == model::MatchPlace::Radio ? "radio " : "feedpoint ")
+    auto text = "CM NECWB match " + placeText(element) + " "
         + std::string(matchKindName(element.kind)) + " ";
     if (model::isLineElement(element.kind)) return text + lineText(element.line, true);
+    if (element.kind == MatchKind::Balun) {
+        text += format(element.value) + ":1";
+        if (element.lossDb > 0.0) text += " loss=" + format(element.lossDb) + "dB";
+        return text;
+    }
     switch (element.kind) {
     case MatchKind::SeriesInductor:
     case MatchKind::ShuntInductor:
@@ -305,10 +378,12 @@ auto matchText(const model::MatchElement& element) -> std::string
     return text;
 }
 
-auto balunText(const model::FeedBalun& balun) -> std::string
+// The balun in its first spelling, which says it is the last part at the feedpoint end or the
+// first at the radio end.
+auto balunText(const model::MatchElement& balun) -> std::string
 {
-    auto text = "CM NECWB feed balun " + format(balun.ratio) + ":1 at="
-        + (balun.place == model::BalunPlace::Radio ? "radio" : "feedpoint");
+    auto text = "CM NECWB feed balun " + format(balun.value) + ":1 at="
+        + (balun.place == model::MatchPlace::Radio ? "radio" : "feedpoint");
     if (balun.lossDb > 0.0) text += " loss=" + format(balun.lossDb) + "dB";
     return text;
 }
@@ -336,8 +411,9 @@ auto sourceText(std::pair<int, int> source) -> std::string
 
 class LineReader {
 public:
-    LineReader(model::FeedChain& chain, bool& hasLoss, std::vector<model::LineLossPoint>& loss)
-        : chain_(chain), hasLoss_(hasLoss), loss_(loss)
+    LineReader(model::FeedChain& chain, bool& hasLoss, std::vector<model::LineLossPoint>& loss,
+        std::optional<model::MatchElement>& balun)
+        : chain_(chain), hasLoss_(hasLoss), loss_(loss), balun_(balun)
     {
     }
 
@@ -358,27 +434,32 @@ public:
 private:
     auto balun(std::span<const std::string_view> words) -> std::optional<std::string>
     {
-        model::FeedBalun balun;
+        model::MatchElement balun;
+        balun.kind = model::MatchKind::Balun;
         const auto value = words.empty() ? std::nullopt : ratio(words[0]);
         if (!value || *value <= 0.0)
             return std::string("Feed balun needs a ratio such as 4:1 (antenna side : radio side)");
-        balun.ratio = *value;
+        balun.value = *value;
         for (const auto word : words.subspan(1)) {
             const auto pair = keyValue(word);
             if (pair && pair->key == "at" && lower(pair->value) == "feedpoint") {
-                balun.place = model::BalunPlace::Feedpoint;
+                balun.place = model::MatchPlace::Feedpoint;
             } else if (pair && pair->key == "at" && lower(pair->value) == "radio") {
-                balun.place = model::BalunPlace::Radio;
+                balun.place = model::MatchPlace::Radio;
+            } else if (pair && pair->key == "at" && distance(pair->value)) {
+                return "Feed balun: at= is feedpoint or radio; a balun along the line is written "
+                       "as a match part, such as CM NECWB match "
+                    + std::string(pair->value) + " balun " + std::string(words[0]);
             } else if (pair && pair->key == "loss") {
-                const auto loss = number(withoutSuffix(pair->value, "dB"));
-                if (!loss || *loss < 0.0) return "Feed balun loss must be 0 dB or more";
+                const auto loss = balunLoss(pair->value);
+                if (!loss) return "Feed balun loss must be 0 dB or more";
                 balun.lossDb = *loss;
             } else {
                 return "Feed balun: unknown \"" + std::string(word)
                     + "\"; expected at=feedpoint, at=radio or loss=<dB>";
             }
         }
-        chain_.balun = balun;
+        balun_ = balun;
         return std::nullopt;
     }
 
@@ -422,6 +503,7 @@ private:
     model::FeedChain& chain_;
     bool& hasLoss_;
     std::vector<model::LineLossPoint>& loss_;
+    std::optional<model::MatchElement>& balun_;
 };
 
 // The words after "NECWB <item>", or nothing for another line.
@@ -453,6 +535,27 @@ auto isWorkbenchComment(std::string_view line) -> bool
 
 }
 
+namespace {
+
+// The balun's legacy spelling (feed balun … at=) applies: it is the last part at the feedpoint
+// end, or the first at the radio end, as decks before positioned parts always had it.
+auto legacyBalun(const model::FeedChain& chain) -> bool
+{
+    const auto balun = model::balunIndex(chain);
+    if (!balun) return false;
+    const auto place = chain.match[*balun].place;
+    if (place == model::MatchPlace::Along) return false;
+    const auto order = model::electricalOrder(chain);
+    const auto at = std::ranges::find(order, *balun);
+    if (place == model::MatchPlace::Feedpoint) {
+        const auto next = std::next(at);
+        return next == order.end() || chain.match[*next].place != model::MatchPlace::Feedpoint;
+    }
+    return at == order.begin() || chain.match[*std::prev(at)].place != model::MatchPlace::Radio;
+}
+
+}
+
 auto readFeedChain(const NecDocument& document) -> FeedChainRead
 {
     FeedChainRead read;
@@ -460,7 +563,34 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
     auto hasLoss = false;
     std::vector<model::LineLossPoint> loss;
     std::size_t lossLine{};
-    LineReader reader(chain, hasLoss, loss);
+    std::optional<model::MatchElement> feedBalun;
+    LineReader reader(chain, hasLoss, loss, feedBalun);
+    // The line each part was read from, as chain.match is ordered.
+    std::vector<std::size_t> partLines;
+    // The balun that counts, the line it was read from, whether that is a match line, and how
+    // many other parts were listed before it. It is placed when all are read: the last balun
+    // line counts, in either spelling. A feed balun goes where that spelling puts it, last at
+    // the feedpoint end or first at the radio end, wherever its line is; a match one where it
+    // is listed.
+    struct Balun {
+        model::MatchElement element;
+        std::size_t lineNumber{};
+        bool ordered{};
+        std::size_t slot{};
+    };
+    std::optional<Balun> balun;
+    const auto addBalun = [&](model::MatchElement element, std::size_t lineNumber, bool ordered) {
+        // Two feed baluns are as before: the last counts and the earlier one is overridden as
+        // any feed item is. With a match balun, the one overridden is kept as written.
+        if (balun && (ordered || balun->ordered)) {
+            for (auto& line : read.readLines) {
+                if (line.lineNumber == balun->lineNumber) line.ignored = true;
+            }
+            read.issues.push_back({balun->lineNumber, "A feed system has one balun: line "
+                    + std::to_string(lineNumber) + "'s counts, not this one"});
+        }
+        balun = Balun{std::move(element), lineNumber, ordered, chain.match.size()};
+    };
     for (const auto& card : document.cards()) {
         if (card.mnemonic != "CM") continue;
         if (const auto words = workbenchWords(card.sourceText, "match")) {
@@ -468,9 +598,14 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
             model::MatchElement element;
             if (const auto error = readMatch(*words, element)) {
                 read.issues.push_back({card.lineNumber, *error});
+                continue;
+            }
+            read.readLines.push_back({card.lineNumber, matchText(element)});
+            if (element.kind == model::MatchKind::Balun) {
+                addBalun(std::move(element), card.lineNumber, true);
             } else {
-                read.readLines.push_back({card.lineNumber, matchText(element)});
                 chain.match.push_back(std::move(element));
+                partLines.push_back(card.lineNumber);
             }
             continue;
         }
@@ -478,6 +613,7 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
         if (!words) continue;
         read.lineNumbers.push_back(card.lineNumber);
         const auto hadLoss = hasLoss;
+        feedBalun.reset();
         if (const auto error = reader.read(*words)) {
             read.issues.push_back({card.lineNumber, *error});
             continue;
@@ -485,12 +621,20 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
         if (hasLoss && !hadLoss) lossLine = card.lineNumber;
         // What this line said, as the writer would say it: each item replaces the last of its kind.
         const auto item = lower((*words)[0]);
-        read.readLines.push_back({card.lineNumber, item == "balun" ? balunText(*chain.balun)
+        read.readLines.push_back({card.lineNumber, item == "balun" ? balunText(*feedBalun)
                 : item == "line"                                   ? feedLineText(*chain.line)
                 : item == "loss"                                   ? lossText(loss)
                                                                    : sourceText(*chain.source)});
+        if (feedBalun) addBalun(*feedBalun, card.lineNumber, false);
     }
     if (read.lineNumbers.empty()) return read;
+    if (balun) {
+        const auto slot = balun->ordered ? balun->slot
+            : balun->element.place == model::MatchPlace::Radio ? 0 : chain.match.size();
+        chain.match.insert(chain.match.begin() + static_cast<std::ptrdiff_t>(slot), balun->element);
+        partLines.insert(partLines.begin() + static_cast<std::ptrdiff_t>(slot), balun->lineNumber);
+        read.orderedBalun = balun->ordered;
+    }
     if (hasLoss) {
         if (chain.line && chain.line->type == model::CustomLineType) {
             chain.line->loss = loss[0];
@@ -506,15 +650,19 @@ auto readFeedChain(const NecDocument& document) -> FeedChainRead
         read.issues.push_back({read.lineNumbers.front(),
             "A custom feed line needs its loss: add CM NECWB feed loss 1.1dB/100ft@10MHz"});
     }
+    for (const auto& warning : model::partWarnings(chain))
+        read.issues.push_back({partLines[warning.index], warning.message});
     read.chain = std::move(chain);
     return read;
 }
 
-auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>
+auto feedChainLines(const model::FeedChain& chain, bool orderedBalun) -> std::vector<std::string>
 {
     std::vector<std::string> lines;
     if (chain.empty()) return lines;
-    if (chain.balun) lines.push_back(balunText(*chain.balun));
+    const auto balun = model::balunIndex(chain);
+    const auto legacy = !orderedBalun && legacyBalun(chain);
+    if (balun && legacy) lines.push_back(balunText(chain.match[*balun]));
     if (chain.line) {
         const auto& line = *chain.line;
         lines.push_back(feedLineText(line));
@@ -525,7 +673,12 @@ auto feedChainLines(const model::FeedChain& chain) -> std::vector<std::string>
         }
     }
     if (chain.source) lines.push_back(sourceText(*chain.source));
-    for (const auto& element : chain.match) lines.push_back(matchText(element));
+    for (std::size_t index = 0; index < chain.match.size(); ++index) {
+        const auto& element = chain.match[index];
+        // Only the balun that counts is written.
+        if (element.kind == model::MatchKind::Balun && (legacy || index != *balun)) continue;
+        lines.push_back(matchText(element));
+    }
     return lines;
 }
 
@@ -556,7 +709,7 @@ auto alignedEdits(std::span<const FeedChainLine> old, std::span<const std::strin
     std::vector<std::size_t> oldParts;
     std::vector<std::size_t> newParts;
     for (std::size_t row = 0; row < old.size(); ++row) {
-        if (lineItem(old[row].canonical) == "match") oldParts.push_back(row);
+        if (lineItem(old[row].canonical) == "match" && !old[row].ignored) oldParts.push_back(row);
     }
     for (std::size_t column = 0; column < lines.size(); ++column) {
         const auto item = lineItem(lines[column]);
@@ -638,12 +791,60 @@ auto alignedEdits(std::span<const FeedChainLine> old, std::span<const std::strin
 
 }
 
+namespace {
+
+// A balun line, in either spelling, by its canonical text.
+auto isBalunLine(std::string_view canonical) -> bool
+{
+    const auto words = tokens(canonical);
+    return (words.size() > 3 && words[2] == "feed" && words[3] == "balun")
+        || (words.size() > 4 && words[2] == "match" && words[4] == "balun");
+}
+
+// The same balun, or none in either.
+auto sameBalun(const std::optional<model::FeedChain>& first,
+    const std::optional<model::FeedChain>& second) -> bool
+{
+    const auto* a = first ? model::findBalun(*first) : nullptr;
+    const auto* b = second ? model::findBalun(*second) : nullptr;
+    return a == nullptr || b == nullptr ? a == b : *a == *b;
+}
+
+auto writeChain(std::string_view source, const std::optional<model::FeedChain>& chain)
+    -> std::string;
+
+}
+
 auto withFeedChain(std::string_view source, const std::optional<model::FeedChain>& chain)
+    -> std::string
+{
+    auto result = writeChain(source, chain);
+    // Balun lines another one overrides are kept as written while they stay overridden. Should
+    // one of them count once written (the balun removed, or written above it), every balun
+    // line but the one that counts goes, and the chain is written again.
+    if (sameBalun(readFeedChain(NecParser{}.parse(result)).chain, chain)) return result;
+    const auto read = readFeedChain(NecParser{}.parse(source));
+    std::vector<std::size_t> balunLines;
+    for (const auto& line : read.readLines) {
+        if (isBalunLine(line.canonical)) balunLines.push_back(line.lineNumber);
+    }
+    if (balunLines.size() < 2) return result;
+    std::string stripped(source);
+    // From the bottom up, all but the last, which is the one that counts.
+    for (auto line = balunLines.rbegin() + 1; line != balunLines.rend(); ++line)
+        stripped = removeSourceLine(stripped, *line).value_or(stripped);
+    return writeChain(stripped, chain);
+}
+
+namespace {
+
+auto writeChain(std::string_view source, const std::optional<model::FeedChain>& chain)
     -> std::string
 {
     const auto document = NecParser{}.parse(source);
     const auto read = readFeedChain(document);
-    const auto lines = chain ? feedChainLines(*chain) : std::vector<std::string>{};
+    // A balun written as a match line stays one while it can.
+    const auto lines = chain ? feedChainLines(*chain, read.orderedBalun) : std::vector<std::string>{};
     // A deck with CR LF line endings gets them on the lines written too; the source helpers
     // split at LF, so the CR belongs to each line's text.
     const auto ending = source.find("\r\n") != std::string_view::npos ? "\r" : "";
@@ -703,6 +904,8 @@ auto withFeedChain(std::string_view source, const std::optional<model::FeedChain
     for (const auto& line : inserted)
         result = insertSourceLine(result, index++, line + ending).value_or(result);
     return result;
+}
+
 }
 
 }

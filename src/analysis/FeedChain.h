@@ -16,29 +16,38 @@ namespace necwb::analysis {
 // Where an impedance is read: at the antenna's feedpoint, or at the radio end of the feed chain.
 enum class ReferencePlane { Feedpoint, Radio };
 
-// One part of the chain: a matching part (by its index in FeedChain::match), the balun or the
-// line.
-struct ChainPart {
-    enum class Kind { Match, Balun, Line };
-    Kind kind{Kind::Match};
+// One step of the chain's electrical sequence: a part (by its index in FeedChain::match), or a
+// slice of the main line between two places along it, in meters from the antenna.
+struct ChainStep {
+    enum class Kind { Part, Slice };
+    Kind kind{Kind::Part};
     std::size_t index{};
+    double fromMeters{};
+    double toMeters{};
 
-    auto operator==(const ChainPart&) const -> bool = default;
+    auto operator==(const ChainStep&) const -> bool = default;
 };
 
-// The chain's parts in order from the feedpoint toward the radio.
-[[nodiscard]] auto chainParts(const model::FeedChain& chain) -> std::vector<ChainPart>;
-// One part at a frequency as a two-port, its effect scaled by fraction as matchElementTwoPort
-// does (the balun's ratio as ratio^fraction and its loss by fraction, the line's length).
-[[nodiscard]] auto chainPartTwoPort(const model::FeedChain& chain, const ChainPart& part,
+// The chain from the feedpoint toward the radio: the feedpoint parts, the main line cut into
+// slices at each part along it (each worked out at its effectiveDistance), then the radio
+// parts, all in electricalOrder. A slice of no length is left out, but a line always gives at
+// least one slice. Every result that goes through the chain walks this sequence.
+[[nodiscard]] auto electricalSequence(const model::FeedChain& chain) -> std::vector<ChainStep>;
+// One step at a frequency as a two-port, its effect scaled by fraction as matchElementTwoPort
+// does (a slice by its length, the balun's ratio as ratio^fraction and its loss by fraction).
+[[nodiscard]] auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step,
     double frequencyMHz, double referenceImpedanceOhms, double fraction = 1.0)
     -> std::optional<TwoPort>;
+// The impedance the balun's loss is matched to: the main line's nominal Z0 for a balun at the
+// feedpoint end or along the line, else (at the radio end, or with no line) the reference.
+[[nodiscard]] auto balunPadImpedance(const model::FeedChain& chain,
+    const model::MatchElement& balun, double referenceImpedanceOhms) -> double;
 
 // The impedance traced by each part in turn at one frequency, from the feedpoint impedance to
 // the radio's: each part's path starts where the one before ended. It stops at a part that
 // cannot be worked out.
 struct ChainPathSegment {
-    ChainPart part;
+    ChainStep step;
     std::vector<std::complex<double>> impedances;
 };
 [[nodiscard]] auto chainPath(const model::FeedChain& chain, double frequencyMHz,
@@ -46,8 +55,8 @@ struct ChainPathSegment {
     -> std::vector<ChainPathSegment>;
 
 // The chain at one frequency, radio at port 1 and feedpoint at port 2; nothing for a part
-// that cannot be worked out, such as a line of unknown type. The reference impedance (the chart's Z0) is what a balun's loss is matched to
-// when no line follows it on its radio side.
+// that cannot be worked out, such as a line of unknown type. The reference impedance (the
+// chart's Z0) is what a balun's loss is matched to at the radio end or with no line.
 [[nodiscard]] auto feedChainTwoPort(const model::FeedChain& chain, double frequencyMHz,
     double referenceImpedanceOhms) -> std::optional<TwoPort>;
 // An impedance read at one plane, as seen at another: forward through the chain toward the

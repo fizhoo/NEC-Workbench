@@ -8,49 +8,61 @@
 
 namespace necwb::analysis {
 
-auto chainParts(const model::FeedChain& chain) -> std::vector<ChainPart>
+auto electricalSequence(const model::FeedChain& chain) -> std::vector<ChainStep>
 {
-    std::vector<ChainPart> parts;
-    const auto matchAt = [&](model::MatchPlace place) {
-        for (std::size_t index = 0; index < chain.match.size(); ++index) {
-            if (chain.match[index].place == place) parts.push_back({ChainPart::Kind::Match, index});
-        }
+    std::vector<ChainStep> steps;
+    const auto length = model::lineLength(chain);
+    auto cut = 0.0;
+    auto sliced = false;
+    auto lineDone = false;
+    // The line from the last cut to here.
+    const auto sliceTo = [&](double to) {
+        if (!chain.line || to <= cut) return;
+        steps.push_back({ChainStep::Kind::Slice, 0, cut, to});
+        cut = to;
+        sliced = true;
     };
-    const auto balunAt = [&](model::BalunPlace place) {
-        if (chain.balun && chain.balun->place == place) parts.push_back({ChainPart::Kind::Balun, 0});
+    // The rest of the line, and a line that gave no slice yet still appears once.
+    const auto finishLine = [&] {
+        sliceTo(length);
+        if (chain.line && !sliced) steps.push_back({ChainStep::Kind::Slice, 0, cut, cut});
+        lineDone = true;
     };
-    matchAt(model::MatchPlace::Feedpoint);
-    balunAt(model::BalunPlace::Feedpoint);
-    if (chain.line) parts.push_back({ChainPart::Kind::Line, 0});
-    balunAt(model::BalunPlace::Radio);
-    matchAt(model::MatchPlace::Radio);
-    return parts;
+    for (const auto index : model::electricalOrder(chain)) {
+        const auto& part = chain.match[index];
+        if (part.place == model::MatchPlace::Along) sliceTo(model::effectiveDistance(chain, part));
+        else if (part.place == model::MatchPlace::Radio && !lineDone) finishLine();
+        steps.push_back({ChainStep::Kind::Part, index, 0.0, 0.0});
+    }
+    if (!lineDone) finishLine();
+    return steps;
 }
 
-auto chainPartTwoPort(const model::FeedChain& chain, const ChainPart& part, double frequencyMHz,
+auto balunPadImpedance(const model::FeedChain& chain, const model::MatchElement& balun,
+    double referenceImpedanceOhms) -> double
+{
+    // The loss sits on the balun's radio side, matched to what it is meant to feed.
+    const auto spec = chain.line ? lineSpec(*chain.line) : std::nullopt;
+    return balun.place != model::MatchPlace::Radio && spec ? spec->characteristicImpedanceOhms
+                                                           : referenceImpedanceOhms;
+}
+
+auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step, double frequencyMHz,
     double referenceImpedanceOhms, double fraction) -> std::optional<TwoPort>
 {
-    switch (part.kind) {
-    case ChainPart::Kind::Match:
-        if (part.index >= chain.match.size()) return std::nullopt;
-        return matchElementTwoPort(chain.match[part.index], frequencyMHz, fraction);
-    case ChainPart::Kind::Line: {
+    if (step.kind == ChainStep::Kind::Slice) {
         const auto spec = chain.line ? lineSpec(*chain.line) : std::nullopt;
         if (!spec) return std::nullopt;
-        return lineTwoPort(*spec, chain.line->lengthMeters * fraction, frequencyMHz);
+        return lineTwoPort(*spec, (step.toMeters - step.fromMeters) * fraction, frequencyMHz);
     }
-    case ChainPart::Kind::Balun: {
-        if (!chain.balun || !(chain.balun->ratio > 0.0)) return std::nullopt;
-        const auto& balun = *chain.balun;
-        // The loss sits on the balun's radio side, matched to what it is meant to feed.
-        const auto spec = chain.line ? lineSpec(*chain.line) : std::nullopt;
-        const auto padImpedance = balun.place == model::BalunPlace::Feedpoint && spec
-            ? spec->characteristicImpedanceOhms : referenceImpedanceOhms;
-        return cascade(matchedPad(balun.lossDb * fraction, padImpedance),
-            idealTransformer(std::pow(balun.ratio, fraction)));
-    }
-    }
-    return std::nullopt;
+    if (step.index >= chain.match.size()) return std::nullopt;
+    const auto& part = chain.match[step.index];
+    if (part.kind != model::MatchKind::Balun)
+        return matchElementTwoPort(part, frequencyMHz, fraction);
+    if (!(part.value > 0.0)) return std::nullopt;
+    return cascade(matchedPad(part.lossDb * fraction,
+                       balunPadImpedance(chain, part, referenceImpedanceOhms)),
+        idealTransformer(std::pow(part.value, fraction)));
 }
 
 auto chainPath(const model::FeedChain& chain, double frequencyMHz,
@@ -60,11 +72,11 @@ auto chainPath(const model::FeedChain& chain, double frequencyMHz,
     std::vector<ChainPathSegment> path;
     auto at = feedpointImpedance;
     samples = std::max(samples, 2);
-    for (const auto& part : chainParts(chain)) {
-        ChainPathSegment segment{part, {at}};
-        for (auto step = 1; step <= samples; ++step) {
-            const auto fraction = static_cast<double>(step) / samples;
-            const auto network = chainPartTwoPort(chain, part, frequencyMHz,
+    for (const auto& step : electricalSequence(chain)) {
+        ChainPathSegment segment{step, {at}};
+        for (auto sample = 1; sample <= samples; ++sample) {
+            const auto fraction = static_cast<double>(sample) / samples;
+            const auto network = chainStepTwoPort(chain, step, frequencyMHz,
                 referenceImpedanceOhms, fraction);
             const auto impedance = network ? inputImpedance(*network, at) : std::nullopt;
             if (!impedance) return path;
@@ -81,9 +93,9 @@ auto feedChainTwoPort(const model::FeedChain& chain, double frequencyMHz,
 {
     // From the radio toward the feedpoint.
     TwoPort network;
-    const auto parts = chainParts(chain);
-    for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
-        const auto two = chainPartTwoPort(chain, *part, frequencyMHz, referenceImpedanceOhms);
+    const auto steps = electricalSequence(chain);
+    for (auto step = steps.rbegin(); step != steps.rend(); ++step) {
+        const auto two = chainStepTwoPort(chain, *step, frequencyMHz, referenceImpedanceOhms);
         if (!two) return std::nullopt;
         network = cascade(network, *two);
     }

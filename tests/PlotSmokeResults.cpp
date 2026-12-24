@@ -2228,7 +2228,7 @@ auto feedPlanesTuning(QApplication& application) -> int
     };
     const auto tune = [&](double ratio) {
         necwb::model::FeedChain chain;
-        chain.balun = necwb::model::FeedBalun{ratio, 0.0, necwb::model::BalunPlace::Feedpoint};
+        chain.match = {necwb::model::makeBalun(ratio)};
         results.setFeedChain(chain);
         application.processEvents();
     };
@@ -2336,7 +2336,7 @@ auto feedSystemPlanes(QApplication& application) -> int
         && !property("readout").contains(QStringLiteral("Chain loss"));
 
     necwb::model::FeedChain chain;
-    chain.balun = necwb::model::FeedBalun{4.0, 0.0, necwb::model::BalunPlace::Feedpoint};
+    chain.match = {necwb::model::makeBalun(4.0)};
     results.setFeedChain(chain);
     application.processEvents();
     paint(*chart);
@@ -2630,9 +2630,9 @@ auto matchingDragSafety(QApplication& application) -> int
         return element;
     };
     necwb::model::FeedChain chain;
-    chain.balun = necwb::model::FeedBalun{1.0, 0.0, necwb::model::BalunPlace::Feedpoint};
+    // The balun last at the feedpoint end, as its feed line puts it.
     chain.match = {part(MatchKind::Transformer, 4.0), part(MatchKind::SeriesInductor, q * 12.5 / omega),
-        part(MatchKind::ShuntCapacitor, q / 50.0 / omega)};
+        part(MatchKind::ShuntCapacitor, q / 50.0 / omega), necwb::model::makeBalun(1.0)};
 
     // Wired as in the main window; each commit is one Undo step there.
     QTextDocument deck;
@@ -2727,8 +2727,9 @@ auto matchingDragSafety(QApplication& application) -> int
         && deck.isModified() && commits == 1;
     // Had Escape gone back to the deck's chain, there would be nothing left to write.
     QTest::qWait(1000);
-    const auto pendingWritten = commits == 2 && setup.feedChain && setup.feedChain->balun
-        && setup.feedChain->balun->lossDb == 0.5;
+    const auto pendingWritten = commits == 2 && setup.feedChain
+        && necwb::model::findBalun(*setup.feedChain)
+        && necwb::model::findBalun(*setup.feedChain)->lossDb == 0.5;
 
     // A drag that ends with the chain it began with writes nothing and leaves the deck as it was.
     deck.setModified(false);
@@ -2820,8 +2821,15 @@ auto matchingDragSafety(QApplication& application) -> int
     application.processEvents();
     end = drag(QPoint(0, -25));
     save();
-    const auto pendingSaved = commits == 1 && setup.feedChain && setup.feedChain->balun
-        && setup.feedChain->balun->lossDb == 0.25 && setup.feedChain->match == chain.match;
+    const auto savedBalun = [&] {
+        auto saved = chain;
+        necwb::model::findBalun(saved)->lossDb = 0.25;
+        return saved.match;
+    };
+    const auto pendingSaved = commits == 1 && setup.feedChain
+        && necwb::model::findBalun(*setup.feedChain)
+        && necwb::model::findBalun(*setup.feedChain)->lossDb == 0.25
+        && setup.feedChain->match == savedBalun();
     QTest::keyClick(chart, Qt::Key_Escape);
     QTest::mouseRelease(chart, Qt::LeftButton, {}, end);
     application.processEvents();
@@ -2856,7 +2864,7 @@ auto matchingDragSafety(QApplication& application) -> int
     // Values finer than the Feed page's boxes show: the chain and the deck keep them exactly,
     // through Escape, a drag back to the press, and an edit of another field.
     auto precise = chain;
-    precise.balun = necwb::model::FeedBalun{4.37123, 30.125, necwb::model::BalunPlace::Feedpoint};
+    *necwb::model::findBalun(precise) = necwb::model::makeBalun(4.37123, 30.125);
     necwb::model::FeedLine custom;
     custom.type = necwb::model::CustomLineType;
     custom.lengthMeters = 7.0;
@@ -2868,7 +2876,12 @@ auto matchingDragSafety(QApplication& application) -> int
     const auto deckBefore = deckText;
     // The chain as the deck says it, its parts to the digits written.
     const auto parsed = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
-    const auto parsedExact = parsed && parsed->balun == precise.balun && parsed->line == precise.line;
+    const auto sameBalun = [](const necwb::model::FeedChain& first, const necwb::model::FeedChain& second) {
+        const auto* a = necwb::model::findBalun(first);
+        const auto* b = necwb::model::findBalun(second);
+        return a && b && *a == *b;
+    };
+    const auto parsedExact = parsed && sameBalun(*parsed, precise) && parsed->line == precise.line;
     if (parsed) precise = *parsed;
     reset(precise);
     end = drag(QPoint(0, -25));
@@ -2890,7 +2903,7 @@ auto matchingDragSafety(QApplication& application) -> int
     };
     QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
     application.processEvents();
-    const auto preciseDragged = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+    const auto preciseDragged = commits == 1 && setup.feedChain && sameBalun(*setup.feedChain, precise)
         && setup.feedChain->line == precise.line && changedLines() == 1
         && deckText.find("loss=30.125dB") != std::string::npos;
     // Another field edited on the Feed page: only its line changes.
@@ -2900,7 +2913,7 @@ auto matchingDragSafety(QApplication& application) -> int
     if (length == nullptr) return NECWB_SMOKE_FAILURE("feed line length field");
     length->setValue(length->value() + 1.0);
     editor.flush();
-    const auto preciseEdit = commits == 1 && setup.feedChain && setup.feedChain->balun == precise.balun
+    const auto preciseEdit = commits == 1 && setup.feedChain && sameBalun(*setup.feedChain, precise)
         && setup.feedChain->match == precise.match
         && setup.feedChain->line->characteristicImpedanceOhms == custom.characteristicImpedanceOhms
         && setup.feedChain->line->velocityFactor == custom.velocityFactor
@@ -2991,8 +3004,9 @@ auto matchingNetworkPage(QApplication& application) -> int
         && list->currentRow() == 0 && feedRow->text(1) == QStringLiteral("2-part match");
     // The shunt C to the radio end, then removed.
     list->setCurrentRow(1);
-    place->setCurrentIndex(1);
-    Q_EMIT place->activated(1);
+    const auto radioEnd = place->findData(static_cast<int>(necwb::model::MatchPlace::Radio));
+    place->setCurrentIndex(radioEnd);
+    Q_EMIT place->activated(radioEnd);
     application.processEvents();
     const auto atRadio = text().contains(QStringLiteral("match radio shunt-c 150pF q=400"))
         && feedRow->text(1) == QStringLiteral("1-part match · 1-part match at radio");
@@ -3009,6 +3023,180 @@ auto matchingNetworkPage(QApplication& application) -> int
         std::fprintf(stderr, "matching page %s failed: row \"%s\" deck:\n%s\n", name,
             qUtf8Printable(feedRow->text(1)), qUtf8Printable(text()));
         return NECWB_SMOKE_FAILURE("matching network page");
+    }
+    return 0;
+}
+
+// Parts along the line on the Feed page, wired as in the main window (each commit is written to
+// the deck and read back): an edit of another field leaves them, and the balun's place among the
+// parts, exactly as written; a part's At can be set to a distance along the line, which shows
+// how far it is from the radio; a part past the line's end is warned about until the line is
+// long enough.
+auto feedPositions(QApplication& application) -> int
+{
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    const std::string original = "CM positions\n"
+                                 "CM NECWB feed line RG-213 length=66ft\n"
+                                 "CM NECWB match feedpoint series-l 1.2uH\n"
+                                 "CM NECWB match feedpoint balun 4:1 loss=0.2dB\n"
+                                 "CM NECWB match feedpoint shunt-c 47pF\n"
+                                 "CM NECWB match 12.5ft open-stub RG-213 length=2.4ft\n"
+                                 "CM NECWB match 80ft shunt-c 120pF\n"
+                                 "CE\nEN\n";
+    auto deckText = original;
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    reread();
+    auto commits = 0;
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        ++commits;
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        reread();
+        editor.setData(setup);
+    });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    auto* warning = editor.findChild<QLabel*>(QStringLiteral("feedWarning"));
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    auto* place = editor.findChild<QComboBox*>(QStringLiteral("matchPlace"));
+    auto* distance = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
+    auto* note = editor.findChild<QLabel*>(QStringLiteral("matchDistanceNote"));
+    if (warning == nullptr || length == nullptr || list == nullptr || place == nullptr
+        || distance == nullptr || note == nullptr)
+        return NECWB_SMOKE_FAILURE("feed position fields");
+
+    editor.flush();
+    const auto untouched = commits == 0 && deckText == original && list->count() == 4
+        && warning->isVisible()
+        && warning->text() == QStringLiteral("Shunt C at 80 ft is past the end of the 66 ft line: "
+                                             "worked out at 66 ft");
+    // The line made longer: only its line changes, and the warning goes.
+    length->setValue(100.0);
+    editor.flush();
+    auto expected = original;
+    expected.replace(expected.find("length=66ft"), 11, "length=100ft");
+    const auto lengthened = commits == 1 && deckText == expected && !warning->isVisible();
+    // The series L moved along the line: it leaves the feedpoint end, and the balun stays ahead
+    // of the shunt C it was ahead of.
+    list->setCurrentRow(0);
+    const auto along = place->findData(static_cast<int>(necwb::model::MatchPlace::Along));
+    place->setCurrentIndex(along);
+    Q_EMIT place->activated(along);
+    application.processEvents();
+    distance->setValue(30.0);
+    Q_EMIT distance->editingFinished();
+    application.processEvents();
+    const auto movedText = "CM positions\n"
+                           "CM NECWB feed line RG-213 length=100ft\n"
+                           "CM NECWB match feedpoint balun 4:1 loss=0.2dB\n"
+                           "CM NECWB match feedpoint shunt-c 47pF\n"
+                           "CM NECWB match 12.5ft open-stub RG-213 length=2.4ft\n"
+                           "CM NECWB match 80ft shunt-c 120pF\n"
+                           "CM NECWB match 30ft series-l 1.2uH\n"
+                           "CE\nEN\n";
+    const auto moved = commits == 3 && deckText == movedText && distance->isVisible()
+        && note->text() == QStringLiteral("70 ft from the radio");
+    // Its electrical order: the balun still ahead of the shunt C at the feedpoint end.
+    const auto order = setup.feedChain ? necwb::analysis::electricalSequence(*setup.feedChain)
+                                       : std::vector<necwb::analysis::ChainStep>{};
+    const auto kindAt = [&](std::size_t at) {
+        return at < order.size() && order[at].kind == necwb::analysis::ChainStep::Kind::Part
+            ? std::optional{setup.feedChain->match[order[at].index].kind} : std::nullopt;
+    };
+    const auto ordered = kindAt(0) == necwb::model::MatchKind::Balun
+        && kindAt(1) == necwb::model::MatchKind::ShuntCapacitor;
+    // Without a line the parts along it stay as written, and the page says where they go.
+    auto* line = editor.findChild<QComboBox*>(QStringLiteral("feedLine"));
+    if (line == nullptr) return NECWB_SMOKE_FAILURE("feed line field");
+    line->setCurrentIndex(0);
+    Q_EMIT line->activated(0);
+    application.processEvents();
+    const auto collapsed = deckText.find("CM NECWB match 30ft series-l 1.2uH") != std::string::npos
+        && deckText.find("feed line") == std::string::npos && warning->isVisible()
+        && warning->text().contains(QStringLiteral("has no line to sit on"))
+        && note->text().startsWith(QStringLiteral("No line"));
+
+    const std::array checks{std::pair{"untouched", untouched}, std::pair{"lengthened", lengthened},
+        std::pair{"moved along", moved}, std::pair{"balun order", ordered},
+        std::pair{"line removed", collapsed}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed positions %s failed (%d commits, warning \"%s\", note \"%s\"):\n%s\n",
+            name, commits, qUtf8Printable(warning->text()), qUtf8Printable(note->text()),
+            deckText.c_str());
+        return NECWB_SMOKE_FAILURE("feed positions");
+    }
+    return 0;
+}
+
+// Distances along the line through a change of display unit: the balun's and a match part's
+// distance, edited and written, show converted from what they are now, back again, and stay
+// exactly as written through an edit of another field.
+auto feedDistanceUnits(QApplication& application) -> int
+{
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Meter);
+    std::string deckText = "CM units\n"
+                           "CM NECWB feed line RG-213 length=20m\n"
+                           "CM NECWB match 3m balun 4:1\n"
+                           "CM NECWB match 5m shunt-c 47pF\n"
+                           "CE\nEN\n";
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    reread();
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        reread();
+        editor.setData(setup);
+    });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    auto* balun = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedBalunDistance"));
+    auto* part = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    if (balun == nullptr || part == nullptr || length == nullptr || list == nullptr)
+        return NECWB_SMOKE_FAILURE("feed distance fields");
+    const auto near = [](double value, double expected) { return std::abs(value - expected) < 0.002; };
+    const auto has = [&deckText](const char* line) { return deckText.find(line) != std::string::npos; };
+
+    balun->setValue(6.0);
+    Q_EMIT balun->editingFinished();
+    list->setCurrentRow(0);
+    part->setValue(7.0);
+    Q_EMIT part->editingFinished();
+    application.processEvents();
+    const auto written = has("CM NECWB match 6m balun 4:1\n") && has("CM NECWB match 7m shunt-c 47pF\n");
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    application.processEvents();
+    const auto inFeet = near(balun->value(), 19.685) && near(part->value(), 22.966);
+    editor.setLengthUnit(necwb::model::LengthUnit::Meter);
+    application.processEvents();
+    const auto inMeters = near(balun->value(), 6.0) && near(part->value(), 7.0);
+    // In feet again, the line made longer: only its line changes.
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    length->setValue(length->value() + 10.0);
+    editor.flush();
+    const auto kept = has("CM NECWB match 6m balun 4:1\n") && has("CM NECWB match 7m shunt-c 47pF\n")
+        && !has("length=20m");
+
+    const std::array checks{std::pair{"written", written}, std::pair{"shown in feet", inFeet},
+        std::pair{"shown in meters", inMeters}, std::pair{"kept", kept}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed distance units %s failed (balun %g, part %g):\n%s\n", name,
+            balun->value(), part->value(), deckText.c_str());
+        return NECWB_SMOKE_FAILURE("feed distance units");
     }
     return 0;
 }
@@ -3184,6 +3372,8 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"feed system page", &feedSystemPage},
         {"matching path and drag", &matchingPathAndDrag},
         {"matching drag safety", &matchingDragSafety},
+        {"feed positions", &feedPositions},
+        {"feed distance units", &feedDistanceUnits},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},
