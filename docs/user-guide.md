@@ -707,10 +707,19 @@ before the balun and one just after it are different circuits.
   the chart, with no drag under way) clears the selection on both.
 
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
-drawn part by part from the feedpoint impedance to the radio's: the line and the balun in
-grey, each other part in orange, every part with its label from the Feed page. Click a part's
+drawn part by part from the feedpoint impedance (marked **ANT**) to the radio's (**RADIO**),
+each part with its label from the Feed page and a small arrowhead at its radio end. Each
+family has its own colour, the same on the chart, the network strip and the Feed page's
+rows: the main line blue-grey, a balun or transformer plum, an inductor olive, a capacitor
+ochre, a resistor brown, a stub teal, and a series line blue-grey and dashed. A dark theme
+uses lighter shades of the same. The labels carry the meaning, so the colours are never the
+only cue. Pointing at a part lights its path; pointing at any slice of the main line lights
+them all. Click a part's
 path or label to select it (here and on the Feed page; clicking again where parts overlap
-goes to the next one); a click selects and changes nothing. Only the selected part shows its
+goes to the next one); a click selects and changes nothing. The selected part is drawn
+heavier inside a white outline, and the readout adds a line for it: the impedance going in
+on its antenna side, coming out on its radio side, and the power it loses
+(`C3 · 45.6 − j71.6 Ω → 16.1 − j47.8 Ω · loss 0.00 dB`). Only the selected part shows its
 handles, and the tooltip says which one is under the pointer:
 
 - a **circle** at its radio-side end, for its value: a series part slides along its
@@ -742,6 +751,19 @@ solve arriving during it does not move the part. What a drag writes is rounded: 
 a line's length to 0.01 ft (or 0.001 m, in the unit it is written in), a value to 4
 significant digits, and the chart works with that rounded value too. A value typed on the
 Feed page is kept exactly as typed.
+
+Under the chart, the **network strip** shows the feed system in one line, from the antenna to
+the radio: `ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO`. Each
+part is a chip with its colour and label; the lengths between them are the main line's
+slices. Point at a chip to light its path on the chart, and click it to select it, here, on
+the chart and on the Feed page. That reaches parts whose paths sit on top of each other or
+have no length to click, such as a stub of length 0. With a chip focused, **←** and **→**
+select the part before or after it, and **Esc** clears the selection. A long network or a
+narrow window scrolls the strip sideways (the wheel, or **‹** **›** at its ends), keeping the
+selected chip in view; it never takes a second line. The strip's button in the chart's
+controls (three small squares) hides or shows it, remembered between sessions; with no feed
+system there is neither strip nor button. **Export ▾ Image…** adds the same line as a
+caption under the chart, cut short with … where it is wider than the image.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
 antenna toward the radio; a place is `feedpoint`, `radio`, or a distance such as `10ft` or

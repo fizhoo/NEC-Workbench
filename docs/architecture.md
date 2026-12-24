@@ -187,7 +187,15 @@ state while another is shown. The collapsible results column is on the right. Th
   either side (the chart takes Escape from the view's Back shortcut only while something is
   selected); a drag on the chart selects the part it changed (`model::changedPart`). The page
   previews each change and commits one source edit when a field is left, a choice is made or
-  editing pauses. The Smith chart draws `chainPath` at At:; only the selected part shows its
+  editing pauses. The Smith chart draws `chainPath` at At:, each part in its family's colour
+  (`ui/analysis/FeedPartStyle`: a light and a dark set, chosen by the chart's own Base, which
+  the colours follow as it changes) with its label, an arrowhead at its radio end, and ANT and
+  RADIO at the path's ends. Under it, `NetworkStrip` shows the network in one line from
+  `networkRows`, a chip per part. Hovering a chip lights its path; clicking one selects it by
+  id, as a click on the chart does. The strip never takes a second line, scrolling sideways
+  instead, and its toggle collapses it to nothing. Image export adds the strip's text as a
+  caption, and the readout a line for the selected part (Z in, Z out, its loss). Only the
+  selected part shows its
   handles, a value circle at its end and, along the line, a position square at its start (the
   value's wins where they overlap, Shift the position's). `SmithChartView` snapshots the chain,
   the impedance before the part, the frequency and, for a position, the part's track when a

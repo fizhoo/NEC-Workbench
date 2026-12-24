@@ -243,6 +243,10 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/SolverRun.h
         src/ui/analysis/SmithChartWidget.cpp
         src/ui/analysis/SmithChartWidget.h
+        src/ui/analysis/FeedPartStyle.cpp
+        src/ui/analysis/FeedPartStyle.h
+        src/ui/analysis/NetworkStrip.cpp
+        src/ui/analysis/NetworkStrip.h
         src/ui/analysis/ChainEdit.h
         src/ui/analysis/SmithChartView.cpp
         src/ui/analysis/SmithChartView.h

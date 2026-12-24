@@ -22,6 +22,7 @@ class QToolButton;
 
 namespace necwb::ui {
 
+class NetworkStrip;
 class SmithChartWidget;
 
 // The feedpoint impedance of the shown solve on an impedance Smith chart normalized to the
@@ -76,8 +77,13 @@ public:
     // every frequency.
     void setExportedCallback(std::function<void(const QString& note)> callback);
     // The chart as Image… saves it, at its zoom: the last full run in range, without live
-    // points or their readout.
+    // points or their readout; with a feed system, a caption line under it with the network.
     [[nodiscard]] auto exportedImage() const -> QPixmap;
+
+protected:
+    // The family colours follow the chart's own palette (light or dark), which an application
+    // style sheet can keep from following this view's.
+    auto eventFilter(QObject* watched, QEvent* event) -> bool override;
 
 private:
     struct RangeChoice {
@@ -99,6 +105,12 @@ private:
     void pathDragged(int part, PathHandle handle, std::optional<std::complex<double>> target,
         ChainEditStage stage);
     void pathClicked(std::optional<int> part);
+    // A part or the main line picked on the chart or the strip: selected here, then on the Feed
+    // page.
+    void picked(model::FeedSelection selection);
+    // The paths of what the strip's pointer is over, highlighted on the chart.
+    void refreshHighlight();
+    void refreshStrip();
     // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
     // as all until a solve reaches it again.
     void refreshRanges();
@@ -124,6 +136,8 @@ private:
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
     model::FeedSelection selection_;
+    // What the pointer is over on the network strip.
+    model::FeedSelection stripHovered_;
     // A drag under way: the part, its handle, and what it began with.
     struct Drag {
         std::uint64_t id{};
@@ -163,6 +177,9 @@ private:
     QAction* removeMeasured_{};
     QComboBox* swrCircle_{};
     SmithChartWidget* chart_{};
+    NetworkStrip* strip_{};
+    // Shows or collapses the strip; shown only with a feed system.
+    QToolButton* networkToggle_{};
 };
 
 }

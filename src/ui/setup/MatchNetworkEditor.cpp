@@ -1,5 +1,7 @@
 #include "ui/setup/MatchNetworkEditor.h"
 
+#include "ui/analysis/FeedPartStyle.h"
+
 #include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -11,6 +13,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPixmap>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QScrollBar>
@@ -131,6 +134,26 @@ auto matchElementText(const model::MatchElement& element, std::optional<bool> in
                 .arg(QString::fromUtf8(kind.unit));
     if (element.q) text += QObject::tr(" · Q %1").arg(*element.q, 0, 'g', 5);
     return text;
+}
+
+auto matchElementValueText(const model::MatchElement& element) -> QString
+{
+    if (model::isLineElement(element.kind)) return lengthText(element.line, std::nullopt);
+    if (element.kind == MatchKind::Balun || element.kind == MatchKind::Transformer)
+        return QStringLiteral("%1:1").arg(element.value, 0, 'g', 6);
+    const auto& kind = info(element.kind);
+    return QStringLiteral("%1%2").arg(element.value / kind.scale, 0, 'g', 5)
+        .arg(QString::fromUtf8(kind.unit));
+}
+
+auto matchElementPlaceText(const model::MatchElement& element, std::optional<bool> inFeet) -> QString
+{
+    if (element.place == model::MatchPlace::Along) {
+        return QObject::tr("at %1").arg(
+            lengthText(element.distanceMeters, inFeet.value_or(element.distanceInFeet)));
+    }
+    return element.place == model::MatchPlace::Radio ? QObject::tr("at the radio end")
+                                                     : QObject::tr("at the feedpoint end");
 }
 
 MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
@@ -499,6 +522,12 @@ auto MatchNetworkEditor::rowText(const analysis::NetworkRow& row) const -> QStri
             placeText(element, feet_), row.warning.empty() ? QString{} : QStringLiteral(" ⚠"));
 }
 
+void MatchNetworkEditor::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && list_ && !updating_) showRows();
+}
+
 void MatchNetworkEditor::showRows()
 {
     // Every length on the page in the app's unit; the parts keep the unit each is written in.
@@ -509,10 +538,25 @@ void MatchNetworkEditor::showRows()
     list_->clear();
     auto current = -1;
     const auto warningColor = QColor(0xc0, 0x39, 0x2b);
+    // Each row's family swatch, as the Smith chart and the network strip colour it; the ends get
+    // a blank one so every row's text starts in the same place.
+    const auto swatchSize = list_->fontMetrics().height() - 4;
+    list_->setIconSize(QSize(swatchSize, swatchSize));
+    QPixmap blank(swatchSize, swatchSize);
+    blank.fill(Qt::transparent);
     for (std::size_t index = 0; index < rows_.size(); ++index) {
         const auto& row = rows_[index];
         auto* item = new QListWidgetItem(rowText(row), list_);
         using Kind = analysis::NetworkRow::Kind;
+        item->setIcon(row.kind == Kind::Part
+                ? familySwatch(partFamily(chain_.match[row.index].kind), list_->palette(), swatchSize)
+                : row.kind == Kind::Slice
+                ? familySwatch(PartFamily::MainLine, list_->palette(), swatchSize)
+                : QIcon(blank));
+        item->setData(Qt::UserRole + 1, row.kind == Kind::Part
+                ? QVariant(static_cast<int>(partFamily(chain_.match[row.index].kind)))
+                : row.kind == Kind::Slice ? QVariant(static_cast<int>(PartFamily::MainLine))
+                                          : QVariant{});
         if (row.kind == Kind::Antenna || row.kind == Kind::Radio) {
             auto bold = item->font();
             bold.setBold(true);

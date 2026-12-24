@@ -4,7 +4,10 @@
 #include "analysis/HistoricalOverlayCompatibility.h"
 #include "analysis/MatchNetwork.h"
 #include "analysis/SmithChart.h"
+#include "analysis/TwoPort.h"
 #include "ui/DisplayFormat.h"
+#include "ui/analysis/FeedPartStyle.h"
+#include "ui/analysis/NetworkStrip.h"
 #include "ui/analysis/SmithChartWidget.h"
 
 #include <QActionGroup>
@@ -12,11 +15,13 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QMenu>
+#include <QPainter>
 #include <QPushButton>
 #include <QSettings>
 #include <QTextStream>
@@ -35,6 +40,7 @@ namespace necwb::ui {
 namespace {
 
 const auto SwrCircleKey = QStringLiteral("results/smithSwrCircle");
+const auto NetworkStripKey = QStringLiteral("results/smithNetworkStrip");
 // The range combo's entries: every frequency, a band by name, the custom range, and the entry
 // that asks for one.
 const auto AllKey = QString{};
@@ -163,6 +169,26 @@ SmithChartView::SmithChartView(QWidget* parent)
     controls->addWidget(fit_);
     controls->addWidget(swrCircle_);
     controls->addWidget(measuredButton_);
+    // The network strip under the chart, shown or collapsed to nothing; there only with a feed
+    // system.
+    networkToggle_ = new QToolButton(this);
+    networkToggle_->setObjectName(QStringLiteral("smithNetworkToggle"));
+    // An icon only, so the row of controls is no wider for it.
+    networkToggle_->setText(tr("Network"));
+    networkToggle_->setAccessibleName(tr("Network strip"));
+    networkToggle_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    {
+        const auto height = fontMetrics().height() - 2;
+        const auto icon = networkStripIcon(palette(), height);
+        networkToggle_->setIcon(icon);
+        networkToggle_->setIconSize(icon.availableSizes().value(0, QSize(height * 2, height)));
+    }
+    networkToggle_->setCheckable(true);
+    networkToggle_->setAutoRaise(true);
+    networkToggle_->setToolTip(tr("Network strip: the feed system in one line under the chart; "
+                                  "hover a part to find its path, click it to select it"));
+    networkToggle_->setChecked(QSettings{}.value(NetworkStripKey, true).toBool());
+    controls->addWidget(networkToggle_);
     controls->addStretch();
     controls->addWidget(exportButton);
     chart_ = new SmithChartWidget(this);
@@ -171,8 +197,24 @@ SmithChartView::SmithChartView(QWidget* parent)
                           "then drag its circle to change its value or its square to move it "
                           "along the line; Esc clears the selection. Wheel to zoom, drag to pan, "
                           "double-click to fit."));
+    chart_->installEventFilter(this);
+    strip_ = new NetworkStrip(this);
     layout->addWidget(controlRow);
     layout->addWidget(chart_, 1);
+    layout->addWidget(strip_);
+    strip_->setSelectedCallback([this](model::FeedSelection selection) { picked(selection); });
+    strip_->setHoveredCallback([this](model::FeedSelection selection) {
+        stripHovered_ = selection;
+        refreshHighlight();
+    });
+    connect(networkToggle_, &QToolButton::toggled, this, [this](bool shown) {
+        QSettings{}.setValue(NetworkStripKey, shown);
+        if (!shown) {
+            stripHovered_ = {};
+            refreshHighlight();
+        }
+        refreshStrip();
+    });
 
     const auto saved = QSettings{}.value(SwrCircleKey, 2.0).toDouble();
     swrCircle_->setCurrentIndex(std::max(0, swrCircle_->findData(saved)));
@@ -206,6 +248,7 @@ SmithChartView::SmithChartView(QWidget* parent)
     connect(exportData, &QAction::triggered, this, &SmithChartView::exportData);
     refreshPlaneControls();
     refreshSources();
+    refreshStrip();
 }
 
 void SmithChartView::setResults(ResultData::Pointer data, const QString& /*runDirectory*/)
@@ -270,7 +313,41 @@ void SmithChartView::setFeedPlanes(analysis::FeedPlanes planes)
 {
     feed_ = std::move(planes);
     refreshPlaneControls();
+    refreshStrip();
     refreshSources();
+}
+
+void SmithChartView::refreshStrip()
+{
+    strip_->setChain(feed_.hasChain() ? feed_.chain : std::nullopt);
+    strip_->setSelection(selection_);
+    networkToggle_->setVisible(feed_.hasChain());
+    strip_->setVisible(feed_.hasChain() && networkToggle_->isChecked() && !strip_->isEmpty());
+}
+
+void SmithChartView::refreshHighlight()
+{
+    std::vector<int> parts;
+    if (feed_.chain && stripHovered_.kind != model::FeedSelection::Kind::None) {
+        for (std::size_t index = 0; index < path_.size(); ++index) {
+            const auto& step = path_[index].step;
+            const auto lit = step.kind == analysis::ChainStep::Kind::Slice
+                ? stripHovered_.kind == model::FeedSelection::Kind::MainLine
+                : step.index < feed_.chain->match.size()
+                    && stripHovered_ == model::FeedSelection::part(feed_.chain->match[step.index].id);
+            if (lit) parts.push_back(static_cast<int>(index));
+        }
+    }
+    chart_->setHighlightedParts(std::move(parts));
+}
+
+auto SmithChartView::eventFilter(QObject* watched, QEvent* event) -> bool
+{
+    if (watched == chart_ && event->type() == QEvent::PaletteChange) {
+        refreshPath();
+        networkToggle_->setIcon(networkStripIcon(chart_->palette(), networkToggle_->iconSize().height()));
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void SmithChartView::setFeedSelection(model::FeedSelection selection)
@@ -278,6 +355,7 @@ void SmithChartView::setFeedSelection(model::FeedSelection selection)
     if (selection == selection_) return;
     selection_ = selection;
     chart_->setHasSelection(selection_.kind != model::FeedSelection::Kind::None);
+    strip_->setSelection(selection_);
     refreshPath();
 }
 
@@ -363,7 +441,26 @@ void SmithChartView::setExportedCallback(std::function<void(const QString&)> cal
 
 auto SmithChartView::exportedImage() const -> QPixmap
 {
-    return chart_->exportImage();
+    auto image = chart_->exportImage();
+    if (!feed_.hasChain() || strip_->isEmpty()) return image;
+    // One caption line under the chart with the network, elided to the chart's width.
+    const auto ratio = image.devicePixelRatio();
+    const auto logicalWidth = image.width() / ratio;
+    const auto metrics = chart_->fontMetrics();
+    const auto lineHeight = metrics.height() + 8;
+    QPixmap captioned(image.width(), image.height() + static_cast<int>(std::ceil(lineHeight * ratio)));
+    captioned.setDevicePixelRatio(ratio);
+    captioned.fill(chart_->palette().color(QPalette::Base));
+    QPainter painter(&captioned);
+    painter.drawPixmap(0, 0, image);
+    painter.setFont(chart_->font());
+    painter.setPen(chart_->palette().color(QPalette::Text));
+    const auto caption = metrics.elidedText(strip_->text(), Qt::ElideRight,
+        static_cast<int>(logicalWidth) - 12);
+    painter.drawText(QRectF(6, image.height() / ratio, logicalWidth - 12, lineHeight),
+        Qt::AlignLeft | Qt::AlignVCenter, caption);
+    painter.end();
+    return captioned;
 }
 
 void SmithChartView::refreshRanges()
@@ -584,6 +681,7 @@ void SmithChartView::refreshPath()
             *feedpoint);
     }
     std::vector<SmithPathPart> parts;
+    std::optional<SmithPartReadout> readout;
     const auto labels = path_.empty() ? std::vector<std::string>{} : model::partLabels(*feed_.chain);
     const auto lineName = feed_.chain && feed_.chain->line
             && feed_.chain->line->type != model::CustomLineType
@@ -602,6 +700,17 @@ void SmithChartView::refreshPath()
             ? selection_ == model::FeedSelection::part(match[segment.step.index].id)
             : selection_.kind == model::FeedSelection::Kind::MainLine;
         shown.lineName = lineName;
+        const auto family = part ? partFamily(match[segment.step.index].kind) : PartFamily::MainLine;
+        shown.color = familyColor(family, chart_->palette());
+        shown.style = familyPenStyle(family);
+        // The selected part's line in the readout: in, out and what it loses.
+        if (part && shown.selected && segment.impedances.size() >= 2) {
+            const auto network = analysis::chainStepTwoPort(*feed_.chain, segment.step,
+                selectedFrequencyMHz_, referenceImpedanceOhms_);
+            readout = SmithPartReadout{shown.label, segment.impedances.front(),
+                segment.impedances.back(),
+                network ? analysis::powerLossDb(*network, segment.impedances.front()) : std::nullopt};
+        }
         // The selected part along the line moves along it, where its track can be worked out.
         if (part && shown.selected && match[segment.step.index].place == model::MatchPlace::Along) {
             const auto& element = match[segment.step.index];
@@ -615,7 +724,12 @@ void SmithChartView::refreshPath()
         }
         parts.push_back(std::move(shown));
     }
-    chart_->setPath(std::move(parts));
+    // The path reaches the radio unless a part on the way cannot be worked out.
+    const auto complete = feed_.chain
+        && path_.size() == analysis::electricalSequence(*feed_.chain).size();
+    chart_->setPath(std::move(parts), complete);
+    chart_->setPartReadout(std::move(readout));
+    refreshHighlight();
 }
 
 auto SmithChartView::startDrag(int part, PathHandle handle) const -> std::optional<Drag>
@@ -708,6 +822,11 @@ void SmithChartView::pathClicked(std::optional<int> part)
         else if (step.index < feed_.chain->match.size())
             selection = model::FeedSelection::part(feed_.chain->match[step.index].id);
     }
+    picked(selection);
+}
+
+void SmithChartView::picked(model::FeedSelection selection)
+{
     if (selection == selection_) return;
     setFeedSelection(selection);
     if (feedSelected_) feedSelected_(selection);
