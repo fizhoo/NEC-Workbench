@@ -39,10 +39,10 @@ auto electricalSequence(const model::FeedChain& chain) -> std::vector<ChainStep>
     return steps;
 }
 
-auto networkRows(const model::FeedChain& chain) -> std::vector<NetworkRow>
+auto networkRows(const model::FeedChain& chain, std::optional<bool> inFeet) -> std::vector<NetworkRow>
 {
     const auto labels = model::partLabels(chain);
-    const auto warnings = model::partWarnings(chain);
+    const auto warnings = model::partWarnings(chain, inFeet);
     std::vector<NetworkRow> rows;
     const auto end = [](NetworkRow::Kind kind) {
         NetworkRow row;

@@ -663,6 +663,10 @@ cut into slices at the parts along it; they are worked out from the line and the
 cannot be edited themselves: selecting one selects the line, highlights all of it on the Smith
 chart and puts the cursor in **Length**.
 
+Every length and distance on the page, in the list and in the fields, is shown in the
+app's length unit; the deck keeps each one as written, in its own unit. The mouse wheel
+scrolls the page and changes a field only after you click into it.
+
 A distance is measured from the antenna along the feed line only: a series line in the
 network does not count. Under it the page shows how far the part is from the radio. The
 distance is kept as you set it whatever the line's length: a part past the line's end is

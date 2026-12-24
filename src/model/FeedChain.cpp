@@ -170,16 +170,16 @@ auto lengthText(double meters, bool feet) -> std::string
 
 }
 
-auto partWarnings(const FeedChain& chain) -> std::vector<PartWarning>
+auto partWarnings(const FeedChain& chain, std::optional<bool> inFeet) -> std::vector<PartWarning>
 {
     std::vector<PartWarning> warnings;
     const auto length = lineLength(chain);
-    const auto feet = chain.line && chain.line->lengthInFeet;
+    const auto feet = inFeet.value_or(chain.line && chain.line->lengthInFeet);
     for (std::size_t index = 0; index < chain.match.size(); ++index) {
         const auto& part = chain.match[index];
         if (part.place != MatchPlace::Along) continue;
         const auto at = std::string(partKindName(part.kind)) + " at "
-            + lengthText(part.distanceMeters, part.distanceInFeet);
+            + lengthText(part.distanceMeters, inFeet.value_or(part.distanceInFeet));
         if (length <= 0.0) {
             if (part.distanceMeters > 0.0 || !chain.line) {
                 const auto why = chain.line ? " is on a line of length 0" : " has no line to sit on";

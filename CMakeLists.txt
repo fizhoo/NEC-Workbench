@@ -187,6 +187,8 @@ if(NECWB_BUILD_GUI)
         src/ui/FlowLayout.cpp
         src/ui/FlowLayout.h
         src/ui/FrequencyStepping.cpp
+        src/ui/WheelGuard.cpp
+        src/ui/WheelGuard.h
         src/ui/FrequencyStepping.h
         src/ui/FileIo.h
         src/ui/ParameterFieldStyle.cpp

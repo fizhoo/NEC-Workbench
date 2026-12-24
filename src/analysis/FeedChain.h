@@ -48,7 +48,9 @@ struct NetworkRow {
     std::string label;
     std::string warning;
 };
-[[nodiscard]] auto networkRows(const model::FeedChain& chain) -> std::vector<NetworkRow>;
+// The warnings' lengths as written, or all in feet or all in meters (model::partWarnings).
+[[nodiscard]] auto networkRows(const model::FeedChain& chain,
+    std::optional<bool> inFeet = std::nullopt) -> std::vector<NetworkRow>;
 // One step at a frequency as a two-port, its effect scaled by fraction as matchElementTwoPort
 // does (a slice by its length, the balun's ratio as ratio^fraction and its loss by fraction).
 [[nodiscard]] auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step,

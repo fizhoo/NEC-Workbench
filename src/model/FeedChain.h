@@ -142,7 +142,10 @@ struct PartWarning {
     std::size_t index{};
     std::string message;
 };
-[[nodiscard]] auto partWarnings(const FeedChain& chain) -> std::vector<PartWarning>;
+// Lengths as each is written (the part's distance in its own unit, the line's in its own), or
+// all in feet or all in meters, as a page showing one length unit asks.
+[[nodiscard]] auto partWarnings(const FeedChain& chain, std::optional<bool> inFeet = std::nullopt)
+    -> std::vector<PartWarning>;
 // "Shunt C", "Balun": a part's kind as the warnings name it.
 [[nodiscard]] auto partKindName(MatchKind kind) -> std::string_view;
 

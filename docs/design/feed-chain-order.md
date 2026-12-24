@@ -639,3 +639,13 @@ MainWindow gets no new logic.
   ids, the selection following its part. After another change (Undo, a raw edit) a selected
   part that is gone hands the selection to the part now listed where it was, when it is of
   the same kind; else nothing is selected.
+- **One length unit on the page**: the list's slices, part places, stub and line lengths,
+  warnings, distance notes and the Length box all use the app's length unit
+  (`partWarnings`/`networkRows` take it); the deck keeps each value exactly, in the unit it
+  is written in. Model Check keeps the written units.
+- **Layout**: the page is a column (line form, heading, network block, note), so it asks for
+  the height they all take and the properties pane scrolls instead of squeezing the list into
+  its button row. (A form layout with a spanning network row understated its height for
+  width on narrow columns.)
+- **Wheel**: spin and combo boxes on the Feed page and the setup pages take the wheel only
+  with the keyboard focus (`ui/WheelGuard`), so scrolling the pane never edits a field.

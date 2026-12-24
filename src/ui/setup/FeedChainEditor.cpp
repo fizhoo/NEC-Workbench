@@ -1,5 +1,6 @@
 #include "ui/setup/FeedChainEditor.h"
 
+#include "ui/WheelGuard.h"
 #include "ui/setup/MatchNetworkEditor.h"
 
 #include <QCheckBox>
@@ -10,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPoint>
+#include <QVBoxLayout>
 #include <QSignalBlocker>
 #include <QTextDocument>
 
@@ -66,8 +68,13 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
 {
     setObjectName(QStringLiteral("feedChainPage"));
     hide();
-    form_ = new QFormLayout(this);
-    form_->setContentsMargins(6, 6, 6, 6);
+    // The line's form, then the network and the note, stacked: a column of blocks, so the page
+    // asks for the height they all take and the pane scrolls rather than squeezing them.
+    auto* page = new QVBoxLayout(this);
+    page->setContentsMargins(6, 6, 6, 6);
+    page->setSpacing(6);
+    form_ = new QFormLayout;
+    form_->setContentsMargins(0, 0, 0, 0);
     form_->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
@@ -121,9 +128,10 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     auto bold = heading->font();
     bold.setBold(true);
     heading->setFont(bold);
-    form_->addRow(heading);
+    page->addLayout(form_);
+    page->addWidget(heading);
     network_ = new MatchNetworkEditor(this);
-    form_->addRow(network_);
+    page->addWidget(network_);
     note_ = new QLabel(tr("Parts sit at either end of the line or at a distance along it, "
                           "measured from the antenna; ratios are antenna side : radio side. "
                           "Worked out after the solve, so changes need no new run; drag a part's "
@@ -132,7 +140,8 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     note_->setObjectName(QStringLiteral("feedNote"));
     note_->setWordWrap(true);
     note_->setStyleSheet(QStringLiteral("color: palette(mid);"));
-    form_->addRow(note_);
+    page->addWidget(note_);
+    page->addStretch(1);
 
     commitTimer_.setSingleShot(true);
     commitTimer_.setInterval(CommitDelayMs);
@@ -179,6 +188,8 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
         edited();
         commit();
     });
+    // The page scrolls in the properties pane: the wheel edits only the focused field.
+    guardWheel(this);
     showChain(std::nullopt);
 }
 

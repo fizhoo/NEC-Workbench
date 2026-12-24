@@ -65,16 +65,16 @@ auto lengthText(double meters, bool feet) -> QString
                 : QObject::tr("%1 m").arg(meters, 0, 'g', 4);
 }
 
-auto lengthText(const model::FeedLine& line) -> QString
+auto lengthText(const model::FeedLine& line, std::optional<bool> inFeet) -> QString
 {
-    return lengthText(line.lengthMeters, line.lengthInFeet);
+    return lengthText(line.lengthMeters, inFeet.value_or(line.lengthInFeet));
 }
 
-auto placeTip(const model::MatchElement& element) -> QString
+auto placeTip(const model::MatchElement& element, bool feet) -> QString
 {
     if (element.place == model::MatchPlace::Along) {
         return QObject::tr("At %1 from the antenna along the line")
-            .arg(lengthText(element.distanceMeters, element.distanceInFeet));
+            .arg(lengthText(element.distanceMeters, feet));
     }
     return element.place == model::MatchPlace::Radio ? QObject::tr("At the radio end")
                                                      : QObject::tr("At the feedpoint end");
@@ -103,21 +103,21 @@ auto toolButton(QWidget* parent, const char* name, const QString& text, const QS
     return button;
 }
 
-auto placeText(const model::MatchElement& element) -> QString
+auto placeText(const model::MatchElement& element, bool feet) -> QString
 {
     if (element.place == model::MatchPlace::Along)
-        return QObject::tr("at %1").arg(lengthText(element.distanceMeters, element.distanceInFeet));
+        return QObject::tr("at %1").arg(lengthText(element.distanceMeters, feet));
     return element.place == model::MatchPlace::Radio ? QObject::tr("Radio") : QObject::tr("Feedpoint");
 }
 
 }
 
-auto matchElementText(const model::MatchElement& element) -> QString
+auto matchElementText(const model::MatchElement& element, std::optional<bool> inFeet) -> QString
 {
     const auto& kind = info(element.kind);
     auto text = kindName(element.kind);
     if (model::isLineElement(element.kind))
-        return text + QStringLiteral(" ") + lengthText(element.line) + QStringLiteral(" ")
+        return text + QStringLiteral(" ") + lengthText(element.line, inFeet) + QStringLiteral(" ")
             + QString::fromStdString(element.line.type);
     if (element.kind == MatchKind::Balun) {
         text += QStringLiteral(" %1:1").arg(element.value, 0, 'g', 6);
@@ -457,13 +457,14 @@ auto MatchNetworkEditor::rowText(const analysis::NetworkRow& row) const -> QStri
     }
     const auto& element = chain_.match[row.index];
     return QStringLiteral("%1  %2 · %3%4")
-        .arg(QString::fromStdString(row.label).leftJustified(4), matchElementText(element),
-            placeText(element), row.warning.empty() ? QString{} : QStringLiteral(" ⚠"));
+        .arg(QString::fromStdString(row.label).leftJustified(4), matchElementText(element, feet_),
+            placeText(element, feet_), row.warning.empty() ? QString{} : QStringLiteral(" ⚠"));
 }
 
 void MatchNetworkEditor::showRows()
 {
-    rows_ = analysis::networkRows(chain_);
+    // Every length on the page in the app's unit; the parts keep the unit each is written in.
+    rows_ = analysis::networkRows(chain_, feet_);
     updating_ = true;
     const QSignalBlocker blocker(list_);
     const auto scroll = list_->verticalScrollBar() ? list_->verticalScrollBar()->value() : 0;
@@ -489,7 +490,7 @@ void MatchNetworkEditor::showRows()
                 current = static_cast<int>(index);
         } else {
             const auto& element = chain_.match[row.index];
-            item->setToolTip(row.warning.empty() ? placeTip(element) : QString::fromStdString(row.warning));
+            item->setToolTip(row.warning.empty() ? placeTip(element, feet_) : QString::fromStdString(row.warning));
             if (!row.warning.empty()) item->setForeground(warningColor);
             if (selection_.kind == model::FeedSelection::Kind::Part && element.id == selection_.id)
                 current = static_cast<int>(index);

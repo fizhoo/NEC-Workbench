@@ -229,7 +229,8 @@ row of controls that would otherwise widen a narrow view. Every picker of solved
 steps through `stepThroughFrequencies` (`ui/FrequencyStepping`): Up, Right and wheel-up go to
 the next higher frequency, and a focused picker keeps the arrows from a view's own shortcuts.
 The same file's `RuleStepSpinBox` gives the frequency form's Start, End and Step their step
-rules. The **bottom panel** (`BottomPanel`)
+rules. `guardWheel` (`ui/WheelGuard`) makes the spin and combo boxes of the setup and Feed
+pages take the wheel only with the keyboard focus, so the wheel scrolls the properties pane. The **bottom panel** (`BottomPanel`)
 along the bottom of the main window holds Problems, the Run log, Runs, and Raw output;
 `WorkbenchStatusBar` shows backend, the selected and loaded result frequencies, run state,
 and check counts as permanent fields; the model file is a normal field, which a temporary

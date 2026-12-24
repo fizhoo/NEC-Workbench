@@ -3438,6 +3438,149 @@ auto feedNetworkList(QApplication& application) -> int
     return 0;
 }
 
+// The Feed page in the main window at 1360x900, a part selected: the list, its button row and
+// the part's fields never overlap, the buttons take a click, and the pane scrolls to whatever
+// does not fit. The mouse wheel over a field without the focus scrolls the pane and changes
+// nothing; every length on the page is in the app's length unit.
+auto feedPageLayout(QApplication& application) -> int
+{
+    necwb::ui::MainWindow window;
+    auto* deck = window.findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("modelTree"));
+    QAction* check = nullptr;
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->text() == QStringLiteral("&Check Model")) check = action;
+    }
+    if (deck == nullptr || tree == nullptr || check == nullptr)
+        return NECWB_SMOKE_FAILURE("feed layout controls");
+    window.resize(1360, 900);
+    window.show();
+    const auto source = QStringLiteral(
+        "CM layout\nCM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+        "CM NECWB feed line RG-213 length=66ft\nCM NECWB match feedpoint series-l 1.2uH q=200\n"
+        "CM NECWB match 10ft open-stub RG-213 length=2.4ft\nCM NECWB match 25ft shunt-c 120pF\n"
+        "CM NECWB match radio transformer 2:1\n"
+        "CE\nGW 1 11 0 -5 10 0 5 10 .001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.1 0\nEN\n");
+    deck->setPlainText(source);
+    check->trigger();
+    application.processEvents();
+    auto* feedRow = tree->findItems(QStringLiteral("Feed"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+    if (feedRow == nullptr) return NECWB_SMOKE_FAILURE("feed row");
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    auto* page = window.findChild<QWidget*>(QStringLiteral("feedChainPage"));
+    auto* list = page ? page->findChild<QListWidget*>(QStringLiteral("matchList")) : nullptr;
+    auto* add = page ? page->findChild<QToolButton*>(QStringLiteral("matchAdd")) : nullptr;
+    auto* remove = page ? page->findChild<QToolButton*>(QStringLiteral("matchRemove")) : nullptr;
+    auto* up = page ? page->findChild<QToolButton*>(QStringLiteral("matchUp")) : nullptr;
+    auto* value = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("matchValue")) : nullptr;
+    auto* place = page ? page->findChild<QComboBox*>(QStringLiteral("matchPlace")) : nullptr;
+    auto* length = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength")) : nullptr;
+    auto* note = page ? page->findChild<QLabel*>(QStringLiteral("matchDistanceNote")) : nullptr;
+    QScrollArea* scroll = nullptr;
+    for (auto* parent = page ? page->parentWidget() : nullptr; parent && !scroll; parent = parent->parentWidget())
+        scroll = qobject_cast<QScrollArea*>(parent);
+    if (list == nullptr || add == nullptr || remove == nullptr || up == nullptr || value == nullptr
+        || place == nullptr || length == nullptr || note == nullptr || scroll == nullptr)
+        return NECWB_SMOKE_FAILURE("feed layout fields");
+    const auto rectIn = [page](const QWidget* widget) {
+        return QRect(widget->mapTo(page, QPoint{}), widget->size());
+    };
+
+    // The left column as narrow as it goes, where the form's rows wrap.
+    if (auto* split = window.findChild<QSplitter*>(QStringLiteral("workbenchSplit"))) {
+        auto sizes = split->sizes();
+        if (sizes.size() == 3) {
+            sizes[1] += sizes[0] - 1;
+            sizes[0] = 1;
+            split->setSizes(sizes);
+        }
+    }
+    application.processEvents();
+    // The balun selected: its fields below the button row, the row below the list.
+    selectPart(list, QStringLiteral("B2"));
+    application.processEvents();
+    const auto listRect = rectIn(list);
+    const auto buttonsApart = !rectIn(add).intersects(listRect) && !rectIn(remove).intersects(listRect)
+        && !rectIn(up).intersects(listRect) && rectIn(add).top() >= listRect.bottom()
+        && rectIn(value).top() >= rectIn(add).bottom() && rectIn(place).top() >= rectIn(add).bottom()
+        && value->isVisible() && value->height() >= value->minimumSizeHint().height()
+        && list->height() <= 12 * (list->fontMetrics().height() + 8);
+    // The pane scrolls rather than squeezing the page.
+    const auto fits = page->height() >= page->minimumSizeHint().height();
+    // A click on − (the balun selected) reaches the button: the balun goes.
+    scroll->ensureWidgetVisible(remove);
+    application.processEvents();
+    const auto centre = remove->rect().center();
+    const auto clickable = window.childAt(remove->mapTo(&window, centre)) == remove;
+
+    // The wheel over the ratio without the focus changes nothing and writes nothing; it scrolls
+    // the pane instead when there is anything to scroll.
+    window.activateWindow();
+    list->setFocus();
+    application.processEvents();
+    const auto ratio = value->value();
+    const auto deckBefore = deck->toPlainText();
+    const auto modifiedBefore = deck->document()->isModified();
+    const auto wheel = [&application](QWidget* widget, int delta) {
+        const QPointF at(widget->width() / 2.0, widget->height() / 2.0);
+        QWheelEvent event(at, widget->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton,
+            Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(widget, &event);
+        application.processEvents();
+    };
+    for (auto turn = 0; turn < 5; ++turn) {
+        wheel(value, -120);
+        wheel(place, -120);
+        wheel(length, -120);
+    }
+    QTest::qWait(900);
+    const auto wheelInert = value->value() == ratio && deck->toPlainText() == deckBefore
+        && deck->document()->isModified() == modifiedBefore
+        && place->currentData().toInt() == static_cast<int>(necwb::model::MatchPlace::Feedpoint);
+    // With the focus, the wheel still steps the box.
+    value->setFocus();
+    application.processEvents();
+    const auto focusedSteps = !value->hasFocus() || [&] {
+        wheel(value, 120);
+        return value->value() != ratio;
+    }();
+
+    // Every length in the app's unit, meters here: the line's 66 ft, the slices and the stub's
+    // distance; the deck keeps feet.
+    const auto meters = std::abs(length->value() - 20.117) < 0.001 && length->suffix() == QStringLiteral(" m");
+    auto rowsInMeters = true;
+    for (auto row = 0; row < list->count(); ++row) {
+        const auto text = list->item(row)->text();
+        if (text.contains(QStringLiteral(" ft"))) rowsInMeters = false;
+    }
+    selectPart(list, QStringLiteral("OS3"));
+    const auto unitShown = meters && rowsInMeters
+        && networkRow(list, QStringLiteral("OS3")) >= 0
+        && list->item(networkRow(list, QStringLiteral("OS3")))->text().contains(QStringLiteral("at 3.048 m"))
+        && note->text().endsWith(QStringLiteral(" m from the radio"))
+        && deck->toPlainText().contains(QStringLiteral("length=66ft"))
+        && deck->toPlainText().contains(QStringLiteral("match 10ft open-stub"));
+
+    const std::array checks{std::pair{"buttons apart from the list", buttonsApart},
+        std::pair{"page not squeezed", fits}, std::pair{"buttons clickable", clickable},
+        std::pair{"wheel changes nothing", wheelInert}, std::pair{"wheel steps a focused box", focusedSteps},
+        std::pair{"one length unit", unitShown}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        QStringList rows;
+        for (auto row = 0; row < list->count(); ++row) rows.push_back(list->item(row)->text());
+        std::fprintf(stderr, "feed page layout %s failed: list %d,%d %dx%d add %d,%d page %d (min %d) "
+                             "value %g length %g%s rows:\n%s\nnote \"%s\"\n",
+            name, rectIn(list).x(), rectIn(list).y(), list->width(), list->height(), rectIn(add).x(),
+            rectIn(add).y(), page->height(), page->minimumSizeHint().height(), value->value(),
+            length->value(), qUtf8Printable(length->suffix()), qUtf8Printable(rows.join(QLatin1Char('\n'))),
+            qUtf8Printable(note->text()));
+        return NECWB_SMOKE_FAILURE("feed page layout");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -3612,6 +3755,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"feed positions", &feedPositions},
         {"feed distance units", &feedDistanceUnits},
         {"feed network list", &feedNetworkList},
+        {"feed page layout", &feedPageLayout},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},

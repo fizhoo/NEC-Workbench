@@ -21,8 +21,10 @@ class QToolButton;
 
 namespace necwb::ui {
 
-// "Shunt C 120 pF · Q 500", "Series line 3.2 m RG-213", "Balun 4:1 · 0.2 dB".
-[[nodiscard]] auto matchElementText(const model::MatchElement& element) -> QString;
+// "Shunt C 120 pF · Q 500", "Series line 3.2 m RG-213", "Balun 4:1 · 0.2 dB": a line's length
+// as written, or in feet or meters as asked.
+[[nodiscard]] auto matchElementText(const model::MatchElement& element,
+    std::optional<bool> inFeet = std::nullopt) -> QString;
 
 // The feed system's physical network on the Feed page: one list from the antenna to the radio
 // in electrical order, with ANTENNA and RADIO at its ends, every part (the balun among them)
