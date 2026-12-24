@@ -8,7 +8,9 @@
 #include "nec/FeedChainComment.h"
 #include "ui/setup/FeedChainEditor.h"
 
+#include <regex>
 #include <sstream>
+#include <string_view>
 
 namespace {
 
@@ -3235,9 +3237,19 @@ auto feedChartInteraction(QApplication& application) -> int
             count += first[index] != second[index] ? 1 : 0;
         return count;
     };
-    const auto oneStep = commits == 1 && changed(original) == 1
-        && lines(deckText)[3].starts_with("CM NECWB match 35") && lines(deckText)[3].ends_with("ft shunt-c 120pF")
-        && setup.feedChain && setup.feedChain->match[1].distanceInFeet;
+    // The pointer lands on whole pixels, so the drag ends within a pixel's worth of 35 ft; the
+    // deck has it rounded to 0.01 ft, and the chart shows that same distance.
+    const std::regex positionLine(R"(CM NECWB match (\d+(?:\.\d{1,2})?)ft shunt-c 120pF)");
+    std::smatch written;
+    const auto c3Line = lines(deckText).size() > 3 ? lines(deckText)[3] : std::string{};
+    const auto writtenFeet = std::regex_match(c3Line, written, positionLine)
+        ? std::stod(written[1].str()) : -1.0;
+    const auto* c3Read = setup.feedChain ? byValue(*setup.feedChain, MatchKind::ShuntCapacitor, 120.0e-12) : nullptr;
+    const auto oneStep = commits == 1 && changed(original) == 1 && std::abs(writtenFeet - 35.0) < 0.05
+        && c3Read && c3Read->distanceInFeet && std::abs(c3Read->distanceMeters / Foot - writtenFeet) < 1.0e-9
+        && std::abs(c3Distance() - writtenFeet) < 1.0e-9;
+    const auto oneStepState = QStringLiteral("commits %1, changed lines %2, C3's line \"%3\"")
+        .arg(commits).arg(changed(original)).arg(QString::fromStdString(c3Line));
     const auto afterFirst = deckText;
 
     // Past C4 at 40 ft: it stops there, nothing crosses; Escape puts back 35 ft and writes nothing.
@@ -3366,6 +3378,41 @@ auto feedChartInteraction(QApplication& application) -> int
     results.setFrequency(14.1);
     application.processEvents();
 
+    // C4's value dragged and released: written to 4 significant digits, and the chart works with
+    // that same value.
+    clickLabel(pathIndex(QStringLiteral("C4")));
+    const auto c4At = property("valueHandle").toPointF().toPoint();
+    QTest::mousePress(chart, Qt::LeftButton, {}, c4At);
+    QTest::mouseMove(chart, c4At + QPoint(0, -15));
+    QTest::mouseMove(chart, c4At + QPoint(0, -30));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, c4At + QPoint(0, -30));
+    application.processEvents();
+    const auto* c4Read = [&]() -> const necwb::model::MatchElement* {
+        if (!setup.feedChain) return nullptr;
+        const auto found = std::ranges::find_if(setup.feedChain->match, [](const auto& part) {
+            return part.kind == MatchKind::ShuntCapacitor && part.place == necwb::model::MatchPlace::Along
+                && std::abs(part.distanceMeters / 0.3048 - 40.0) < 1.0e-9;
+        });
+        return found == setup.feedChain->match.end() ? nullptr : &*found;
+    }();
+    const auto c4Line = lines(deckText).size() > 5 ? lines(deckText)[5] : std::string{};
+    const std::regex valueLine(R"(CM NECWB match 40ft shunt-c (\d+(?:\.\d+)?)pF)");
+    std::smatch value;
+    // Its significant digits: the digits less leading zeros.
+    const auto significant = [](const std::string& number) {
+        std::string digits;
+        std::ranges::copy_if(number, std::back_inserter(digits), [](char c) { return c >= '0' && c <= '9'; });
+        const auto first = digits.find_first_not_of('0');
+        return first == std::string::npos ? 0 : static_cast<int>(digits.size() - first);
+    };
+    const auto digits = std::regex_match(c4Line, value, valueLine) ? significant(value[1].str()) : 99;
+    const auto valueRounded = commits == 3 && c4Read && c4Read->value != 47.0e-12 && digits <= 4
+        // As read back from "18.06pF" (18.06 × 1e-12), a last bit off the rounded 1.806e-11.
+        && std::abs(c4Read->value / necwb::model::roundedValue(c4Read->value) - 1.0) < 1.0e-12
+        && previewed == setup.feedChain;
+    const auto valueState = QStringLiteral("commits %1, C4's line \"%2\"").arg(commits)
+        .arg(QString::fromStdString(c4Line));
+
     // A line matched where the part is: no transformer, so the line starts at 50 Ω and Γ stays at
     // the centre. OS1's position handle is hollow, says why, and a press on it does nothing.
     load("CM matched\n"
@@ -3400,12 +3447,16 @@ auto feedChartInteraction(QApplication& application) -> int
         std::pair{"Escape free with nothing selected", escapeFreeWhenNothing},
         std::pair{"Escape clears on the page", pageEscape},
         std::pair{"pan, zoom, Fit and points", viewKept},
+        std::pair{"value drag rounded", valueRounded},
         std::pair{"matched line", matchedNothing}};
     auto failed = false;
     for (const auto& [name, passed] : checks) {
         if (passed) continue;
-        std::fprintf(stderr, "feed chart interaction %s failed (c3 %.4f ft, commits %d)\n", name,
-            c3Distance(), commits);
+        // The state of the step that failed: the counters run on to the end.
+        const auto state = std::string_view(name) == "one Undo step" ? oneStepState
+            : std::string_view(name) == "value drag rounded" ? valueState : QString{};
+        std::fprintf(stderr, "feed chart interaction %s failed%s%s\n", name,
+            state.isEmpty() ? "" : ": ", qUtf8Printable(state));
         failed = true;
     }
     return failed ? NECWB_SMOKE_FAILURE("feed chart interaction") : 0;

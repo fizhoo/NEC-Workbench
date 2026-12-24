@@ -738,7 +738,10 @@ unsaved as it was before the drag, an edit still waiting on the Feed page includ
 cut short, as when another window takes the focus, is cancelled the same way. Saving during
 a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
 lossy stub the handle lands slightly off it. A drag works from what it began with: a live
-solve arriving during it does not move the part.
+solve arriving during it does not move the part. What a drag writes is rounded: a distance or
+a line's length to 0.01 ft (or 0.001 m, in the unit it is written in), a value to 4
+significant digits, and the chart works with that rounded value too. A value typed on the
+Feed page is kept exactly as typed.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
 antenna toward the radio; a place is `feedpoint`, `radio`, or a distance such as `10ft` or

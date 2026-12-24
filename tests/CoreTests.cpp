@@ -1887,6 +1887,26 @@ void testPartPositionDrag()
             && plain.match[0].distanceMeters == 30.0 * foot,
         "Position drag: a distance keeps its unit and its list place");
 
+    // A drag's values are rounded as the deck shows them: 0.01 ft or 0.001 m, 4 significant digits.
+    using necwb::model::roundedLength;
+    using necwb::model::roundedValue;
+    expect(std::abs(roundedLength(6.996871309 * foot, true) / foot - 7.0) < 1.0e-12
+            && std::abs(roundedLength(34.98413544 * foot, true) / foot - 34.98) < 1.0e-12
+            && roundedLength(2.13456, false) == 2.135 && roundedLength(0.0, true) == 0.0,
+        "Drag rounding: distances to 0.01 ft or 0.001 m");
+    expect(roundedValue(51.23456e-12) == 51.23e-12 && roundedValue(1.234567e-6) == 1.235e-6
+            && roundedValue(4.0) == 4.0 && roundedValue(123456.0) == 123500.0,
+        "Drag rounding: values to 4 significant digits");
+    auto roundedStub = along(MatchKind::OpenStub, 0.0);
+    roundedStub.line.lengthInFeet = true;
+    roundedStub.line.lengthMeters = 2.345678 * foot;
+    auto roundedC = along(MatchKind::ShuntCapacitor, 0.0);
+    roundedC.value = 120.4567e-12;
+    expect(std::abs(necwb::model::roundedForDrag(roundedStub).line.lengthMeters / foot - 2.35) < 1.0e-12
+            && necwb::model::roundedForDrag(roundedC).value == 120.5e-12
+            && necwb::model::roundedForDrag(roundedC).id == roundedC.id,
+        "Drag rounding: a stub's length, a part's value, the same part");
+
     // The track is the impedance before the part as the chain works it out at that distance.
     const std::complex<double> feedpoint{72.0, 31.0};
     const auto track = positionTrack(chain, c25, frequency, 50.0, feedpoint);

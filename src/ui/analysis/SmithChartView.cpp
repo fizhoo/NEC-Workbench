@@ -673,16 +673,23 @@ void SmithChartView::pathDragged(int part, PathHandle handle,
         chain = drag_->last;
         if (const auto index = model::partIndex(chain, drag_->id)) {
             auto& element = chain.match[*index];
+            // Rounded as the deck writes it, so the chart shows what is written.
             if (const auto moved = analysis::elementForImpedance(element, drag_->frequencyMHz,
                     drag_->before, *target))
-                element = *moved;
+                element = model::roundedForDrag(*moved);
         }
     } else if (const auto pointer
                = analysis::reflectionCoefficient(*target, drag_->referenceImpedanceOhms)) {
         // Along the line's own trajectory, from where the part is now: never across a
         // neighbour, never a turn of the spiral away.
         drag_->meters = analysis::projectPosition(*drag_->track, drag_->meters, *pointer);
-        model::setPartDistance(chain, drag_->id, drag_->meters);
+        // The deck's distance rounded in the part's unit, held within its limits (a neighbour's
+        // distance as written may be finer); the projection keeps following the exact one.
+        const auto index = model::partIndex(chain, drag_->id);
+        const auto inFeet = index && chain.match[*index].distanceInFeet;
+        model::setPartDistance(chain, drag_->id,
+            std::clamp(model::roundedLength(drag_->meters, inFeet), drag_->track->fromMeters,
+                drag_->track->toMeters));
     }
     drag_->last = chain;
     const auto done = stage == ChainEditStage::Done;

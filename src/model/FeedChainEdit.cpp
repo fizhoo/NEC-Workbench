@@ -1,6 +1,10 @@
 #include "model/FeedChainEdit.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace necwb::model {
 
@@ -140,6 +144,33 @@ auto setPartDistance(FeedChain& chain, std::uint64_t id, double meters) -> bool
     else if (at + 1 < order.size() && tied(order[at + 1]) && order[at + 1] < *index)
         moveNextTo(order[at + 1], false);
     return true;
+}
+
+auto roundedLength(double meters, bool inFeet) -> double
+{
+    constexpr auto FootMeters = 0.3048;
+    if (!std::isfinite(meters)) return meters;
+    // Hundredths of a foot, or millimetres, counted whole.
+    return inFeet ? std::round(meters / FootMeters * 100.0) / 100.0 * FootMeters
+                  : std::round(meters * 1000.0) / 1000.0;
+}
+
+auto roundedValue(double value) -> double
+{
+    if (!std::isfinite(value) || value == 0.0) return value;
+    // Through its decimal text, so 51.23 pF stays 51.23 pF and not a binary neighbour of it.
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), "%.4g", value);
+    return std::strtod(text.data(), nullptr);
+}
+
+auto roundedForDrag(MatchElement element) -> MatchElement
+{
+    if (isLineElement(element.kind))
+        element.line.lengthMeters = roundedLength(element.line.lengthMeters, element.line.lengthInFeet);
+    else
+        element.value = roundedValue(element.value);
+    return element;
 }
 
 auto canAddBalun(const FeedChain& chain) -> bool

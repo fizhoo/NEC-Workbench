@@ -717,11 +717,22 @@ MainWindow gets no new logic.
   the drag distance of the press the chain is the snapshot exactly (PR 0), except for a position
   drag that has gone more than λ/4 from where it began: there the pointer is over the press
   point after a turn of the line, and the part stays where it is rather than snap back.
+- **Rounding** (`model::roundedLength`, `roundedValue`, `roundedForDrag`): a drag writes a
+  distance or a line or stub length to 0.01 ft (feet) or 0.001 m, a value to 4 significant
+  digits, so a drag gives `35.02ft` rather than `35.02264943ft`. The view rounds the chain it
+  previews, so the chart shows what the deck gets; the projection keeps following the exact
+  distance, and a rounded distance is held within the limits (a neighbour typed finer than
+  0.01 ft is never crossed). Typed values stay exact (#40/#41). Reading `18.06pF` back gives
+  18.06 × 1e-12, a last bit from the rounded 1.806e-11; the chart then takes the deck's value.
 - **Selection sync**: chart → `ResultsController::setFeedSelectedCallback` →
   `FeedChainEditor::select` (no echo); Escape in the Feed page's list clears it there and, by the
   page's selection callback, on the chart. MainWindow gained that one wiring call.
 - **Tests**: core `testPartPositionDrag` (limits, tie rule both ways, track equal to the real
   chain's impedance before the part, continuity both ways on a 10-wavelength lossy RG-213 line,
   the λ/4 window, the matched span); smoke `feed chart interaction` (results group) for every
-  §12.4 item; the #38/#40 drag tests now select the part first (by clicking its label).
+  §12.4 item; the #38/#40 drag tests now select the part first (by clicking its label). The
+  smoke test checks a drag's written distance by value (within 0.05 ft of the pointer's
+  target, two decimals), not by its text: the pointer lands on whole pixels, and a chart of
+  another size (other fonts, as with Ubuntu's Qt 6.4.2) ends a hair either side of it.
+- **CI**: `minimum-qt.yml` builds and runs ctest on ubuntu-24.04 with the system Qt 6.4.2.
 
