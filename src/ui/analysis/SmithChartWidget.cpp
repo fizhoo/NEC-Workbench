@@ -32,18 +32,34 @@ constexpr auto WheelZoom = 1.25;
 constexpr std::array GridResistances{0.2, 0.5, 1.0, 2.0, 5.0};
 constexpr std::array GridReactances{0.2, 0.5, 1.0, 2.0, 5.0};
 
+// A value that rounds to zero at these decimals, whichever side of it, shows as 0: never -0.00.
+auto roundedToZero(double value, int decimals) -> bool
+{
+    return std::abs(value) < 0.5 * std::pow(10.0, -decimals);
+}
+
 auto formatValue(double value, int decimals) -> QString
 {
     if (std::isinf(value)) return value > 0 ? QStringLiteral("∞") : QStringLiteral("−∞");
     if (!std::isfinite(value)) return QStringLiteral("—");
-    return QString::number(value, 'f', decimals);
+    return QString::number(roundedToZero(value, decimals) ? 0.0 : value, 'f', decimals);
 }
 
 auto formatImpedance(std::complex<double> impedance) -> QString
 {
+    const auto negative = impedance.imag() < 0.0 && !roundedToZero(impedance.imag(), 1);
     return QObject::tr("%1 %2 j%3 Ω").arg(formatValue(impedance.real(), 1),
-        impedance.imag() < 0.0 ? QStringLiteral("−") : QStringLiteral("+"),
+        negative ? QStringLiteral("−") : QStringLiteral("+"),
         formatValue(std::abs(impedance.imag()), 1));
+}
+
+// A small arrowhead at a point, pointing along a direction.
+auto arrowHead(QPointF tip, QPointF direction, double size) -> QPolygonF
+{
+    const auto length = std::hypot(direction.x(), direction.y());
+    const auto unit = length > 0.0 ? direction / length : QPointF(1, 0);
+    const QPointF normal(-unit.y(), unit.x());
+    return {tip, tip - unit * size * 1.6 + normal * size, tip - unit * size * 1.6 - normal * size};
 }
 
 }
@@ -112,9 +128,25 @@ void SmithChartWidget::setFrequencyActivatedCallback(std::function<void(double)>
     activated_ = std::move(callback);
 }
 
-void SmithChartWidget::setPath(std::vector<SmithPathPart> path)
+void SmithChartWidget::setPath(std::vector<SmithPathPart> path, bool complete)
 {
     path_ = std::move(path);
+    pathComplete_ = complete;
+    std::erase_if(highlighted_, [this](int part) { return part >= static_cast<int>(path_.size()); });
+    hoverHighlighted_.clear();
+    update();
+}
+
+void SmithChartWidget::setHighlightedParts(std::vector<int> parts)
+{
+    if (parts == highlighted_) return;
+    highlighted_ = std::move(parts);
+    update();
+}
+
+void SmithChartWidget::setPartReadout(std::optional<SmithPartReadout> readout)
+{
+    partReadout_ = std::move(readout);
     update();
 }
 
@@ -166,10 +198,14 @@ auto SmithChartWidget::exportImage() -> QPixmap
     auto shownLive = std::exchange(shownLive_, {});
     auto hovered = std::exchange(hovered_, std::nullopt);
     auto fitted = std::exchange(fitted_, std::nullopt);
+    auto highlighted = std::exchange(highlighted_, {});
+    auto hoverHighlighted = std::exchange(hoverHighlighted_, {});
     const auto image = grab();
     live_ = std::move(live);
     shownLive_ = std::move(shownLive);
     hovered_ = hovered;
+    highlighted_ = std::move(highlighted);
+    hoverHighlighted_ = std::move(hoverHighlighted);
     fitted_ = fitted;
     update();
     return image;
@@ -235,6 +271,7 @@ void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
         if (!hit) unsetCursor();
         else setCursor(hit->enabled ? Qt::OpenHandCursor : Qt::ForbiddenCursor);
         setProperty("pathHandleTip", handleTip(event->position()));
+        hoverPath(event->position());
     }
     if (panFrom_) {
         layoutChart();
@@ -259,6 +296,10 @@ void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
 
 void SmithChartWidget::leaveEvent(QEvent*)
 {
+    if (!hoverHighlighted_.empty()) {
+        hoverHighlighted_.clear();
+        update();
+    }
     if (!hovered_) return;
     hovered_.reset();
     update();
@@ -770,31 +811,45 @@ void SmithChartWidget::drawLivePoints(QPainter& painter)
     setProperty("liveMarkerCount", count);
 }
 
-// The chain at At:, part by part: the matching parts in an accent colour, each part with its
-// label; the selected part heavier, with its handles: a circle at its end for its value, a
-// square at its start for its position along the main line (hollow where the line is matched
-// and it cannot be dragged).
+// The chain at At:, part by part, each in its family's colour (the series line dashed) with its
+// label and an arrowhead at its radio end; the parts hovered here or on the network strip with a
+// halo; the selected part heavier inside a ring in the base colour, with its handles: a circle at
+// its end for its value, a square at its start for its position along the main line (hollow
+// where the line is matched and it cannot be dragged). ANT and RADIO mark the path's ends.
 void SmithChartWidget::drawPath(QPainter& painter)
 {
     QVariantList starts;
     QVariantList ends;
     QVariantList labelsAt;
     QVariantList selected;
+    QVariantList colors;
+    QVariantList highlightedParts;
     auto parts = 0;
-    const QColor accent(0xd9, 0x6c, 0x00);
-    auto passive = palette().color(QPalette::Text);
-    passive.setAlpha(150);
+    auto arrows = 0;
+    const auto labels = labelRects();
+    const auto lit = [this](int index) {
+        return std::ranges::find(highlighted_, index) != highlighted_.end()
+            || std::ranges::find(hoverHighlighted_, index) != hoverHighlighted_.end();
+    };
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto& part = path_[index];
         const auto line = pathPolygon(static_cast<int>(index));
         starts.push_back(line.isEmpty() ? QVariant{} : QVariant(line.front()));
         ends.push_back(line.isEmpty() ? QVariant{} : QVariant(line.back()));
-        labelsAt.push_back(line.size() < 2 || part.label.isEmpty()
-                ? QVariant{} : QVariant(labelRect(line).center()));
+        labelsAt.push_back(labels[index].isEmpty() ? QVariant{} : QVariant(labels[index].center()));
+        colors.push_back(part.color);
         if (line.size() < 2) continue;
         ++parts;
-        const auto color = part.draggable ? accent : passive;
+        const auto color = part.color.isValid() ? part.color : palette().color(QPalette::Text);
+        const auto isPart = !part.label.isEmpty();
         painter.setBrush(Qt::NoBrush);
+        if (lit(static_cast<int>(index))) {
+            highlightedParts.push_back(static_cast<int>(index));
+            auto halo = color;
+            halo.setAlpha(70);
+            painter.setPen(QPen(halo, 10.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPolyline(line);
+        }
         // The selected part, or the main line's slices, heavier inside a ring in the base colour,
         // so the emphasis does not rest on colour alone.
         if (part.selected) {
@@ -802,16 +857,39 @@ void SmithChartWidget::drawPath(QPainter& painter)
             painter.setPen(QPen(palette().color(QPalette::Base), 6.5, Qt::SolidLine, Qt::RoundCap));
             painter.drawPolyline(line);
         }
-        const auto width = (part.draggable ? 2.5 : 1.5) + (part.selected ? 1.5 : 0.0);
-        painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
+        const auto width = (isPart ? 2.5 : 1.5) + (part.selected ? 1.5 : 0.0);
+        painter.setPen(QPen(color, width, part.style, Qt::RoundCap, Qt::RoundJoin));
         painter.drawPolyline(line);
-        if (!part.label.isEmpty()) {
+        if (isPart) {
+            // Which way the impedance moves, antenna to radio, where the path is long enough on
+            // screen to show it.
+            auto from = line.size() - 2;
+            while (from > 0 && QLineF(line[from], line.back()).length() < 3.0) --from;
+            const auto direction = line.back() - line[from];
+            auto length = 0.0;
+            for (qsizetype point = 1; point < line.size(); ++point)
+                length += QLineF(line[point - 1], line[point]).length();
+            if (length >= 12.0 && QLineF(line[from], line.back()).length() > 0.5) {
+                painter.setPen(QPen(color, 1.0));
+                painter.setBrush(color);
+                painter.drawPolygon(arrowHead(line.back(), direction, 3.5));
+                painter.setBrush(Qt::NoBrush);
+                ++arrows;
+            }
+        }
+        if (!labels[index].isEmpty()) {
             painter.setFont(smallFont());
+            if (part.selected) {
+                auto bold = smallFont();
+                bold.setBold(true);
+                painter.setFont(bold);
+            }
             painter.setPen(color);
-            painter.drawText(labelRect(line), Qt::AlignLeft | Qt::AlignVCenter, part.label);
+            painter.drawText(labels[index], Qt::AlignLeft | Qt::AlignVCenter, part.label);
             painter.setFont(font());
         }
     }
+    drawPathEnds(painter);
     // The selected part's handles, over every path.
     QVariant valueAt;
     QVariant positionAt;
@@ -831,8 +909,9 @@ void SmithChartWidget::drawPath(QPainter& painter)
             positionAt = *at;
         }
         if (const auto at = valueHandle(*part)) {
+            const auto& shown = path_[static_cast<std::size_t>(*part)];
             painter.setPen(QPen(ring, 1.5));
-            painter.setBrush(accent);
+            painter.setBrush(shown.color.isValid() ? shown.color : palette().color(QPalette::Text));
             painter.drawEllipse(*at, 5.0, 5.0);
             valueAt = *at;
         }
@@ -842,12 +921,71 @@ void SmithChartWidget::drawPath(QPainter& painter)
     setProperty("pathEnds", ends);
     setProperty("pathLabelPositions", labelsAt);
     setProperty("pathSelectedParts", selected);
+    setProperty("pathColors", colors);
+    setProperty("pathHighlightedParts", highlightedParts);
+    setProperty("pathArrowCount", arrows);
     setProperty("valueHandle", valueAt);
     setProperty("positionHandle", positionAt);
     setProperty("positionHandleEnabled", positionOn);
-    QStringList labels;
-    for (const auto& part : path_) labels.push_back(part.label);
-    setProperty("pathLabels", labels);
+    QStringList labelTexts;
+    for (const auto& part : path_) labelTexts.push_back(part.label);
+    setProperty("pathLabels", labelTexts);
+}
+
+// ANT where the path leaves the feedpoint, RADIO where it reaches the radio: a ring in the text
+// colour inside one in the base colour, and the word beside it. A path that stops short (a part
+// that cannot be worked out) has no RADIO.
+void SmithChartWidget::drawPathEnds(QPainter& painter)
+{
+    QVariant antAt;
+    QVariant radioAt;
+    std::optional<QPointF> first;
+    std::optional<QPointF> last;
+    for (std::size_t index = 0; index < path_.size(); ++index) {
+        const auto line = pathPolygon(static_cast<int>(index));
+        if (line.isEmpty()) continue;
+        if (!first) first = line.front();
+        last = line.back();
+    }
+    const auto mark = [&](QPointF at, const QString& text, QPointF away) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(palette().color(QPalette::Base), 3.5));
+        painter.drawEllipse(at, 4.5, 4.5);
+        painter.setPen(QPen(palette().color(QPalette::Text), 1.5));
+        painter.drawEllipse(at, 4.5, 4.5);
+        auto bold = smallFont();
+        bold.setBold(true);
+        painter.setFont(bold);
+        const auto metrics = painter.fontMetrics();
+        QRectF box(0, 0, metrics.horizontalAdvance(text) + 2, metrics.height());
+        box.moveCenter(at + away * (box.width() / 2.0 + 8.0) + QPointF(0, away.y() * 6.0));
+        // Whole inside the chart.
+        box.moveLeft(std::clamp(box.left(), 0.0, std::max(0.0, width() - box.width())));
+        box.moveTop(std::clamp(box.top(), 0.0, std::max(0.0, height() - box.height())));
+        auto background = palette().color(QPalette::Base);
+        background.setAlpha(190);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(background);
+        painter.drawRoundedRect(box, 2, 2);
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(box, Qt::AlignCenter, text);
+        painter.setFont(font());
+    };
+    // Each word on the side away from the other end, so the two never sit on each other.
+    const auto away = [](QPointF from, QPointF to) {
+        const auto direction = from - to;
+        return QPointF(direction.x() >= 0.0 ? 1.0 : -1.0, direction.y() >= 0.0 ? 1.0 : -1.0);
+    };
+    if (first) {
+        mark(*first, tr("ANT"), last ? away(*first, *last) : QPointF(-1, -1));
+        antAt = *first;
+    }
+    if (last && pathComplete_) {
+        mark(*last, tr("RADIO"), first ? away(*last, *first) : QPointF(1, 1));
+        radioAt = *last;
+    }
+    setProperty("antMarker", antAt);
+    setProperty("radioMarker", radioAt);
 }
 
 auto SmithChartWidget::pathPolygon(int part) const -> QPolygonF
@@ -859,10 +997,60 @@ auto SmithChartWidget::pathPolygon(int part) const -> QPolygonF
     return line;
 }
 
-auto SmithChartWidget::labelRect(const QPolygonF& line) const -> QRectF
+auto SmithChartWidget::labelRects() const -> std::vector<QRectF>
 {
-    const auto middle = line[line.size() / 2];
-    return {middle + QPointF(4, -16), QSizeF(40, 14)};
+    std::vector<QRectF> boxes(path_.size());
+    const QFontMetricsF metrics(smallFont());
+    std::vector<QRectF> placed;
+    const QRectF area(rect());
+    for (std::size_t index = 0; index < path_.size(); ++index) {
+        const auto& part = path_[index];
+        if (part.label.isEmpty()) continue;
+        const auto line = pathPolygon(static_cast<int>(index));
+        if (line.size() < 2) continue;
+        const QSizeF size(metrics.horizontalAdvance(part.label) + 4, metrics.height());
+        // Beside the middle of its path first, then beside its thirds, above or below, right or
+        // left; the first that is whole on the chart and clear of the labels already placed.
+        std::vector<QRectF> candidates;
+        for (const auto at : {line.size() / 2, line.size() / 3, 2 * line.size() / 3}) {
+            const auto anchor = line[std::min(at, line.size() - 1)];
+            for (const QPointF offset : {QPointF(4, -size.height() - 2), QPointF(4, 2),
+                     QPointF(-size.width() - 4, -size.height() - 2),
+                     QPointF(-size.width() - 4, 2)})
+                candidates.emplace_back(anchor + offset, size);
+        }
+        auto chosen = candidates.front();
+        for (const auto& candidate : candidates) {
+            if (area.contains(candidate)
+                && std::ranges::none_of(placed,
+                    [&candidate](const auto& other) { return other.intersects(candidate); })) {
+                chosen = candidate;
+                break;
+            }
+        }
+        boxes[index] = chosen;
+        placed.push_back(chosen);
+    }
+    return boxes;
+}
+
+void SmithChartWidget::hoverPath(QPointF position)
+{
+    std::vector<int> lit;
+    const auto parts = path_.empty() ? std::vector<int>{} : partsAt(position);
+    if (!parts.empty()) {
+        // A slice of the main line lights every slice: they are one line.
+        if (path_[static_cast<std::size_t>(parts.front())].label.isEmpty()) {
+            for (std::size_t index = 0; index < path_.size(); ++index) {
+                if (path_[index].label.isEmpty()) lit.push_back(static_cast<int>(index));
+            }
+        } else {
+            lit.push_back(parts.front());
+        }
+    }
+    if (lit == hoverHighlighted_) return;
+    hoverHighlighted_ = std::move(lit);
+    update();
 }
 
 auto SmithChartWidget::selectedPart() const -> std::optional<int>
@@ -946,6 +1134,7 @@ auto SmithChartWidget::partsAt(QPointF position) -> std::vector<int>
     // part is in reach.
     std::vector<std::pair<double, int>> parts;
     std::vector<std::pair<double, int>> slices;
+    const auto labels = labelRects();
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto line = pathPolygon(static_cast<int>(index));
         if (line.isEmpty()) continue;
@@ -961,7 +1150,7 @@ auto SmithChartWidget::partsAt(QPointF position) -> std::vector<int>
             nearest = std::min(nearest, std::hypot(offset.x(), offset.y()));
         }
         const auto& part = path_[index];
-        if (!part.label.isEmpty() && line.size() >= 2 && labelRect(line).contains(position))
+        if (!labels[index].isEmpty() && labels[index].contains(position))
             nearest = 0.0;
         if (nearest > HandleReach) continue;
         (part.label.isEmpty() ? slices : parts).emplace_back(nearest, static_cast<int>(index));
@@ -1083,6 +1272,15 @@ void SmithChartWidget::drawReadout(QPainter& painter)
         }
         if (entry.point.chainLossDb)
             lines.push_back(tr("Chain loss %1 dB").arg(formatValue(*entry.point.chainLossDb, 2)));
+    }
+    // The selected part: what goes in on its antenna side, what comes out toward the radio, and
+    // what it loses.
+    if (partReadout_) {
+        lines.push_back(tr("%1 · %2 → %3").arg(partReadout_->label,
+                            formatImpedance(partReadout_->in), formatImpedance(partReadout_->out))
+            + (partReadout_->lossDb
+                    ? tr(" · loss %1 dB").arg(formatValue(*partReadout_->lossDb, 2))
+                    : QString{}));
     }
     setProperty("readout", lines.join(QLatin1Char('\n')));
     if (lines.isEmpty()) return;

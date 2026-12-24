@@ -6,6 +6,7 @@
 #include "analysis/MatchNetwork.h"
 #include "model/FeedChainEdit.h"
 #include "nec/FeedChainComment.h"
+#include "ui/analysis/FeedPartStyle.h"
 #include "ui/setup/FeedChainEditor.h"
 
 #include <regex>
@@ -3037,6 +3038,316 @@ auto matchingDragSafety(QApplication& application) -> int
     return failed ? NECWB_SMOKE_FAILURE("matching drag safety") : 0;
 }
 
+// PR D presentation: every part in its family's colour (light and dark sets, each at 3:1 or more
+// on its background and apart from the trace colours), labels on 11 parts on a narrow chart, the
+// path's ANT and RADIO ends and arrows, the network strip (one line, scrolling, hover, click and
+// Left/Right selecting by id with the Feed page, collapsed and remembered, gone with no feed
+// system), the swatch on each Feed page row, the selected part's readout line, the export
+// caption, and no negative zero in the readout.
+auto feedPresentation(QApplication& application) -> int
+{
+    using necwb::ui::PartFamily;
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    host.resize(430, 640);
+    host.show();
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("present"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    auto* strip = results.fullView()->findChild<QWidget*>(QStringLiteral("smithNetworkStrip"));
+    auto* toggle = results.fullView()->findChild<QToolButton*>(QStringLiteral("smithNetworkToggle"));
+    if (chart == nullptr || strip == nullptr || toggle == nullptr)
+        return NECWB_SMOKE_FAILURE("feed presentation widgets");
+    const auto property = [&](const char* name) {
+        QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        chart->render(&painter);
+        return chart->property(name);
+    };
+    // No feed system: no strip and no toggle.
+    const auto noneWithoutChain = !strip->isVisible() && !toggle->isVisible();
+
+    const std::string original = "CM presentation\n"
+                                 "CM NECWB feed line RG-213 length=66ft\n"
+                                 "CM NECWB match feedpoint series-l 1uH\n"
+                                 "CM NECWB match feedpoint balun 4:1\n"
+                                 "CM NECWB match 5ft open-stub RG-213 length=2ft\n"
+                                 "CM NECWB match 10ft shunt-c 100pF\n"
+                                 "CM NECWB match 15ft short-stub RG-213 length=1ft\n"
+                                 "CM NECWB match 20ft series-r 5ohm\n"
+                                 "CM NECWB match 25ft line RG-213 length=3ft\n"
+                                 "CM NECWB match 30ft shunt-l 0.5uH\n"
+                                 "CM NECWB match 35ft shunt-r 1000ohm\n"
+                                 "CM NECWB match radio transformer 2:1\n"
+                                 "CM NECWB match radio series-c 200pF\n"
+                                 "CE\nEN\n";
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    necwb::model::ModelSetup setup;
+    setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(original)).chain;
+    editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
+        results.previewFeedChain(std::move(shown));
+    });
+    editor.setSelectionCallback([&](necwb::model::FeedSelection selection) { results.setFeedSelection(selection); });
+    results.setFeedSelectedCallback([&](necwb::model::FeedSelection selection) { editor.select(selection); });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    if (!setup.feedChain || setup.feedChain->match.size() != 11)
+        return NECWB_SMOKE_FAILURE("feed presentation setup");
+    const auto chainNow = [&] { return *setup.feedChain; };
+
+    // Eleven labels, all different, each part (and the main line's slices) in its family colour.
+    const auto familyOf = [](const QString& label) {
+        if (label.isEmpty()) return PartFamily::MainLine;
+        if (label.startsWith(QStringLiteral("TL"))) return PartFamily::SeriesLine;
+        if (label.startsWith(QStringLiteral("OS")) || label.startsWith(QStringLiteral("SS"))) return PartFamily::Stub;
+        switch (label.front().toLatin1()) {
+        case 'B':
+        case 'T': return PartFamily::Transformer;
+        case 'L': return PartFamily::Inductor;
+        case 'C': return PartFamily::Capacitor;
+        default: return PartFamily::Resistor;
+        }
+    };
+    const auto coloured = [&](bool dark) {
+        const auto labels = property("pathLabels").toStringList();
+        const auto colors = property("pathColors").toList();
+        if (labels.size() != colors.size() || labels.isEmpty()) return false;
+        for (qsizetype index = 0; index < labels.size(); ++index) {
+            if (colors[index].value<QColor>() != necwb::ui::familyColor(familyOf(labels[index]), dark))
+                return false;
+        }
+        return true;
+    };
+    auto partLabels = property("pathLabels").toStringList();
+    partLabels.removeAll(QString{});
+    const auto unique = QSet<QString>(partLabels.begin(), partLabels.end()).size() == 11;
+    auto labelSpots = property("pathLabelPositions").toList();
+    labelSpots.removeAll(QVariant{});
+    const auto lightColours = coloured(false);
+
+    // Contrast and distance from the trace colours, for both sets.
+    const auto luminance = [](const QColor& color) {
+        const auto channel = [](double value) {
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF())
+            + 0.0722 * channel(color.blueF());
+    };
+    const auto contrast = [&](const QColor& a, const QColor& b) {
+        const auto first = luminance(a);
+        const auto second = luminance(b);
+        return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
+    };
+    const auto lab = [&](const QColor& color) {
+        const auto channel = [](double value) {
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        const auto r = channel(color.redF());
+        const auto g = channel(color.greenF());
+        const auto b = channel(color.blueF());
+        const auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116.0; };
+        const auto x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+        const auto y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        const auto z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+        return std::array{116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)};
+    };
+    const auto distance = [&](const QColor& a, const QColor& b) {
+        const auto p = lab(a);
+        const auto q = lab(b);
+        return std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    };
+    const std::array traces{QColor(48, 140, 198), QColor(61, 174, 233), QColor(42, 130, 218),
+        QColor(220, 50, 45), QColor(35, 150, 85), QColor(135, 75, 180), QColor(230, 130, 20),
+        QColor(200, 30, 140)};
+    auto palettesOk = true;
+    for (const auto dark : {false, true}) {
+        const auto base = dark ? QColor(42, 42, 42) : QColor(Qt::white);
+        for (const auto family : {PartFamily::MainLine, PartFamily::Transformer, PartFamily::Inductor,
+                 PartFamily::Capacitor, PartFamily::Resistor, PartFamily::Stub, PartFamily::SeriesLine}) {
+            const auto color = necwb::ui::familyColor(family, dark);
+            if (contrast(color, base) < 3.0) palettesOk = false;
+            for (const auto& trace : traces) {
+                if (distance(color, trace) < 20.0) palettesOk = false;
+            }
+        }
+    }
+
+    // ANT where the path starts, RADIO where it ends, an arrow on the parts.
+    const auto starts = property("pathStarts").toList();
+    const auto ends = property("pathEnds").toList();
+    const auto endMarkers = property("antMarker").toPointF() == starts.value(0).toPointF()
+        && property("radioMarker").toPointF() == ends.value(ends.size() - 1).toPointF()
+        && property("pathArrowCount").toInt() > 0;
+
+    // The strip: one line, scrolling on this narrow chart, ANT → … → RADIO.
+    application.processEvents();
+    auto chips = strip->findChildren<QAbstractButton*>(QStringLiteral("smithNetworkChip"));
+    chips.removeIf([](QAbstractButton* chip) { return !chip->isVisibleTo(chip->parentWidget()); });
+    std::ranges::sort(chips, {}, [](QAbstractButton* chip) { return chip->x(); });
+    const auto oneLine = strip->isVisible() && toggle->isVisible() && chips.size() == 11
+        && strip->height() <= chips.front()->sizeHint().height() + 2
+        && strip->property("scrollable").toBool();
+    const auto chipLabels = [&] {
+        QStringList shown;
+        for (auto* chip : chips) shown.push_back(chip->text().section(QLatin1Char(' '), 0, 0));
+        return shown;
+    };
+    const auto stripOrder = chipLabels() == partLabels;
+    const auto accessible = chips.value(3) && chips[3]->accessibleName().startsWith(QStringLiteral("C4, Shunt C 100 pF, at 10 ft"));
+
+    // Hover a chip: its path is lit on the chart, and no longer once the pointer leaves.
+    const auto pathOf = [&](const QString& label) {
+        return static_cast<int>(property("pathLabels").toStringList().indexOf(label));
+    };
+    auto* c4 = chips.value(3);
+    QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), c4->mapToGlobal(QPointF(4, 4)));
+    QApplication::sendEvent(c4, &enter);
+    const auto lit = property("pathHighlightedParts").toList() == QVariantList{pathOf(QStringLiteral("C4"))};
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(c4, &leave);
+    const auto unlit = property("pathHighlightedParts").toList().isEmpty();
+
+    // Click it: selected on the chart and the Feed page, by id; the chip checked.
+    QTest::mouseClick(c4, Qt::LeftButton);
+    application.processEvents();
+    const auto c4Id = chainNow().match[3].id;
+    const auto clicked = editor.selection() == necwb::model::FeedSelection::part(c4Id)
+        && property("pathSelectedParts").toList() == QVariantList{pathOf(QStringLiteral("C4"))}
+        && c4->isChecked() && c4->font().bold();
+    // The readout's line for it: what goes in, what comes out, its loss, and no negative zero.
+    const auto readout = property("readout").toString();
+    const auto partLine = readout.contains(QStringLiteral("C4 · ")) && readout.contains(QStringLiteral(" → "))
+        && readout.contains(QStringLiteral(" · loss 0.00 dB"));
+    const auto noNegativeZero = !readout.contains(QStringLiteral("-0.0"))
+        && !readout.contains(QStringLiteral("− j0.0")) && !readout.contains(QStringLiteral("−0.0"));
+
+    // Right goes to the next part and keeps it in view; the last chip is scrolled to.
+    c4->setFocus();
+    QTest::keyClick(c4, Qt::Key_Right);
+    application.processEvents();
+    const auto stepped = editor.selection() == necwb::model::FeedSelection::part(chainNow().match[4].id)
+        && chips[4]->isChecked() && !c4->isChecked();
+    QTest::mouseClick(chips.back(), Qt::LeftButton);
+    application.processEvents();
+    auto* scroll = strip->findChild<QScrollArea*>(QStringLiteral("smithNetworkScroll"));
+    const auto lastRect = QRect(chips.back()->mapTo(scroll->viewport(), QPoint(0, 0)), chips.back()->size());
+    const auto inView = scroll->viewport()->rect().contains(lastRect);
+
+    // From the Feed page: the strip follows.
+    editor.select(necwb::model::FeedSelection::part(chainNow().match[0].id));
+    results.setFeedSelection(necwb::model::FeedSelection::part(chainNow().match[0].id));
+    application.processEvents();
+    const auto fromPage = chips[0]->isChecked() && !chips.back()->isChecked();
+    // Escape on a chip clears the selection everywhere.
+    chips[0]->setFocus();
+    QTest::keyClick(chips[0], Qt::Key_Escape);
+    application.processEvents();
+    const auto escaped = editor.selection().kind == necwb::model::FeedSelection::Kind::None
+        && property("pathSelectedParts").toList().isEmpty() && !chips[0]->isChecked();
+
+    // The Feed page rows carry the same swatch as the chart's colour.
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    auto swatches = list != nullptr && list->count() > 11;
+    for (auto row = 0; list && row < list->count(); ++row) {
+        const auto* item = list->item(row);
+        const auto text = item->text();
+        const auto family = item->data(Qt::UserRole + 1);
+        if (text.contains(QStringLiteral("ANTENNA")) || text.contains(QStringLiteral("RADIO"))) {
+            swatches = swatches && !family.isValid();
+            continue;
+        }
+        const auto expected = text.contains(QStringLiteral("┃")) ? PartFamily::MainLine
+                                                                 : familyOf(text.trimmed().section(QLatin1Char(' '), 0, 0));
+        swatches = swatches && !item->icon().isNull() && family.toInt() == static_cast<int>(expected);
+    }
+
+    // The exported image gains one caption line with the network.
+    auto* view = static_cast<necwb::ui::SmithChartView*>(chart->parentWidget());
+    const auto image = view->exportedImage();
+    const auto captioned = image.height() / image.devicePixelRatio() > chart->height();
+
+    // The dark set on a dark palette: the chart's and the strip's own, as an application style
+    // sheet (the main window's) keeps a palette from passing down; then back.
+    const auto light = chart->palette();
+    QPalette dark = light;
+    dark.setColor(QPalette::Base, QColor(42, 42, 42));
+    dark.setColor(QPalette::Window, QColor(50, 50, 50));
+    dark.setColor(QPalette::Text, QColor(230, 230, 230));
+    dark.setColor(QPalette::WindowText, QColor(230, 230, 230));
+    const auto stripLight = strip->palette();
+    chart->setPalette(dark);
+    strip->setPalette(dark);
+    application.processEvents();
+    const auto darkColours = coloured(true);
+    const auto darkChips = std::ranges::all_of(chips, [](QAbstractButton* chip) {
+        const auto image = chip->icon().pixmap(chip->iconSize()).toImage();
+        if (image.isNull()) return false;
+        // On a dash for the series line, whose middle is the gap between its two.
+        const auto family = static_cast<PartFamily>(chip->property("family").toInt());
+        const auto centre = image.pixelColor(
+            family == PartFamily::SeriesLine ? image.width() / 4 : image.width() / 2, image.height() / 2);
+        return centre.rgb() == necwb::ui::familyColor(static_cast<PartFamily>(chip->property("family").toInt()), true).rgb();
+    });
+    chart->setPalette(light);
+    strip->setPalette(stripLight);
+    application.processEvents();
+    const auto lightAgain = coloured(false);
+    // Collapsed: nothing under the chart, remembered; shown again on request.
+    toggle->setChecked(false);
+    application.processEvents();
+    const auto collapsed = !strip->isVisible()
+        && !QSettings{}.value(QStringLiteral("results/smithNetworkStrip"), true).toBool();
+    toggle->setChecked(true);
+    application.processEvents();
+    const auto expanded = strip->isVisible()
+        && QSettings{}.value(QStringLiteral("results/smithNetworkStrip"), false).toBool();
+    // No feed system: gone, toggle included.
+    results.previewFeedChain(std::nullopt);
+    application.processEvents();
+    const auto gone = !strip->isVisible() && !toggle->isVisible();
+
+    auto failed = false;
+    const auto check = [&failed](const char* name, bool passed) {
+        if (passed) return;
+        std::fprintf(stderr, "feed presentation %s failed\n", name);
+        failed = true;
+    };
+    check("no strip without a chain", noneWithoutChain);
+    check("unique labels", unique && labelSpots.size() == 11);
+    check("light colours", lightColours);
+    check("palettes", palettesOk);
+    check("end markers", endMarkers);
+    check("one line", oneLine);
+    check("strip order", stripOrder);
+    check("accessible name", accessible);
+    check("hover lit", lit);
+    check("hover unlit", unlit);
+    check("click selects", clicked);
+    check("part readout", partLine);
+    check("no negative zero", noNegativeZero);
+    check("right steps", stepped);
+    check("last in view", inView);
+    check("from page", fromPage);
+    check("escape clears", escaped);
+    check("row swatches", swatches);
+    check("export caption", captioned);
+    check("dark colours", darkColours);
+    check("dark chips", darkChips);
+    check("light again", lightAgain);
+    check("collapsed", collapsed);
+    check("expanded", expanded);
+    check("gone", gone);
+    return failed ? NECWB_SMOKE_FAILURE("feed presentation") : 0;
+}
+
+
 // Selection first on the Smith chart (PR C): a click on a part's label selects it here and on
 // the Feed page and changes nothing; only the selected part shows its handles; its position
 // handle moves it along the real lossy line, following the line's phase, clamped between its
@@ -4308,6 +4619,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"matching path and drag", &matchingPathAndDrag},
         {"matching drag safety", &matchingDragSafety},
         {"feed chart interaction", &feedChartInteraction},
+        {"feed presentation", &feedPresentation},
         {"feed positions", &feedPositions},
         {"feed distance units", &feedDistanceUnits},
         {"feed network list", &feedNetworkList},

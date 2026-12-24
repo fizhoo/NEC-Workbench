@@ -25,6 +25,11 @@ namespace necwb::ui {
 // as written, or in feet or meters as asked.
 [[nodiscard]] auto matchElementText(const model::MatchElement& element,
     std::optional<bool> inFeet = std::nullopt) -> QString;
+// The value alone, short, for the network strip: "4:1", "120 pF", "2.4 ft".
+[[nodiscard]] auto matchElementValueText(const model::MatchElement& element) -> QString;
+// Where it is: "at the feedpoint end", "at 25 ft", "at the radio end".
+[[nodiscard]] auto matchElementPlaceText(const model::MatchElement& element,
+    std::optional<bool> inFeet = std::nullopt) -> QString;
 
 // The feed system's physical network on the Feed page: one list from the antenna to the radio
 // in electrical order, with ANTENNA and RADIO at its ends, every part (the balun among them)
@@ -58,6 +63,8 @@ public:
 
 protected:
     auto eventFilter(QObject* watched, QEvent* event) -> bool override;
+    // New swatches for a light or dark theme.
+    void changeEvent(QEvent* event) override;
 
 private:
     void add(model::MatchKind kind);

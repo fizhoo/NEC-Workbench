@@ -60,6 +60,18 @@ struct SmithPathPart {
     // How far Γ moves over half a wavelength there: too little to see on screen, and the line
     // is matched there, so its position is set on the Feed page instead.
     double positionSpan{};
+    // Its family's colour and line style (ui/analysis/FeedPartStyle).
+    QColor color;
+    Qt::PenStyle style{Qt::SolidLine};
+};
+
+// The selected part's line in the readout: the impedance going in on its antenna side, coming
+// out on its radio side, and the power it loses there.
+struct SmithPartReadout {
+    QString label;
+    std::complex<double> in;
+    std::complex<double> out;
+    std::optional<double> lossDb;
 };
 
 // Draws the Smith chart, its traces and the readout, and hit-tests hover and clicks. Only the
@@ -78,8 +90,14 @@ public:
     void setSelectedFrequency(double frequencyMHz);
     void setSwrCircle(double swr);
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
-    // The feed chain's path at At:, part by part; empty for none.
-    void setPath(std::vector<SmithPathPart> path);
+    // The feed chain's path at At:, part by part; empty for none. Complete when it reaches the
+    // radio: only then is its end marked RADIO.
+    void setPath(std::vector<SmithPathPart> path, bool complete = true);
+    // The parts (by their index in the path) drawn highlighted, as the network strip hovers
+    // them; empty for none.
+    void setHighlightedParts(std::vector<int> parts);
+    // The selected part's line in the readout; nothing for none.
+    void setPartReadout(std::optional<SmithPartReadout> readout);
     // Called while a handle of the selected part is dragged: the part's index in the path, the
     // handle, the impedance the handle is dragged to, and how far the drag has got. The handle
     // keeps the offset at which it was gripped; back within the drag distance of the press there
@@ -187,7 +205,12 @@ private:
     // The parts whose path or label is within reach of a position, nearest first.
     [[nodiscard]] auto partsAt(QPointF position) -> std::vector<int>;
     [[nodiscard]] auto pathPolygon(int part) const -> QPolygonF;
-    [[nodiscard]] auto labelRect(const QPolygonF& line) const -> QRectF;
+    // Each part's label box, placed beside its path clear of the labels before it where it can
+    // be; an empty box for a part without a label or a path to draw.
+    [[nodiscard]] auto labelRects() const -> std::vector<QRectF>;
+    // The parts under the pointer drawn highlighted: the nearest part, or every slice.
+    void hoverPath(QPointF position);
+    void drawPathEnds(QPainter& painter);
     // The selected part, if one is (not the main line).
     [[nodiscard]] auto selectedPart() const -> std::optional<int>;
     [[nodiscard]] auto impedanceAt(QPointF position) const -> std::optional<std::complex<double>>;
@@ -223,6 +246,10 @@ private:
     QVariantList endLabelPositions_;
     std::function<void(double)> activated_;
     std::vector<SmithPathPart> path_;
+    bool pathComplete_{true};
+    std::vector<int> highlighted_;
+    std::vector<int> hoverHighlighted_;
+    std::optional<SmithPartReadout> partReadout_;
     // A handle pressed, and where, until the pointer moves far enough to drag it.
     std::optional<PressedHandle> pressedHandle_;
     // From the press to the handle's centre, kept while dragging.

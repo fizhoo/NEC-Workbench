@@ -1,7 +1,7 @@
 # Feed-chain order: positioned parts on one physical feedline
 
 Status: approved design (2026-12-19), written down with PR A (2026-12-23); PR B's specifics
-in §15, PR C's in §16.
+in §15, PR C's in §16, PR D's in §17.
 This file is the reference for PR A to PR D. Start from it after a context reset: it records
 what was decided, what is built, and what is still to build. Where the code and this file
 disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
@@ -11,8 +11,8 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 | PR 0 (#40) | Drag threshold, Esc cancel, no Undo step when nothing changed, unreadable feed lines kept, exact values kept, overlay regression tests | merged (44852f3) |
 | PR A (#41) | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | merged (bba4459) |
 | PR B (#42) | Physical Feed page list, family labels in electrical order, Feed page → chart selection | merged (84191d1) |
-| PR C | Selection-first chart interaction and position dragging | open, not merged |
-| PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | not started |
+| PR C (#43) | Selection-first chart interaction and position dragging | merged (2e1da7e) |
+| PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | open, not merged |
 | Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
 
 Each PR is authorised separately. Do only the authorised one, open it into main, do not
@@ -391,23 +391,34 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
 Family colours are kept (user decision), restrained, always combined with labels, line
 styles and selection emphasis so colour is never the only cue.
 
-| Family | Label | Proposed colour | Line style |
-|---|---|---|---|
-| Main line slices | (none; "RG-213" once) | blue-grey #5F7A8A | solid |
-| Balun | B | purple #6B3FA0 | solid |
-| Transformer | T | purple #6B3FA0 | solid |
-| Inductor (series or shunt) | L | green #4E8A1E | solid |
-| Capacitor (series or shunt) | C | amber #B07A00 | solid |
-| Resistor (series or shunt) | R | brown #8A5A3C | solid |
-| Open / shorted stub | OS / SS | teal #00838F | solid |
-| Series line | TL | blue-grey #5F7A8A | dashed |
+| Family | Label | Proposed colour | Final, light Base | Final, dark Base | Line style |
+|---|---|---|---|---|---|
+| Main line slices | (none; "RG-213" once) | blue-grey #5F7A8A | #5F7A8A | #9DB2BF | solid |
+| Balun | B | purple #6B3FA0 | plum #7A3A7A | #C79AC9 | solid |
+| Transformer | T | purple #6B3FA0 | plum #7A3A7A | #C79AC9 | solid |
+| Inductor (series or shunt) | L | green #4E8A1E | olive #5E7F12 | #A6C46A | solid |
+| Capacitor (series or shunt) | C | amber #B07A00 | ochre #966800 | #E0B54F | solid |
+| Resistor (series or shunt) | R | brown #8A5A3C | #8A5A3C | #C49A7C | solid |
+| Open / shorted stub | OS / SS | teal #00838F | #007A80 | #5CC8C0 | solid |
+| Series line | TL | blue-grey #5F7A8A | #5F7A8A | #9DB2BF | dashed |
 
-- These are starting values. PR D checks them against the actual palette: theme highlight,
-  trace red (220,50,45), green (35,150,85), purple (135,75,180), orange (230,130,20), measured
-  magenta (200,30,140), and the old chain accent #d96c00 (which collides with the 5th trace
-  colour and is retired). Each family colour must keep at least 3:1 contrast on both chart
-  backgrounds and stay visibly apart from the trace colours; adjust and record the final
-  values here.
+- The proposed values were checked against the actual palette: theme highlight (Fusion
+  #308CC6, Breeze #3DAEE9, dark #2A82DA), trace red (220,50,45), green (35,150,85), purple
+  (135,75,180), orange (230,130,20), measured magenta (200,30,140) and the SWR circle's green.
+  The old chain accent #d96c00 is retired. Final values (PR D, `ui/analysis/FeedPartStyle`):
+  - The proposed purple sat on the trace purple (CIE76 ΔE 9), so the balun and transformer
+    are plum. The proposed green and amber were ΔE 24 and 22 from the trace green and
+    orange, so they are olive and ochre. Every final colour is ΔE 24 or more from every trace
+    colour.
+  - On a dark Base the proposed balun and resistor fell to 1.9 and 2.5:1, so there is a
+    lighter set, chosen by the lightness of the chart's own Base. Contrast: light set
+    4.5–7.7:1 on white; dark set 5.6–7.4:1 on #2A2A2A.
+  - Colour-blind distinguishability: under a deuteranopia or protanopia simulation the main
+    line and the stubs come close (ΔE 2–9; tritanopia brings the capacitor and resistor to
+    6). No set of six restrained hues avoids that. The meaning is carried by the labels (the
+    main line has none, a stub reads OS or SS), the dashed series line and weight-based
+    selection, never by colour alone.
+  - The smoke test asserts 3:1 on each background and ΔE ≥ 20 from each trace colour.
 - The measured marker is a diamond, so diamonds are not used for chain handles.
 - Labels number parts in electrical order across all families: B1 L2 C3 OS4 SS5 T6 TL7. The
   main line has no number. Hovering any slice highlights all slices.
@@ -418,10 +429,12 @@ styles and selection emphasis so colour is never the only cue.
 - The readout gains one line for the selected part: input → output impedance and its loss.
 - Image export adds one elided caption line with the chain.
 - The readout's "Chain loss -0.00 dB" negative zero is fixed here.
+- All built in PR D (§17).
 
 ## 10. Network strip (PR D)
 
-A compact, collapsible horizontal strip directly below the Smith chart, above the readout:
+A compact, collapsible horizontal strip directly below the Smith chart (the readout is drawn
+inside the chart, at its top right, so the strip is simply under the chart):
 
 ```
 ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO   [▾]
@@ -431,13 +444,13 @@ ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RA
   highlights the part's arc on the chart; click selects it (synchronised by id with the chart
   and Feed page). It reaches parts whose arcs overlap or vanish (a stub of length 0).
 - Qt implementation: a `NetworkStrip` widget owned by `SmithChartView`, placed in its layout
-  between the chart and the readout. Inside, a `QScrollArea` with horizontal scrolling only,
-  holding flat checkable `QToolButton` chips in an exclusive `QButtonGroup`, slices as
-  `QLabel`s. One row high (font height + padding); it scrolls horizontally on narrow windows
-  and keeps the selected chip visible (`ensureWidgetVisible`). A checkable toolbar button
-  collapses it to nothing; the state is saved in QSettings. Chips are focusable, have
-  accessible names ("C3, shunt capacitor 120 pF, at 25 ft"), and Left/Right move the
-  selection.
+  under the chart. Inside, a `QScrollArea` with horizontal scrolling only, holding checkable
+  chips, slices as `QLabel`s. One row high (font height + padding); it scrolls horizontally on
+  narrow windows and keeps the selected chip visible (`ensureWidgetVisible`). A checkable
+  toolbar button collapses it to nothing; the state is saved in QSettings. Chips are
+  focusable, have accessible names ("C3, Shunt C 120 pF, at 25 ft"), and Left/Right move the
+  selection. As built, see §17 (no scroll bar, drawn chips, selection kept by hand rather than
+  by an exclusive group).
 - The Feed page remains the detailed editor; the strip only selects.
 
 ## 11. Measured and historical overlays
@@ -557,7 +570,7 @@ any chain edit; Fit, pan, zoom, point selection and measured interaction unaffec
 
 Labels with 10 or more parts on a narrow chart; network strip collapse, scroll, hover
 highlight, click select and sync; family colours applied and the contrast rule checked in a
-test; ANT/RADIO markers; export caption; no "-0.00".
+test; ANT/RADIO markers; export caption; no "-0.00". (Built as `feed presentation`, §17.)
 
 ## 13. Ownership
 
@@ -736,3 +749,61 @@ MainWindow gets no new logic.
   another size (other fonts, as with Ubuntu's Qt 6.4.2) ends a hair either side of it.
 - **CI**: `minimum-qt.yml` builds and runs ctest on ubuntu-24.04 with the system Qt 6.4.2.
 
+## 17. PR D specifics
+
+- **Style** (`ui/analysis/FeedPartStyle`): `partFamily(kind)`, `familyColor(family, palette)`
+  (the light or dark set of §9, chosen by the lightness of the palette's Base),
+  `familyPenStyle` (dashed for the series line), `familySwatch` (a filled square, two dashes for
+  the series line) and `networkStripIcon`. The chart, the strip and the Feed page all use it.
+- **Chart** (`SmithChartWidget`): `SmithPathPart` gained `color` and `style`. Each path, label
+  and value handle is drawn in its family colour; parts 2.5 px, slices 1.5 px, the selected one
+  1.5 px heavier inside a 6.5 px ring in the base colour, its label bold. A part whose path is
+  12 px or more long on screen gets a 3.5 px arrowhead at its radio end. ANT and RADIO are a
+  ring in the text colour with the word beside it, each placed away from the other end and
+  kept inside the chart. RADIO is left out when the path stops short of the radio (a part that
+  cannot be worked out): `setPath(parts, complete)`. Labels are placed by `labelRects`: beside
+  the middle, then the thirds, of the part's path, above or below, right or left, taking the
+  first box that is whole on the chart and clear of the labels placed before it (else the
+  first). Hit testing uses the same boxes, so a label is clicked where it is drawn. Pointing
+  at a part lights it with a halo in its colour; pointing at a slice lights every slice.
+  `setHighlightedParts` lights the strip's hovered part. Neither halo goes into the exported
+  image. Test properties: `pathColors`, `pathHighlightedParts`, `pathArrowCount`,
+  `antMarker`, `radioMarker`.
+- **Readout**: `setPartReadout` adds the selected part's line, `C4 · 45.6 − j71.6 Ω →
+  16.1 − j47.8 Ω · loss 0.00 dB`: Z at its antenna side and its radio side from the path, and
+  `powerLossDb(chainStepTwoPort(step), Z in)`. The readout's numbers round to zero without a
+  sign (`0.00`, `+ j0.0`), so no `-0.00` and no `− j0.0`.
+- **Strip** (`ui/analysis/NetworkStrip`): built from `analysis::networkRows`, so it is in the
+  Feed page's order with its labels. Lengths are in the unit each is written in: slices in
+  the main line's, a part's value in its own. Decisions while building:
+  - No scroll bar, which would have made it two lines. The wheel scrolls it sideways, and
+    ‹ › buttons at its ends show only while it overflows.
+  - The content keeps its own width (`widgetResizable` off), so items never spread apart.
+  - Chips are a small drawn `QAbstractButton`, not `QToolButton`. Under the main window's
+    application style sheet a tool button reserved about 30 px beside its text. A chip is as
+    wide as its swatch and bold text, so selecting one never moves the line. The selected chip
+    is checked, framed in the text colour and bold.
+  - Selection is kept by hand, not by an exclusive group, which cannot show none.
+  - A slice label selects the main line. Left/Right on a focused chip select the neighbour;
+    Escape clears the selection.
+  - A chain equal in text and ids keeps its widgets. A rebuild deletes them later, since a
+    click may be what led to it.
+- **View** (`SmithChartView`): owns the strip under the chart and its toggle in the controls.
+  The toggle is icon-only (three swatches), so the row of controls grows by about 40 px
+  rather than 78 and a 430 px pane still fits it. It is shown only with a feed system and
+  remembered as `results/smithNetworkStrip`. A strip click goes through the same `picked`
+  path as a chart click, so the selection reaches the Feed page by id. The colours follow the
+  chart's own palette through an event filter on its `PaletteChange`: the main window's
+  application style sheet keeps a palette set on the view from passing down to the chart.
+- **Export**: `exportedImage` adds one caption line under the chart with the strip's text,
+  elided on the right to the image's width, only with a feed system.
+- **Feed page**: each row has its family swatch; slices have the main line's, and ANTENNA and
+  RADIO a blank one so the text stays aligned. The row's family is item data
+  `Qt::UserRole + 1`.
+- **Tests**: smoke `feed presentation` (results group) covers every §12.5 item: eleven
+  parts on a 430 px pane with unique labels, colours on the light and dark sets, the
+  contrast and trace-distance rule, end markers and arrows, the strip's order, accessible
+  name, one line and scrolling, hover, click, Left/Right, keeping the last chip in view,
+  selection from the page, Escape, the row swatches, the part readout line, no negative zero,
+  the export caption, collapse remembered, and no strip without a feed system. The #38, #40
+  and #43 smoke tests pass unchanged.
