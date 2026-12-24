@@ -1,6 +1,7 @@
 #pragma once
 
 #include "analysis/FeedChain.h"
+#include "model/FeedChainEdit.h"
 #include "analysis/FrequencyBands.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
@@ -45,6 +46,8 @@ public:
     void setMeasured(MeasuredData::Pointer measured);
     // The feed chain and the planes; the Plane and Measured at combos show with a chain.
     void setFeedPlanes(analysis::FeedPlanes planes);
+    // The part, or the main line, selected on the Feed page: its path is drawn heavier.
+    void setFeedSelection(model::FeedSelection selection);
     // Called as a matching part is dragged on the chart: the chain at each step, then when the
     // drag is done; when it is cancelled, the chain is the one shown, unchanged.
     void setChainEditedCallback(
@@ -110,6 +113,7 @@ private:
     double selectedFrequencyMHz_{};
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
+    model::FeedSelection selection_;
     // The chain a drag under way began from.
     std::optional<model::FeedChain> dragStart_;
     std::function<void()> loadMeasured_;

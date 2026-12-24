@@ -1,5 +1,6 @@
 #include "ui/setup/MatchNetworkEditor.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
@@ -10,6 +11,7 @@
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -68,14 +70,6 @@ auto lengthText(const model::FeedLine& line) -> QString
     return lengthText(line.lengthMeters, line.lengthInFeet);
 }
 
-// At the same place: the same end, or the same distance along the line.
-auto samePlace(const model::MatchElement& first, const model::MatchElement& second) -> bool
-{
-    return first.place == second.place
-        && (first.place != model::MatchPlace::Along
-            || first.distanceMeters == second.distanceMeters);
-}
-
 auto placeTip(const model::MatchElement& element) -> QString
 {
     if (element.place == model::MatchPlace::Along) {
@@ -109,6 +103,13 @@ auto toolButton(QWidget* parent, const char* name, const QString& text, const QS
     return button;
 }
 
+auto placeText(const model::MatchElement& element) -> QString
+{
+    if (element.place == model::MatchPlace::Along)
+        return QObject::tr("at %1").arg(lengthText(element.distanceMeters, element.distanceInFeet));
+    return element.place == model::MatchPlace::Radio ? QObject::tr("Radio") : QObject::tr("Feedpoint");
+}
+
 }
 
 auto matchElementText(const model::MatchElement& element) -> QString
@@ -118,6 +119,11 @@ auto matchElementText(const model::MatchElement& element) -> QString
     if (model::isLineElement(element.kind))
         return text + QStringLiteral(" ") + lengthText(element.line) + QStringLiteral(" ")
             + QString::fromStdString(element.line.type);
+    if (element.kind == MatchKind::Balun) {
+        text += QStringLiteral(" %1:1").arg(element.value, 0, 'g', 6);
+        if (element.lossDb > 0.0) text += QObject::tr(" · %1 dB").arg(element.lossDb, 0, 'g', 4);
+        return text;
+    }
     text += QStringLiteral(" %1%2").arg(element.value / kind.scale, 0, 'g', 5)
                 .arg(QString::fromUtf8(kind.unit));
     if (element.q) text += QObject::tr(" · Q %1").arg(*element.q, 0, 'g', 5);
@@ -132,32 +138,48 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
 
+    list_ = new QListWidget(this);
+    list_->setObjectName(QStringLiteral("matchList"));
+    list_->setToolTip(tr("The feed system from the antenna to the radio, in the order it is "
+                         "worked out, labelled as on the Smith chart. The line's rows are its "
+                         "slices between the parts along it: select one to edit the line."));
+    list_->setUniformItemSizes(true);
+    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list_->setTextElideMode(Qt::ElideMiddle);
+    layout->addWidget(list_);
+
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(0);
-    auto* add = toolButton(this, "matchAdd", tr("+"), tr("Add a part after the selected one"));
+    auto* add = toolButton(this, "matchAdd", tr("+"),
+        tr("Add a part after the selected one, at its place; with none selected, last at the "
+           "feedpoint end"));
     add->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(add);
     for (const auto& kind : Kinds) {
-        if (kind.kind == MatchKind::Balun) continue;
         auto* action = menu->addAction(kindName(kind.kind));
         action->setObjectName(QStringLiteral("matchAdd%1").arg(static_cast<int>(kind.kind)));
         connect(action, &QAction::triggered, this, [this, which = kind.kind] { this->add(which); });
+        if (kind.kind == MatchKind::Balun) {
+            addBalun_ = action;
+            action->setToolTip(tr("A feed system has one balun"));
+        }
     }
     add->setMenu(menu);
     remove_ = toolButton(this, "matchRemove", tr("−"), tr("Remove the selected part"));
-    up_ = toolButton(this, "matchUp", tr("↑"), tr("Move toward the antenna"));
-    down_ = toolButton(this, "matchDown", tr("↓"), tr("Move toward the radio"));
+    up_ = toolButton(this, "matchUp", tr("↑"),
+        tr("Swap with the part before it at the same place (same end or same distance)"));
+    down_ = toolButton(this, "matchDown", tr("↓"),
+        tr("Swap with the part after it at the same place (same end or same distance)"));
     for (auto* button : {add, remove_, up_, down_}) buttons->addWidget(button);
     buttons->addStretch();
     layout->addLayout(buttons);
 
-    list_ = new QListWidget(this);
-    list_->setObjectName(QStringLiteral("matchList"));
-    list_->setToolTip(tr("From the antenna toward the radio: the feedpoint end's parts, then the "
-                         "balun and line, then the radio end's. Numbers as on the Smith chart."));
-    list_->setUniformItemSizes(true);
-    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    layout->addWidget(list_);
+    heading_ = new QLabel(this);
+    heading_->setObjectName(QStringLiteral("matchHeading"));
+    auto bold = heading_->font();
+    bold.setBold(true);
+    heading_->setFont(bold);
+    layout->addWidget(heading_);
 
     form_ = new QFormLayout;
     form_->setContentsMargins(0, 0, 0, 0);
@@ -171,7 +193,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
                           "between the line and the radio"));
     distance_ = spin(this, "matchDistance", 0.0, 100000.0, 3);
     distance_->setToolTip(tr("Distance from the antenna along the main line; a series line in "
-                             "the match does not count"));
+                             "the network does not count"));
     distanceNote_ = new QLabel(this);
     distanceNote_->setObjectName(QStringLiteral("matchDistanceNote"));
     distanceNote_->setWordWrap(true);
@@ -185,6 +207,10 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     q_ = spin(this, "matchQ", 0.0, 100000.0, 0);
     q_->setSpecialValueText(tr("Ideal"));
     q_->setToolTip(tr("Unloaded Q, as a series loss resistance X/Q; Ideal for none"));
+    balunLoss_ = spin(this, "matchBalunLoss", 0.0, 1000.0, 2);
+    balunLoss_->setSuffix(tr(" dB"));
+    balunLoss_->setSingleStep(0.1);
+    balunLoss_->setToolTip(tr("A fixed loss, as a matched pad on the balun's radio side"));
     line_ = new QComboBox(this);
     line_->setObjectName(QStringLiteral("matchLine"));
     for (const auto& preset : model::feedLinePresets()) {
@@ -203,6 +229,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     form_->addRow(tr("Distance"), distanceRow_);
     form_->addRow(tr("Value"), value_);
     form_->addRow(tr("Q"), q_);
+    form_->addRow(tr("Loss"), balunLoss_);
     form_->addRow(tr("Line"), line_);
     form_->addRow(tr("Length"), length_);
     form_->addRow(tr("Z0"), lineImpedance_);
@@ -210,18 +237,18 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     form_->addRow(tr("Loss"), loss_);
     layout->addLayout(form_);
 
-    connect(list_, &QListWidget::currentRowChanged, this, [this] { showSelected(); });
+    connect(list_, &QListWidget::currentRowChanged, this, [this](int row) { rowPicked(row); });
     connect(remove_, &QToolButton::clicked, this, [this] { remove(); });
     connect(up_, &QToolButton::clicked, this, [this] { move(-1); });
     connect(down_, &QToolButton::clicked, this, [this] { move(1); });
     connect(place_, &QComboBox::activated, this, [this] { placePicked(); });
     connect(line_, &QComboBox::activated, this, [this] { lineTypePicked(); });
-    // Each field sets only its own value, so the others keep theirs unrounded.
+    // Each field sets only its own value, so the others keep theirs exactly as written.
     const auto field = [this](QDoubleSpinBox* box, auto apply) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this, apply](double value) {
             const auto row = selected();
             if (updating_ || row < 0) return;
-            apply(elements_[static_cast<std::size_t>(row)], value);
+            apply(chain_.match[static_cast<std::size_t>(row)], value);
             fieldsEdited();
         });
         connect(box, &QDoubleSpinBox::editingFinished, this, [this] { changed(true); });
@@ -236,6 +263,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     field(q_, [](model::MatchElement& element, double value) {
         element.q = value > 0.0 ? std::optional{value} : std::nullopt;
     });
+    field(balunLoss_, [](model::MatchElement& element, double value) { element.lossDb = value; });
     field(length_, [this](model::MatchElement& element, double value) {
         element.line.lengthMeters = feet_ ? value / FeetPerMeter : value;
         element.line.lengthInFeet = feet_;
@@ -249,27 +277,45 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     field(loss_, [](model::MatchElement& element, double value) {
         element.line.loss.dbPer100Feet = value;
     });
-    showList();
+    showRows();
+    showSelected();
 }
 
 void MatchNetworkEditor::setElements(std::vector<model::MatchElement> elements)
 {
-    // The same parts need no new list, but take their ids, which the Feed page goes by.
-    const auto same = elements == elements_;
-    elements_ = std::move(elements);
-    if (!same) showList();
+    // The same parts need no new fields, but take their ids, which the selection and the Smith
+    // chart go by; the selection stays on its part. Other parts keep a selected part that is
+    // still there, else the part listed where it was, when it is of the same kind.
+    const auto same = elements == chain_.match;
+    const auto previous = selection_;
+    auto selection = selection_;
+    if (selection.kind == model::FeedSelection::Kind::Part
+        && std::ranges::find(elements, selection.id, &model::MatchElement::id) == elements.end()) {
+        const auto index = model::partIndex(chain_, selection.id);
+        selection = index && *index < elements.size()
+                && elements[*index].kind == chain_.match[*index].kind
+            ? model::FeedSelection::part(elements[*index].id) : model::FeedSelection{};
+    }
+    chain_.match = std::move(elements);
+    selection_ = selection;
+    showRows();
+    if (!same) showSelected();
+    if (selection != previous && selectionChanged_) selectionChanged_(selection_);
 }
 
 void MatchNetworkEditor::setFeet(bool feet)
 {
+    if (feet == feet_) return;
     feet_ = feet;
+    showRows();
     showSelected();
 }
 
-void MatchNetworkEditor::setLineLength(std::optional<double> meters)
+void MatchNetworkEditor::setLine(std::optional<model::FeedLine> line)
 {
-    if (meters == lineLength_) return;
-    lineLength_ = meters;
+    if (line == chain_.line) return;
+    chain_.line = std::move(line);
+    showRows();
     showDistanceNote();
 }
 
@@ -278,14 +324,48 @@ void MatchNetworkEditor::setChangedCallback(std::function<void(bool)> callback)
     changed_ = std::move(callback);
 }
 
+void MatchNetworkEditor::setSelectionCallback(std::function<void(model::FeedSelection)> callback)
+{
+    selectionChanged_ = std::move(callback);
+}
+
+void MatchNetworkEditor::select(model::FeedSelection selection)
+{
+    setSelection(selection, false);
+}
+
+void MatchNetworkEditor::setSelection(model::FeedSelection selection, bool notify)
+{
+    if (selection.kind == model::FeedSelection::Kind::Part && !model::partIndex(chain_, selection.id))
+        selection = {};
+    if (selection.kind == model::FeedSelection::Kind::MainLine && !chain_.line) selection = {};
+    const auto changed = selection != selection_;
+    selection_ = selection;
+    showRows();
+    if (changed) showSelected();
+    if (changed && notify && selectionChanged_) selectionChanged_(selection_);
+}
+
 auto MatchNetworkEditor::selected() const -> int
 {
-    const auto row = list_->currentRow();
-    return row >= 0 && row < static_cast<int>(elements_.size()) ? row : -1;
+    if (selection_.kind != model::FeedSelection::Kind::Part) return -1;
+    const auto index = model::partIndex(chain_, selection_.id);
+    return index ? static_cast<int>(*index) : -1;
+}
+
+void MatchNetworkEditor::rowPicked(int row)
+{
+    if (updating_ || row < 0 || row >= static_cast<int>(rows_.size())) return;
+    const auto& picked = rows_[static_cast<std::size_t>(row)];
+    if (picked.kind == analysis::NetworkRow::Kind::Part)
+        setSelection(model::FeedSelection::part(chain_.match[picked.index].id), true);
+    else if (picked.kind == analysis::NetworkRow::Kind::Slice)
+        setSelection(model::FeedSelection::mainLine(), true);
 }
 
 void MatchNetworkEditor::add(MatchKind kind)
 {
+    if (kind == MatchKind::Balun && !model::canAddBalun(chain_)) return;
     model::MatchElement element;
     element.kind = kind;
     element.value = info(kind).defaultValue;
@@ -293,63 +373,42 @@ void MatchNetworkEditor::add(MatchKind kind)
         element.line.lengthInFeet = feet_;
         element.line.lengthMeters = feet_ ? 3.0 / FeetPerMeter : 1.0;
     }
-    // After the selected part, at its end; else last at the feedpoint end, next to the line.
-    const auto row = selected();
-    std::size_t at = 0;
-    if (row >= 0) {
-        element.place = elements_[static_cast<std::size_t>(row)].place;
-        at = static_cast<std::size_t>(row) + 1;
-    } else {
-        while (at < elements_.size() && elements_[at].place == model::MatchPlace::Feedpoint) ++at;
-    }
-    elements_.insert(elements_.begin() + static_cast<std::ptrdiff_t>(at), element);
-    showList();
-    list_->setCurrentRow(static_cast<int>(at));
+    const auto after = selection_.kind == model::FeedSelection::Kind::Part
+        ? std::optional{selection_.id} : std::nullopt;
+    const auto id = element.id;
+    model::insertPart(chain_, after, std::move(element));
+    setSelection(model::FeedSelection::part(id), true);
     changed(true);
 }
 
 void MatchNetworkEditor::remove()
 {
-    const auto row = selected();
-    if (row < 0) return;
-    elements_.erase(elements_.begin() + row);
-    showList();
-    list_->setCurrentRow(std::min(row, static_cast<int>(elements_.size()) - 1));
+    if (selected() < 0) return;
+    // The part next to it toward the radio takes the selection, else the one before it.
+    const auto order = model::electricalOrder(chain_);
+    const auto at = std::ranges::find(order, static_cast<std::size_t>(selected())) - order.begin();
+    std::optional<std::uint64_t> next;
+    if (at + 1 < static_cast<std::ptrdiff_t>(order.size())) next = chain_.match[order[static_cast<std::size_t>(at + 1)]].id;
+    else if (at > 0) next = chain_.match[order[static_cast<std::size_t>(at - 1)]].id;
+    model::removePart(chain_, selection_.id);
+    setSelection(next ? model::FeedSelection::part(*next) : model::FeedSelection{}, true);
     changed(true);
 }
 
 void MatchNetworkEditor::move(int step)
 {
-    const auto row = selected();
-    const auto other = row + step;
-    if (row < 0 || other < 0 || other >= static_cast<int>(elements_.size())
-        || !samePlace(elements_[static_cast<std::size_t>(other)],
-            elements_[static_cast<std::size_t>(row)]))
-        return;
-    std::swap(elements_[static_cast<std::size_t>(row)], elements_[static_cast<std::size_t>(other)]);
-    showList();
-    list_->setCurrentRow(other);
+    if (selected() < 0 || !model::movePart(chain_, selection_.id, step)) return;
+    showRows();
     changed(true);
 }
 
 void MatchNetworkEditor::placePicked()
 {
-    const auto row = selected();
-    if (row < 0) return;
-    auto element = elements_[static_cast<std::size_t>(row)];
+    if (selected() < 0) return;
     const auto place = static_cast<model::MatchPlace>(place_->currentData().toInt());
-    if (element.place == place) return;
-    // It lands next to the line: last at the feedpoint end, first at the radio end, and along
-    // the line at the distance it had, or at 0.
-    element.place = place;
-    elements_.erase(elements_.begin() + row);
-    const auto after = place == model::MatchPlace::Feedpoint ? 0 : 1;
-    const auto next = std::ranges::find_if(elements_, [after](const auto& other) {
-        return model::placeRank(other.place) > after;
-    });
-    const auto at = elements_.insert(next, element);
-    showList();
-    list_->setCurrentRow(static_cast<int>(at - elements_.begin()));
+    if (!model::setPartPlace(chain_, selection_.id, place)) return;
+    showRows();
+    showSelected();
     changed(true);
 }
 
@@ -357,7 +416,7 @@ void MatchNetworkEditor::lineTypePicked()
 {
     const auto row = selected();
     if (row < 0) return;
-    auto& line = elements_[static_cast<std::size_t>(row)].line;
+    auto& line = chain_.match[static_cast<std::size_t>(row)].line;
     const auto type = line_->currentData().toString().toStdString();
     // Custom starts from the preset it replaces, lossless.
     if (type == model::CustomLineType && line.type != type) {
@@ -375,53 +434,119 @@ void MatchNetworkEditor::lineTypePicked()
 
 void MatchNetworkEditor::fieldsEdited()
 {
-    const auto row = selected();
-    if (row >= 0) {
-        list_->item(row)->setText(QStringLiteral("%1 · %2").arg(row + 1)
-            .arg(matchElementText(elements_[static_cast<std::size_t>(row)])));
-        list_->item(row)->setToolTip(placeTip(elements_[static_cast<std::size_t>(row)]));
-    }
+    // A distance may move the part among the others; its fields stay as they are.
+    showRows();
     showDistanceNote();
     changed(false);
 }
 
-void MatchNetworkEditor::showList()
+auto MatchNetworkEditor::rowText(const analysis::NetworkRow& row) const -> QString
 {
-    const QSignalBlocker blocker(list_);
-    const auto row = list_->currentRow();
-    list_->clear();
-    for (std::size_t index = 0; index < elements_.size(); ++index) {
-        const auto& element = elements_[index];
-        auto* item = new QListWidgetItem(QStringLiteral("%1 · %2").arg(index + 1)
-            .arg(matchElementText(element)), list_);
-        item->setToolTip(placeTip(element));
+    switch (row.kind) {
+    case analysis::NetworkRow::Kind::Antenna: return tr("ANTENNA");
+    case analysis::NetworkRow::Kind::Radio: return tr("RADIO");
+    case analysis::NetworkRow::Kind::Slice: {
+        const auto type = chain_.line ? QString::fromStdString(chain_.line->type) : QString{};
+        const auto unit = feet_ ? FeetPerMeter : 1.0;
+        return QStringLiteral("      ┃ %1 %2 · %3–%4")
+            .arg(type, lengthText(row.toMeters - row.fromMeters, feet_))
+            .arg(row.fromMeters * unit, 0, 'g', 4)
+            .arg(lengthText(row.toMeters, feet_));
     }
-    if (!elements_.empty())
-        list_->setCurrentRow(std::clamp(row, 0, static_cast<int>(elements_.size()) - 1));
-    // Room for four rows; it scrolls beyond.
-    const auto rows = std::clamp(static_cast<int>(elements_.size()), 1, 4);
-    list_->setFixedHeight(rows * list_->fontMetrics().height() * 3 / 2 + 2 * list_->frameWidth() + 2);
-    list_->setVisible(!elements_.empty());
-    showSelected();
+    case analysis::NetworkRow::Kind::Part: break;
+    }
+    const auto& element = chain_.match[row.index];
+    return QStringLiteral("%1  %2 · %3%4")
+        .arg(QString::fromStdString(row.label).leftJustified(4), matchElementText(element),
+            placeText(element), row.warning.empty() ? QString{} : QStringLiteral(" ⚠"));
+}
+
+void MatchNetworkEditor::showRows()
+{
+    rows_ = analysis::networkRows(chain_);
+    updating_ = true;
+    const QSignalBlocker blocker(list_);
+    const auto scroll = list_->verticalScrollBar() ? list_->verticalScrollBar()->value() : 0;
+    list_->clear();
+    auto current = -1;
+    const auto warningColor = QColor(0xc0, 0x39, 0x2b);
+    for (std::size_t index = 0; index < rows_.size(); ++index) {
+        const auto& row = rows_[index];
+        auto* item = new QListWidgetItem(rowText(row), list_);
+        using Kind = analysis::NetworkRow::Kind;
+        if (row.kind == Kind::Antenna || row.kind == Kind::Radio) {
+            auto bold = item->font();
+            bold.setBold(true);
+            item->setFont(bold);
+            item->setFlags(Qt::NoItemFlags);
+            item->setToolTip(row.kind == Kind::Antenna ? tr("The antenna's feedpoint")
+                                                       : tr("The radio, at the end of the feed system"));
+        } else if (row.kind == Kind::Slice) {
+            item->setForeground(list_->palette().color(QPalette::Disabled, QPalette::Text));
+            item->setToolTip(tr("A slice of the main line, between the parts along it: select it "
+                                "to edit the line, which is set once at the top"));
+            if (selection_.kind == model::FeedSelection::Kind::MainLine && current < 0)
+                current = static_cast<int>(index);
+        } else {
+            const auto& element = chain_.match[row.index];
+            item->setToolTip(row.warning.empty() ? placeTip(element) : QString::fromStdString(row.warning));
+            if (!row.warning.empty()) item->setForeground(warningColor);
+            if (selection_.kind == model::FeedSelection::Kind::Part && element.id == selection_.id)
+                current = static_cast<int>(index);
+        }
+        item->setData(Qt::UserRole, static_cast<int>(row.kind));
+    }
+    // The main line selected shows every slice selected.
+    list_->setSelectionMode(selection_.kind == model::FeedSelection::Kind::MainLine
+            ? QAbstractItemView::MultiSelection : QAbstractItemView::SingleSelection);
+    if (current >= 0) list_->setCurrentRow(current);
+    else list_->setCurrentRow(-1);
+    if (selection_.kind == model::FeedSelection::Kind::MainLine) {
+        for (std::size_t index = 0; index < rows_.size(); ++index) {
+            if (rows_[index].kind == analysis::NetworkRow::Kind::Slice)
+                list_->item(static_cast<int>(index))->setSelected(true);
+        }
+    }
+    // Room for nine rows; it scrolls beyond.
+    const auto shown = std::clamp(static_cast<int>(rows_.size()), 2, 9);
+    const auto rowHeight = std::max(list_->sizeHintForRow(0), list_->fontMetrics().height() + 2);
+    list_->setFixedHeight(shown * rowHeight + 2 * list_->frameWidth());
+    if (list_->verticalScrollBar()) list_->verticalScrollBar()->setValue(scroll);
+    if (current >= 0) list_->scrollToItem(list_->item(current));
+    updating_ = false;
+    showButtons();
+}
+
+void MatchNetworkEditor::showButtons()
+{
+    const auto part = selected() >= 0;
+    remove_->setEnabled(part);
+    up_->setEnabled(part && model::moveNeighbour(chain_, selection_.id, -1).has_value());
+    down_->setEnabled(part && model::moveNeighbour(chain_, selection_.id, 1).has_value());
+    addBalun_->setEnabled(model::canAddBalun(chain_));
 }
 
 void MatchNetworkEditor::showSelected()
 {
     updating_ = true;
     const auto row = selected();
-    const auto* element = row >= 0 ? &elements_[static_cast<std::size_t>(row)] : nullptr;
+    const auto* element = row >= 0 ? &chain_.match[static_cast<std::size_t>(row)] : nullptr;
     const auto kind = element ? element->kind : MatchKind::SeriesInductor;
     const auto line = element && model::isLineElement(kind);
     const auto reactive = element && model::isReactiveElement(kind);
+    const auto balun = element && kind == MatchKind::Balun;
     const auto custom = line && element->line.type == model::CustomLineType;
-    remove_->setEnabled(element != nullptr);
-    up_->setEnabled(row > 0 && samePlace(elements_[static_cast<std::size_t>(row) - 1], *element));
-    down_->setEnabled(element && row + 1 < static_cast<int>(elements_.size())
-        && samePlace(elements_[static_cast<std::size_t>(row) + 1], *element));
+    if (element) {
+        const auto labels = model::partLabels(chain_);
+        heading_->setText(tr("%1  %2").arg(QString::fromStdString(labels[static_cast<std::size_t>(row)]),
+            kindName(kind)));
+    }
+    heading_->setVisible(element != nullptr);
     form_->setRowVisible(place_, element != nullptr);
     form_->setRowVisible(distanceRow_, element && element->place == model::MatchPlace::Along);
     form_->setRowVisible(value_, element && !line);
     form_->setRowVisible(q_, reactive);
+    form_->setRowVisible(balunLoss_, balun);
     form_->setRowVisible(line_, line);
     form_->setRowVisible(length_, line);
     form_->setRowVisible(lineImpedance_, custom);
@@ -429,18 +554,23 @@ void MatchNetworkEditor::showSelected()
     form_->setRowVisible(loss_, custom);
     if (element) {
         const QSignalBlocker blockers[]{QSignalBlocker(place_), QSignalBlocker(distance_),
-            QSignalBlocker(value_),
-            QSignalBlocker(q_), QSignalBlocker(line_), QSignalBlocker(length_),
-            QSignalBlocker(lineImpedance_), QSignalBlocker(velocityFactor_), QSignalBlocker(loss_)};
+            QSignalBlocker(value_), QSignalBlocker(q_), QSignalBlocker(balunLoss_),
+            QSignalBlocker(line_), QSignalBlocker(length_), QSignalBlocker(lineImpedance_),
+            QSignalBlocker(velocityFactor_), QSignalBlocker(loss_)};
         place_->setCurrentIndex(place_->findData(static_cast<int>(element->place)));
         distance_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
         distance_->setValue(element->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
         const auto& shown = info(kind);
         value_->setSuffix(QString::fromUtf8(shown.unit));
+        value_->setToolTip(balun || kind == MatchKind::Transformer
+                ? tr("Impedance ratio, antenna side : radio side: 4:1 turns 200 Ω at the "
+                     "antenna into 50 Ω at the radio")
+                : QString{});
         value_->setDecimals(kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor
-                ? 2 : kind == MatchKind::Transformer ? 3 : 4);
+                ? 2 : kind == MatchKind::Transformer || balun ? 3 : 4);
         value_->setValue(element->value / shown.scale);
         q_->setValue(element->q.value_or(0.0));
+        balunLoss_->setValue(element->lossDb);
         line_->setCurrentIndex(std::max(0, line_->findData(QString::fromStdString(element->line.type))));
         length_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
         length_->setValue(element->line.lengthMeters * (feet_ ? FeetPerMeter : 1.0));
@@ -450,26 +580,22 @@ void MatchNetworkEditor::showSelected()
         loss_->setValue(element->line.loss.dbPer100Feet);
     }
     updating_ = false;
+    showButtons();
     showDistanceNote();
 }
 
 void MatchNetworkEditor::showDistanceNote()
 {
     const auto row = selected();
-    if (row < 0 || elements_[static_cast<std::size_t>(row)].place != model::MatchPlace::Along) return;
-    const auto& element = elements_[static_cast<std::size_t>(row)];
-    const auto length = lineLength_.value_or(0.0);
-    QString note;
-    auto warning = false;
-    if (!lineLength_) {
-        note = tr("No line: worked out at the feedpoint end, after the feedpoint parts");
-        warning = true;
-    } else if (element.distanceMeters > length || (length <= 0.0 && element.distanceMeters > 0.0)) {
-        note = tr("Past the line's end: worked out at %1").arg(lengthText(length, feet_));
-        warning = true;
-    } else {
-        note = tr("%1 from the radio").arg(lengthText(length - element.distanceMeters, feet_));
-    }
+    if (row < 0 || chain_.match[static_cast<std::size_t>(row)].place != model::MatchPlace::Along) return;
+    const auto& element = chain_.match[static_cast<std::size_t>(row)];
+    // The warning Model Check gives, else how far the part is from the radio.
+    const auto found = std::ranges::find(rows_, static_cast<std::size_t>(row), [](const auto& shown) {
+        return shown.kind == analysis::NetworkRow::Kind::Part ? shown.index : std::size_t(-1);
+    });
+    const auto warning = found != rows_.end() && !found->warning.empty();
+    const auto note = warning ? QString::fromStdString(found->warning)
+        : tr("%1 from the radio").arg(lengthText(model::lineLength(chain_) - element.distanceMeters, feet_));
     distanceNote_->setText(note);
     distanceNote_->setStyleSheet(warning ? QStringLiteral("color: #c0392b;")
                                          : QStringLiteral("color: palette(mid);"));

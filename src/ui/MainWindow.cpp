@@ -768,6 +768,8 @@ void MainWindow::createResultsColumn()
         [this](const QString& message) { statusBar()->showMessage(message, 5000); });
     resultsController_->setFeedChainEditedCallback(
         [this](const auto& chain, auto stage) { feedChainEditor_->setEditedChain(chain, stage); });
+    feedChainEditor_->setSelectionCallback(
+        [this](auto selection) { resultsController_->setFeedSelection(selection); });
     resultsController_->setColumnChangedCallback([this](const ResultState& state, bool stale) {
         geometryWorkspace_->setResults(state, stale);
     });

@@ -171,9 +171,18 @@ state while another is shown. The collapsible results column is on the right. Th
   Feed page's live preview, `setPlanes` from the views' Plane combos and the Smith chart's Measured ▾ menu, the
   latter remembered per model by `measuredFiles`). The Smith chart and `SweepPlotsView`
   move every trace through it, and the strip adds the SWR at the radio. The Feed row's page
-  is `ui/setup/FeedChainEditor`, the network's list and fields `MatchNetworkEditor` within
-  it: it previews each change and commits one source edit when a field is left, a choice is
-  made or editing pauses. The Smith chart draws `chainPath` at At: and turns a dragged handle
+  is `ui/setup/FeedChainEditor`: the source and the one main line on top, and below it
+  `MatchNetworkEditor`, the physical network from ANTENNA to RADIO in electrical order
+  (`analysis::networkRows`: the parts, the balun among them, and the main line's slices as
+  read-only rows), labelled by family in that order (`model::partLabels`, which the Smith
+  chart and the model tree use too), with the selected part's fields under it. Every list
+  edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ only
+  with the neighbour at the same place, the place moved next to the line); a slice row
+  selects the main line. The page's `FeedSelection` goes to `ResultsController::
+  setFeedSelection`, which has the Smith chart draw that part's path, or every slice, heavier;
+  a drag on the chart selects the part it changed (`model::changedPart`). The page previews
+  each change and commits one source edit when a field is left, a choice is made or editing
+  pauses. The Smith chart draws `chainPath` at At: and turns a dragged handle
   into a new chain (`elementForImpedance`); `ResultsController::setFeedChainEditedCallback`
   hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
   (`ui/analysis/ChainEdit`). `SmithChartWidget` starts a drag only once the pointer has

@@ -349,6 +349,11 @@ void ResultsController::setFeedChainEditedCallback(
     fullView_->setChainEditedCallback(std::move(callback));
 }
 
+void ResultsController::setFeedSelection(model::FeedSelection selection)
+{
+    fullView_->setFeedSelection(selection);
+}
+
 void ResultsController::setPlanes(analysis::ReferencePlane shown,
     analysis::ReferencePlane measuredAt)
 {

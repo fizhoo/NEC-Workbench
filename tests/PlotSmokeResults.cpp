@@ -10,6 +10,25 @@
 
 namespace {
 
+// The Feed page's network list: the row of the part with this label (C1, B2), or -1.
+auto networkRow(const QListWidget* list, const QString& label) -> int
+{
+    for (auto row = 0; list != nullptr && row < list->count(); ++row) {
+        if (list->item(row)->text().startsWith(label + QLatin1Char(' '))) return row;
+    }
+    return -1;
+}
+
+// Selects the part with this label on the Feed page's list, as a click does.
+auto selectPart(QListWidget* list, const QString& label) -> bool
+{
+    const auto row = networkRow(list, label);
+    if (row < 0) return false;
+    list->setCurrentRow(row);
+    QApplication::processEvents();
+    return true;
+}
+
 auto checkFrequencyStepping() -> int
 {
     necwb::ui::KeyNumberStrip strip;
@@ -2439,11 +2458,16 @@ auto feedSystemPage(QApplication& application) -> int
     tree->setCurrentItem(feedRow);
     application.processEvents();
     auto* page = window.findChild<QWidget*>(QStringLiteral("feedChainPage"));
-    auto* balun = page ? page->findChild<QComboBox*>(QStringLiteral("feedBalun")) : nullptr;
-    auto* place = page ? page->findChild<QComboBox*>(QStringLiteral("feedBalunPlace")) : nullptr;
+    // The balun is a part of the network, added from + and edited in the part's fields.
+    auto* addBalun = page ? page->findChild<QAction*>(QStringLiteral("matchAdd10")) : nullptr;
+    auto* list = page ? page->findChild<QListWidget*>(QStringLiteral("matchList")) : nullptr;
+    auto* ratio = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("matchValue")) : nullptr;
+    auto* remove = page ? page->findChild<QToolButton*>(QStringLiteral("matchRemove")) : nullptr;
+    auto* place = page ? page->findChild<QComboBox*>(QStringLiteral("matchPlace")) : nullptr;
     auto* line = page ? page->findChild<QComboBox*>(QStringLiteral("feedLine")) : nullptr;
     auto* length = page ? page->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength")) : nullptr;
-    if (balun == nullptr || place == nullptr || line == nullptr || length == nullptr)
+    if (addBalun == nullptr || list == nullptr || ratio == nullptr || remove == nullptr
+        || place == nullptr || line == nullptr || length == nullptr)
         return NECWB_SMOKE_FAILURE("feed page fields");
     const auto pageShown = page->isVisible() && place->isHidden() && length->isHidden();
 
@@ -2452,7 +2476,8 @@ auto feedSystemPage(QApplication& application) -> int
         Q_EMIT box->activated(box->currentIndex());
         application.processEvents();
     };
-    choose(balun, QStringLiteral("4:1"));
+    addBalun->trigger();
+    application.processEvents();
     const auto balunWritten = deck->toPlainText().contains(
             QStringLiteral("CM dipole\nCM NECWB feed balun 4:1 at=feedpoint\nCE\n"))
         && place->isVisible() && feedRow->text(1) == QStringLiteral("4:1");
@@ -2476,10 +2501,12 @@ auto feedSystemPage(QApplication& application) -> int
     deck->setPlainText(text);
     check->trigger();
     application.processEvents();
-    const auto rawEditShown = balun->currentText() == QStringLiteral("9:1")
+    const auto rawEditShown = selectPart(list, QStringLiteral("B1"))
+        && list->currentItem()->text().contains(QStringLiteral("Balun 9:1"))
+        && std::abs(ratio->value() - 9.0) < 1e-9
         && feedRow->text(1) == QStringLiteral("9:1 · 20 m 450-ladder");
-    // None and None removes the lines.
-    choose(balun, QStringLiteral("None"));
+    // Removing the balun and choosing no line removes the lines.
+    remove->click();
     choose(line, QStringLiteral("None"));
     const auto removed = deck->toPlainText() == source && feedRow->text(1) == QStringLiteral("none");
 
@@ -2657,6 +2684,9 @@ auto matchingDragSafety(QApplication& application) -> int
     results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, ChainEditStage stage) {
         editor.setEditedChain(edited, stage);
     });
+    editor.setSelectionCallback([&](necwb::model::FeedSelection selection) {
+        results.setFeedSelection(selection);
+    });
     editor.setData(setup);
     results.setFeedChain(chain);
     deck.setModified(false);
@@ -2697,9 +2727,23 @@ auto matchingDragSafety(QApplication& application) -> int
     const auto releaseAfterEscape = commits == 0 && near(handle(), origin) && !deck.isModified();
 
     // A drag released writes one Undo step, however many steps it moved through.
+    // Every part labelled by family in electrical order, the balun among them without a handle;
+    // the drag cancelled above still selected the part it moved.
+    paint();
+    const auto labelled = chart->property("pathLabels").toStringList()
+            == QStringList{QStringLiteral("T1"), QStringLiteral("L2"), QStringLiteral("C3"), QStringLiteral("B4")}
+        && chart->property("pathHandlePositions").toList().size() == 3
+        && chart->property("pathSelectedParts").toList() == QVariantList{2};
     QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
     application.processEvents();
     const auto oneStep = commits == 1 && deck.isModified();
+    // The part dragged is selected on the Feed page, and so emphasised on the chart.
+    paint();
+    const auto draggedSelected = editor.selection().kind == necwb::model::FeedSelection::Kind::Part
+        && setup.feedChain && necwb::model::partIndex(*setup.feedChain, editor.selection().id)
+        && setup.feedChain->match[*necwb::model::partIndex(*setup.feedChain, editor.selection().id)].kind
+            == MatchKind::ShuntCapacitor
+        && chart->property("pathSelectedParts").toList() == QVariantList{2};
     // Escape keeps changes that were unsaved before the drag unsaved.
     const auto unsavedEnd = drag(QPoint(0, 25));
     QTest::keyClick(chart, Qt::Key_Escape);
@@ -2713,8 +2757,15 @@ auto matchingDragSafety(QApplication& application) -> int
     results.setFeedChain(chain);
     deck.setModified(false);
     application.processEvents();
-    auto* balunLoss = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedBalunLoss"));
-    if (balunLoss == nullptr) return NECWB_SMOKE_FAILURE("feed balun loss field");
+    // The balun's loss is its own field on the Feed page's list; a drag selects the part it
+    // moves, so the balun is selected again before each edit of its loss.
+    auto* balunLoss = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchBalunLoss"));
+    auto* network = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    if (balunLoss == nullptr || network == nullptr) return NECWB_SMOKE_FAILURE("feed balun loss field");
+    const auto selectBalun = [&] { return selectPart(network, QStringLiteral("B4")); };
+    if (!selectBalun()) return NECWB_SMOKE_FAILURE("feed balun row");
+    paint();
+    const auto balunEmphasised = chart->property("pathSelectedParts").toList() == QVariantList{3};
     balunLoss->setValue(0.5);
     application.processEvents();
     const auto pendingShown = swr->text();
@@ -2817,6 +2868,7 @@ auto matchingDragSafety(QApplication& application) -> int
         && previewed == setup.feedChain;
     // With an edit waiting, Save writes that edit, not the drag; Escape keeps it written.
     reset(chain);
+    if (!selectBalun()) return NECWB_SMOKE_FAILURE("feed balun row");
     balunLoss->setValue(0.25);
     application.processEvents();
     end = drag(QPoint(0, -25));
@@ -2934,6 +2986,7 @@ auto matchingDragSafety(QApplication& application) -> int
         std::pair{"cancelled on a lost release", lostRelease},
         std::pair{"dragging", dragging}, std::pair{"Escape restores", restored},
         std::pair{"release after Escape", releaseAfterEscape}, std::pair{"one Undo step", oneStep},
+        std::pair{"labelled by family", labelled}, std::pair{"selected balun emphasised", balunEmphasised}, std::pair{"dragged part selected", draggedSelected},
         std::pair{"unsaved changes kept", keptUnsaved}, std::pair{"pending edit back", pendingBack},
         std::pair{"pending edit written", pendingWritten},
         std::pair{"unchanged drag writes nothing", sameNoCommit}};
@@ -2985,15 +3038,16 @@ auto matchingNetworkPage(QApplication& application) -> int
 
     addShuntC->trigger();
     application.processEvents();
+    // ANTENNA, the part, RADIO.
     const auto added = text().contains(QStringLiteral("CM dipole\nCM NECWB match feedpoint shunt-c 100pF\nCE\n"))
-        && list->count() == 1 && value->isVisible() && qBox->isVisible()
+        && list->count() == 3 && list->currentRow() == 1 && value->isVisible() && qBox->isVisible()
         && feedRow->text(1) == QStringLiteral("1-part match");
     value->setValue(150.0);
     qBox->setValue(400.0);
     Q_EMIT qBox->editingFinished();
     application.processEvents();
     const auto edited = text().contains(QStringLiteral("match feedpoint shunt-c 150pF q=400"))
-        && list->item(0)->text() == QStringLiteral("1 · Shunt C 150 pF · Q 400");
+        && list->item(1)->text() == QStringLiteral("C1    Shunt C 150 pF · Q 400 · Feedpoint");
     // A series L after it, then moved ahead of it, toward the antenna.
     addSeriesL->trigger();
     application.processEvents();
@@ -3001,9 +3055,10 @@ auto matchingNetworkPage(QApplication& application) -> int
     application.processEvents();
     const auto moved = text().contains(QStringLiteral(
                            "match feedpoint series-l 1uH\nCM NECWB match feedpoint shunt-c 150pF"))
-        && list->currentRow() == 0 && feedRow->text(1) == QStringLiteral("2-part match");
+        && list->currentRow() == 1 && networkRow(list, QStringLiteral("L1")) == 1
+        && feedRow->text(1) == QStringLiteral("2-part match");
     // The shunt C to the radio end, then removed.
-    list->setCurrentRow(1);
+    list->setCurrentRow(2);
     const auto radioEnd = place->findData(static_cast<int>(necwb::model::MatchPlace::Radio));
     place->setCurrentIndex(radioEnd);
     Q_EMIT place->activated(radioEnd);
@@ -3011,7 +3066,7 @@ auto matchingNetworkPage(QApplication& application) -> int
     const auto atRadio = text().contains(QStringLiteral("match radio shunt-c 150pF q=400"))
         && feedRow->text(1) == QStringLiteral("1-part match · 1-part match at radio");
     remove->click();
-    list->setCurrentRow(0);
+    selectPart(list, QStringLiteral("L1"));
     remove->click();
     application.processEvents();
     const auto removed = text() == source && feedRow->text(1) == QStringLiteral("none");
@@ -3061,30 +3116,39 @@ auto feedPositions(QApplication& application) -> int
     editor.setData(setup);
     editor.show();
     application.processEvents();
-    auto* warning = editor.findChild<QLabel*>(QStringLiteral("feedWarning"));
     auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
     auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
     auto* place = editor.findChild<QComboBox*>(QStringLiteral("matchPlace"));
     auto* distance = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
     auto* note = editor.findChild<QLabel*>(QStringLiteral("matchDistanceNote"));
-    if (warning == nullptr || length == nullptr || list == nullptr || place == nullptr
-        || distance == nullptr || note == nullptr)
+    if (length == nullptr || list == nullptr || place == nullptr || distance == nullptr
+        || note == nullptr)
         return NECWB_SMOKE_FAILURE("feed position fields");
+    // The parts' warnings, on their rows: the row's tooltip, marked ⚠.
+    const auto warnings = [list] {
+        QStringList shown;
+        for (auto row = 0; row < list->count(); ++row) {
+            if (list->item(row)->text().endsWith(QStringLiteral(" ⚠")))
+                shown.push_back(list->item(row)->toolTip());
+        }
+        return shown;
+    };
 
     editor.flush();
-    const auto untouched = commits == 0 && deckText == original && list->count() == 4
-        && warning->isVisible()
-        && warning->text() == QStringLiteral("Shunt C at 80 ft is past the end of the 66 ft line: "
-                                             "worked out at 66 ft");
+    // ANTENNA, the three feedpoint parts, a slice, the stub, a slice, the shunt C past the end,
+    // RADIO.
+    const auto untouched = commits == 0 && deckText == original && list->count() == 9
+        && warnings() == QStringList{QStringLiteral("Shunt C at 80 ft is past the end of the 66 ft "
+                                                    "line: worked out at 66 ft")};
     // The line made longer: only its line changes, and the warning goes.
     length->setValue(100.0);
     editor.flush();
     auto expected = original;
     expected.replace(expected.find("length=66ft"), 11, "length=100ft");
-    const auto lengthened = commits == 1 && deckText == expected && !warning->isVisible();
+    const auto lengthened = commits == 1 && deckText == expected && warnings().isEmpty();
     // The series L moved along the line: it leaves the feedpoint end, and the balun stays ahead
     // of the shunt C it was ahead of.
-    list->setCurrentRow(0);
+    if (!selectPart(list, QStringLiteral("L1"))) return NECWB_SMOKE_FAILURE("feed series L row");
     const auto along = place->findData(static_cast<int>(necwb::model::MatchPlace::Along));
     place->setCurrentIndex(along);
     Q_EMIT place->activated(along);
@@ -3118,18 +3182,18 @@ auto feedPositions(QApplication& application) -> int
     Q_EMIT line->activated(0);
     application.processEvents();
     const auto collapsed = deckText.find("CM NECWB match 30ft series-l 1.2uH") != std::string::npos
-        && deckText.find("feed line") == std::string::npos && warning->isVisible()
-        && warning->text().contains(QStringLiteral("has no line to sit on"))
-        && note->text().startsWith(QStringLiteral("No line"));
+        && deckText.find("feed line") == std::string::npos && warnings().size() == 3
+        && warnings().join(QLatin1Char('\n')).contains(QStringLiteral("has no line to sit on"))
+        && note->text().startsWith(QStringLiteral("Series L at 30 ft has no line to sit on"));
 
     const std::array checks{std::pair{"untouched", untouched}, std::pair{"lengthened", lengthened},
         std::pair{"moved along", moved}, std::pair{"balun order", ordered},
         std::pair{"line removed", collapsed}};
     for (const auto& [name, passed] : checks) {
         if (passed) continue;
-        std::fprintf(stderr, "feed positions %s failed (%d commits, warning \"%s\", note \"%s\"):\n%s\n",
-            name, commits, qUtf8Printable(warning->text()), qUtf8Printable(note->text()),
-            deckText.c_str());
+        std::fprintf(stderr, "feed positions %s failed (%d commits, warnings \"%s\", note \"%s\"):\n%s\n",
+            name, commits, qUtf8Printable(warnings().join(QLatin1Char('|'))),
+            qUtf8Printable(note->text()), deckText.c_str());
         return NECWB_SMOKE_FAILURE("feed positions");
     }
     return 0;
@@ -3161,28 +3225,42 @@ auto feedDistanceUnits(QApplication& application) -> int
     editor.setData(setup);
     editor.show();
     application.processEvents();
-    auto* balun = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedBalunDistance"));
-    auto* part = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
+    // The balun is a part on the list like the shunt C: each one's distance is the one
+    // Distance box, shown for the part selected.
+    auto* distance = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchDistance"));
     auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
     auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
-    if (balun == nullptr || part == nullptr || length == nullptr || list == nullptr)
+    if (distance == nullptr || length == nullptr || list == nullptr)
         return NECWB_SMOKE_FAILURE("feed distance fields");
+    const auto shown = [&](const char* label) {
+        return selectPart(list, QString::fromLatin1(label)) ? distance->value() : -1.0;
+    };
+    double balun = 0.0;
+    double part = 0.0;
+    const auto read = [&] {
+        balun = shown("B1");
+        part = shown("C2");
+    };
     const auto near = [](double value, double expected) { return std::abs(value - expected) < 0.002; };
     const auto has = [&deckText](const char* line) { return deckText.find(line) != std::string::npos; };
 
-    balun->setValue(6.0);
-    Q_EMIT balun->editingFinished();
-    list->setCurrentRow(0);
-    part->setValue(7.0);
-    Q_EMIT part->editingFinished();
+    if (!selectPart(list, QStringLiteral("B1"))) return NECWB_SMOKE_FAILURE("feed balun row");
+    distance->setValue(6.0);
+    Q_EMIT distance->editingFinished();
+    // Labels follow the electrical order: with the balun at 6 m the shunt C at 5 m is C1.
+    if (!selectPart(list, QStringLiteral("C1"))) return NECWB_SMOKE_FAILURE("feed shunt C row");
+    distance->setValue(7.0);
+    Q_EMIT distance->editingFinished();
     application.processEvents();
     const auto written = has("CM NECWB match 6m balun 4:1\n") && has("CM NECWB match 7m shunt-c 47pF\n");
     editor.setLengthUnit(necwb::model::LengthUnit::Foot);
     application.processEvents();
-    const auto inFeet = near(balun->value(), 19.685) && near(part->value(), 22.966);
+    read();
+    const auto inFeet = near(balun, 19.685) && near(part, 22.966);
     editor.setLengthUnit(necwb::model::LengthUnit::Meter);
     application.processEvents();
-    const auto inMeters = near(balun->value(), 6.0) && near(part->value(), 7.0);
+    read();
+    const auto inMeters = near(balun, 6.0) && near(part, 7.0);
     // In feet again, the line made longer: only its line changes.
     editor.setLengthUnit(necwb::model::LengthUnit::Foot);
     length->setValue(length->value() + 10.0);
@@ -3195,8 +3273,167 @@ auto feedDistanceUnits(QApplication& application) -> int
     for (const auto& [name, passed] : checks) {
         if (passed) continue;
         std::fprintf(stderr, "feed distance units %s failed (balun %g, part %g):\n%s\n", name,
-            balun->value(), part->value(), deckText.c_str());
+            balun, part, deckText.c_str());
         return NECWB_SMOKE_FAILURE("feed distance units");
+    }
+    return 0;
+}
+
+// The Feed page's physical list (PR B), wired as in the main window (each commit is written to
+// the deck and read back): rows in electrical order with ANTENNA, the line's slices and RADIO;
+// ↑ and ↓ only among parts at the same place, the balun included, each order written; a second
+// balun refused; a slice selecting the main line; warnings on the rows; the distance to the radio;
+// exact values kept; a click writing nothing; and a balun line another overrides never coming
+// back when the balun is removed from the list.
+auto feedNetworkList(QApplication& application) -> int
+{
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    const std::string original = "CM list\n"
+                                 "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+                                 "CM NECWB feed line RG-213 length=66ft\n"
+                                 "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                                 "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                                 "CM NECWB match 25ft shunt-c 120.123456pF\n"
+                                 "CM NECWB match 25ft shunt-l 2uH\n"
+                                 "CM NECWB match 80ft series-c 100pF\n"
+                                 "CM NECWB match radio transformer 2:1\n"
+                                 "CE\nEN\n";
+    auto deckText = original;
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    reread();
+    auto commits = 0;
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        ++commits;
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        reread();
+        editor.setData(setup);
+    });
+    std::vector<necwb::model::FeedSelection> selections;
+    editor.setSelectionCallback([&](necwb::model::FeedSelection selection) { selections.push_back(selection); });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    auto* up = editor.findChild<QToolButton*>(QStringLiteral("matchUp"));
+    auto* down = editor.findChild<QToolButton*>(QStringLiteral("matchDown"));
+    auto* remove = editor.findChild<QToolButton*>(QStringLiteral("matchRemove"));
+    auto* addBalun = editor.findChild<QAction*>(QStringLiteral("matchAdd10"));
+    auto* q = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchQ"));
+    auto* note = editor.findChild<QLabel*>(QStringLiteral("matchDistanceNote"));
+    auto* length = editor.findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    if (list == nullptr || up == nullptr || down == nullptr || remove == nullptr
+        || addBalun == nullptr || q == nullptr || note == nullptr || length == nullptr)
+        return NECWB_SMOKE_FAILURE("feed list fields");
+    const auto has = [&deckText](const char* text) { return deckText.find(text) != std::string::npos; };
+    // The rows as "ANTENNA L1 B2 | OS3 ...": a part by its label, a slice as |.
+    const auto rows = [list] {
+        QStringList shown;
+        for (auto row = 0; row < list->count(); ++row) {
+            const auto text = list->item(row)->text();
+            shown.push_back(text.contains(QStringLiteral("┃")) ? QStringLiteral("|")
+                                                              : text.section(QLatin1Char(' '), 0, 0));
+        }
+        return shown.join(QLatin1Char(' '));
+    };
+    const auto row = [list](int at) { return list->item(at)->text(); };
+
+    // In electrical order: the legacy balun last at the feedpoint end, the line cut at 10 and
+    // 25 ft, the series C past the end worked out at 66 ft and warned about.
+    editor.flush();
+    const auto ordered = rows() == QStringLiteral("ANTENNA L1 B2 | OS3 | C4 L5 | C6 T7 RADIO")
+        && row(3).contains(QStringLiteral("RG-213 10 ft · 0–10 ft"))
+        && row(5).contains(QStringLiteral("RG-213 15 ft · 10–25 ft"))
+        && row(8).contains(QStringLiteral("RG-213 41 ft · 25–66 ft"))
+        && row(4).contains(QStringLiteral("Open stub 2.4 ft RG-213 · at 10 ft"))
+        && row(1).contains(QStringLiteral("Series L 1.2 µH · Q 200 · Feedpoint"))
+        && row(2).contains(QStringLiteral("Balun 4:1 · 0.2 dB · Feedpoint"))
+        && row(10).contains(QStringLiteral("Transformer 2 : 1 · Radio"));
+    const auto warned = row(9).endsWith(QStringLiteral(" ⚠"))
+        && list->item(9)->toolTip()
+            == QStringLiteral("Series C at 80 ft is past the end of the 66 ft line: worked out at 66 ft")
+        && selectPart(list, QStringLiteral("C6"))
+        && note->text() == list->item(9)->toolTip();
+    // How far a part along the line is from the radio.
+    const auto remaining = selectPart(list, QStringLiteral("OS3"))
+        && note->text() == QStringLiteral("56 ft from the radio") && !up->isEnabled() && !down->isEnabled();
+    // Selecting rows writes nothing.
+    const auto clicksWrite = commits == 0 && deckText == original && !deck.isModified();
+
+    // A second balun cannot be added.
+    const auto oneBalun = !addBalun->isEnabled();
+
+    // The balun moved ahead of the series L: written in the ordered spelling, the other lines
+    // where they were; and back.
+    selectPart(list, QStringLiteral("B2"));
+    const auto balunButtons = up->isEnabled() && !down->isEnabled();
+    up->click();
+    application.processEvents();
+    const auto balunUp = commits == 1 && rows().startsWith(QStringLiteral("ANTENNA B1 L2 |"))
+        && !has("feed balun") && has("CM NECWB match feedpoint balun 4:1 loss=0.2dB\nCM NECWB match "
+                                     "feedpoint series-l 1.2uH q=200\nCM NECWB match 10ft open-stub")
+        && list->currentItem() && list->currentItem()->text().startsWith(QStringLiteral("B1 "));
+    down->click();
+    application.processEvents();
+    const auto balunDown = commits == 2 && rows().startsWith(QStringLiteral("ANTENNA L1 B2 |"))
+        && has("CM NECWB match feedpoint series-l 1.2uH q=200\nCM NECWB match feedpoint balun 4:1 loss=0.2dB\n");
+
+    // Two parts at one distance: the shunt C after the shunt L, written in that order; the
+    // shunt C's value, finer than its box shows, untouched.
+    selectPart(list, QStringLiteral("C4"));
+    const auto sameDistanceButtons = !up->isEnabled() && down->isEnabled();
+    down->click();
+    application.processEvents();
+    const auto swapped = commits == 3 && rows() == QStringLiteral("ANTENNA L1 B2 | OS3 | L4 C5 | C6 T7 RADIO")
+        && has("CM NECWB match 25ft shunt-l 2uH\nCM NECWB match 25ft shunt-c 120.123456pF\n");
+    // Another field of it edited: its value stays exact.
+    q->setValue(300.0);
+    Q_EMIT q->editingFinished();
+    application.processEvents();
+    const auto exact = commits == 4 && has("CM NECWB match 25ft shunt-c 120.123456pF q=300\n");
+
+    // A slice selects the main line: every slice selected, the length focused, nothing to move.
+    list->setCurrentRow(3);
+    application.processEvents();
+    auto slicesSelected = true;
+    for (auto at = 0; at < list->count(); ++at) {
+        if (row(at).contains(QStringLiteral("┃")) && !list->item(at)->isSelected()) slicesSelected = false;
+    }
+    const auto mainLine = editor.selection() == necwb::model::FeedSelection::mainLine()
+        && !selections.empty() && selections.back() == necwb::model::FeedSelection::mainLine()
+        && slicesSelected && !remove->isEnabled() && !up->isEnabled() && commits == 4
+        && (!editor.isActiveWindow() || length->hasFocus());
+
+    // A balun line another one overrides is not brought back by removing the balun on the list.
+    deckText = "CM over\nCM NECWB feed balun 4:1 at=feedpoint\nCM NECWB feed tuner auto\n"
+               "CM NECWB match feedpoint balun 9:1\nCE\nEN\n";
+    reread();
+    editor.setData(setup);
+    application.processEvents();
+    const auto counting = selectPart(list, QStringLiteral("B1"))
+        && list->currentItem()->text().contains(QStringLiteral("Balun 9:1")) && !addBalun->isEnabled();
+    remove->click();
+    application.processEvents();
+    const auto overriddenGone = counting && deckText.find("balun") == std::string::npos
+        && (!setup.feedChain || !necwb::model::findBalun(*setup.feedChain)) && addBalun->isEnabled()
+        && deckText.find("CM NECWB feed tuner auto\n") != std::string::npos;
+
+    const std::array checks{std::pair{"electrical order", ordered}, std::pair{"warning on row", warned},
+        std::pair{"distance to the radio", remaining}, std::pair{"clicks write nothing", clicksWrite},
+        std::pair{"one balun", oneBalun}, std::pair{"balun buttons", balunButtons},
+        std::pair{"balun up", balunUp}, std::pair{"balun down", balunDown},
+        std::pair{"same-distance buttons", sameDistanceButtons}, std::pair{"same distance swapped", swapped},
+        std::pair{"exact value kept", exact}, std::pair{"slice selects the line", mainLine},
+        std::pair{"overridden balun gone", overriddenGone}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed list %s failed (%d commits, rows \"%s\", note \"%s\"):\n%s\n", name,
+            commits, qUtf8Printable(rows()), qUtf8Printable(note->text()), deckText.c_str());
+        return NECWB_SMOKE_FAILURE("feed network list");
     }
     return 0;
 }
@@ -3374,6 +3611,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"matching drag safety", &matchingDragSafety},
         {"feed positions", &feedPositions},
         {"feed distance units", &feedDistanceUnits},
+        {"feed network list", &feedNetworkList},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},

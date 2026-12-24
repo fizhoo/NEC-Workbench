@@ -1,6 +1,7 @@
 # Feed-chain order: positioned parts on one physical feedline
 
-Status: approved design (2026-12-19), written down with PR A (2026-12-23).
+Status: approved design (2026-12-19), written down with PR A (2026-12-23); PR B's specifics
+in §15.
 This file is the reference for PR A to PR D. Start from it after a context reset: it records
 what was decided, what is built, and what is still to build. Where the code and this file
 disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
@@ -8,8 +9,8 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 | PR | Scope | State |
 |---|---|---|
 | PR 0 (#40) | Drag threshold, Esc cancel, no Undo step when nothing changed, unreadable feed lines kept, exact values kept, overlay regression tests | merged (44852f3) |
-| PR A | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | open, not merged |
-| PR B | Physical Feed page list | not started |
+| PR A (#41) | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | merged (bba4459) |
+| PR B | Physical Feed page list, family labels in electrical order, Feed page → chart selection | open, not merged |
 | PR C | Selection-first chart interaction and position dragging | not started |
 | PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | not started |
 | Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
@@ -594,4 +595,47 @@ MainWindow gets no new logic.
 - The match part's At offers Feedpoint end, Along line (with a distance box) and Radio end.
 - The Smith chart treats the balun as before: no handle, neutral colour, no number; match
   parts keep their numbers (1-based among non-balun parts in list order) until PR D.
+  (Superseded by PR B, §15: every part, the balun included, now carries its family label.)
 - The model tree summary lists along-line parts.
+
+## 15. PR B specifics
+
+- **Edits by id** (`model/FeedChainEdit`, Qt-free): `insertPart` (after the selected part, at
+  its place and distance; with none, last at the feedpoint end), `removePart`,
+  `moveNeighbour`/`movePart` (only with the electrical neighbour at the same place, the
+  balun included), `setPartPlace` (next to the line at the new place, as PR A did),
+  `canAddBalun`, `changedPart` (the one part a chart drag changed) and `FeedSelection`
+  (none, a part by id, or the main line).
+- **`movePart` moves, it does not swap list entries.** The part is taken out and put back
+  right before (↑) or after (↓) its neighbour in the list. That swaps the two electrically and
+  leaves every other part where it was listed, so `withFeedChain` rewrites no other line.
+  (Swapping list entries was electrically the same but moved hand-written lines: a legacy
+  feedpoint balun moved ahead of a series L sent the series L's line to the end of the
+  block.)
+- **Labels** (`model::partLabels`): family prefix (§9) and number in electrical order across
+  all parts, the balun included. The Feed page, the Smith chart's path labels and the model
+  tree's tooltip all use it, so they cannot disagree. This is the labelling half of §9,
+  brought forward so the page and chart match; colours, markers and the strip stay in PR D.
+- **Rows** (`analysis::networkRows`): ANTENNA, then `electricalSequence` as part and slice
+  rows (each part with its label and its `partWarnings` text), then RADIO.
+- **Feed page**: Source, Line and Length (and a custom line's figures) on top; the
+  balun's own controls and the PR A balun anchor (`shownBalun_`, `balunAhead_`, `balunSlot_`,
+  the balun distance box) are gone, as the balun is a row of the list and its ratio, loss
+  and place are the part's fields. The red note under the line is gone: a warned part's row
+  is red with ⚠, its tooltip and its distance note give the warning. `+ ▸ Balun` is disabled
+  while a balun exists. A slice row selects the main line (every slice row highlighted),
+  focuses Length, and cannot be removed or moved.
+- **Exact values**: a part's field writes only that field, so an untouched value (a ratio or
+  capacitance finer than its box) stays exact; the line keeps PR A's exact-length rule. A
+  change of display unit redraws each part's distance from what it is now, the balun's
+  included (the #41 test, now on the list).
+- **Selection sync**: the Feed page sends its selection to
+  `ResultsController::setFeedSelection` → `SmithChartView`, which draws the selected part's
+  path, or every slice for the main line, heavier inside a ring in the base colour. A drag on
+  the chart selects the part it changed (`changedPart` on the first step) on the Feed page,
+  which passes the selection back to the chart. A drag cancelled with Escape keeps that
+  selection; the chain goes back as before. Clicking a path to select it is PR C.
+- **Parts that read the same** after a commit keep the page's fields and take the deck's
+  ids, the selection following its part. After another change (Undo, a raw edit) a selected
+  part that is gone hands the selection to the part now listed where it was, when it is of
+  the same kind; else nothing is selected.

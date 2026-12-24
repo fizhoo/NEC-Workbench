@@ -87,6 +87,8 @@ add_library(necwb_core
     src/model/ModelBounds.h
     src/model/FeedChain.cpp
     src/model/FeedChain.h
+    src/model/FeedChainEdit.cpp
+    src/model/FeedChainEdit.h
     src/model/ModelSetup.cpp
     src/model/ModelSummary.cpp
     src/model/ModelSummary.h

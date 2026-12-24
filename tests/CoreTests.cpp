@@ -26,6 +26,7 @@
 #include "analysis/SolveOutcome.h"
 #include "geometry/OrthographicProjection.h"
 #include "model/AutoSegmentation.h"
+#include "model/FeedChainEdit.h"
 #include "model/LengthUnit.h"
 #include "model/ModelBounds.h"
 #include "model/ModelSummary.h"
@@ -1149,6 +1150,137 @@ void testFeedChainUnknownLines()
 // into slices at each part along it, endpoint parts as before, and every #37/#38 deck in the
 // order chainParts gave it: feedpoint parts in list order, the feedpoint balun, the line, the
 // radio balun, the radio parts in list order.
+// The Feed page's physical list (PR B): rows in electrical order with the antenna, slices and
+// radio, labels by family in that order, and edits by id that move parts only among those at the
+// same place, the balun included, each order surviving the deck.
+void testFeedChainEdits()
+{
+    using namespace necwb::analysis;
+    using namespace necwb::nec;
+    using namespace necwb::model;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const auto read = [](const std::string& deck) { return *readFeedChain(NecParser{}.parse(deck)).chain; };
+    // The worked example of docs/design/feed-chain-order.md §2.1.
+    const std::string example = "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+                                "CM NECWB feed line RG-213 length=66ft\n"
+                                "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                                "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                                "CM NECWB match 25ft shunt-c 120pF\n"
+                                "CM NECWB match radio transformer 2:1\n" + tail;
+    auto chain = read(example);
+    const auto rowsText = [](const FeedChain& shown) {
+        std::string text;
+        for (const auto& row : networkRows(shown)) {
+            switch (row.kind) {
+            case NetworkRow::Kind::Antenna: text += "ANT "; break;
+            case NetworkRow::Kind::Radio: text += "RADIO"; break;
+            case NetworkRow::Kind::Slice:
+                text += std::to_string(static_cast<int>(std::lround(row.fromMeters / 0.3048))) + "-"
+                    + std::to_string(static_cast<int>(std::lround(row.toMeters / 0.3048))) + " ";
+                break;
+            case NetworkRow::Kind::Part:
+                text += row.label + (row.warning.empty() ? " " : "! ");
+                break;
+            }
+        }
+        return text;
+    };
+    expect(rowsText(chain) == "ANT L1 B2 0-10 OS3 10-25 C4 25-66 T5 RADIO",
+        "Feed list: the worked example's rows in electrical order, labelled by family");
+    const auto labels = partLabels(chain);
+    expect(labels.size() == 5 && labels[0] == "L1" && labels[4] == "B2" && labels[1] == "OS3"
+            && labels[3] == "T5",
+        "Feed list: labels by index in match, numbered in electrical order");
+    const auto id = [&chain](std::string_view label) {
+        const auto labels = partLabels(chain);
+        return chain.match[static_cast<std::size_t>(std::ranges::find(labels, label) - labels.begin())].id;
+    };
+    // ↑ and ↓ only among parts at the same place.
+    expect(moveNeighbour(chain, id("B2"), -1) && !moveNeighbour(chain, id("B2"), 1)
+            && !moveNeighbour(chain, id("OS3"), -1) && !moveNeighbour(chain, id("OS3"), 1)
+            && !moveNeighbour(chain, id("L1"), -1) && !moveNeighbour(chain, id("T5"), 1),
+        "Feed list: a part moves only past one at the same place");
+    // The balun moved ahead of the series L: the ordered spelling, and it reads back so.
+    const auto balunId = id("B2");
+    const auto seriesL = id("L1");
+    expect(movePart(chain, balunId, -1) && rowsText(chain) == "ANT B1 L2 0-10 OS3 10-25 C4 25-66 T5 RADIO"
+            && chain.match[*partIndex(chain, balunId)].kind == MatchKind::Balun,
+        "Feed list: the balun moves ahead of a feedpoint part, keeping its id");
+    const auto moved = withFeedChain(example, chain);
+    expect(moved.find("feed balun") == std::string::npos
+            && moved.find("CM NECWB match feedpoint balun 4:1 loss=0.2dB\nCM NECWB match feedpoint series-l")
+                != std::string::npos
+            && read(moved) == chain,
+        "Feed list: a reordered balun is written in the ordered spelling and reads back");
+    // Moved back: the deck now spells the balun as a match line, which an edit keeps (§4.3).
+    const auto back = movePart(chain, balunId, 1) ? withFeedChain(moved, chain) : std::string{};
+    expect(back.find("CM NECWB match feedpoint series-l 1.2uH q=200\nCM NECWB match feedpoint balun 4:1 "
+                     "loss=0.2dB\nCM NECWB match 10ft") != std::string::npos
+            && read(back) == chain && rowsText(chain).starts_with("ANT L1 B2 0-10"),
+        "Feed list: moved back, the balun keeps its ordered spelling, after the series L");
+    // Moving changes no other line: the stub, shunt C and transformer stay where they were.
+    expect(moved.find("CM NECWB match feedpoint series-l 1.2uH q=200\nCM NECWB match 10ft open-stub "
+                      "RG-213 length=2.4ft\nCM NECWB match 25ft shunt-c 120pF\nCM NECWB match radio "
+                      "transformer 2:1\n") != std::string::npos,
+        "Feed list: a move leaves the other match lines in their order");
+    // Two parts at the same distance swap, and the order is saved.
+    auto shuntL = MatchElement{};
+    shuntL.kind = MatchKind::ShuntInductor;
+    shuntL.value = 2e-6;
+    const auto shuntC = id("C4");
+    const auto at = insertPart(chain, shuntC, shuntL);
+    expect(chain.match[at].place == MatchPlace::Along && chain.match[at].distanceMeters
+            == chain.match[*partIndex(chain, shuntC)].distanceMeters
+            && rowsText(chain) == "ANT L1 B2 0-10 OS3 10-25 C4 L5 25-66 T6 RADIO",
+        "Feed list: + puts the new part right after the selected one, at its distance");
+    const auto before = chain;
+    expect(movePart(chain, shuntC, 1) && !(chain == before)
+            && rowsText(chain) == "ANT L1 B2 0-10 OS3 10-25 L4 C5 25-66 T6 RADIO"
+            && read(withFeedChain(example, chain)) == chain,
+        "Feed list: parts at one distance swap, and the order reads back");
+    // Nothing selected: last at the feedpoint end, after the balun.
+    auto seriesC = MatchElement{};
+    seriesC.kind = MatchKind::SeriesCapacitor;
+    seriesC.value = 100e-12;
+    const auto last = insertPart(chain, std::nullopt, seriesC);
+    expect(chain.match[last].place == MatchPlace::Feedpoint
+            && rowsText(chain).starts_with("ANT L1 B2 C3 0-10"),
+        "Feed list: + with nothing selected adds last at the feedpoint end");
+    // One balun.
+    expect(!canAddBalun(chain) && canAddBalun(read("CM NECWB feed line RG-213 length=1m\n" + tail)),
+        "Feed list: a second balun cannot be added");
+    // Place changes go next to the line; along keeps the distance.
+    expect(setPartPlace(chain, seriesL, MatchPlace::Radio)
+            && rowsText(chain) == "ANT B1 C2 0-10 OS3 10-25 L4 C5 25-66 L6 T7 RADIO"
+            && !setPartPlace(chain, seriesL, MatchPlace::Radio),
+        "Feed list: a part moved to the radio end goes first there");
+    // Removal by id; the remaining ids stay.
+    const auto ids = [](const FeedChain& shown) {
+        std::vector<std::uint64_t> all;
+        for (const auto& part : shown.match) all.push_back(part.id);
+        return all;
+    };
+    auto removed = chain;
+    expect(removePart(removed, balunId) && removed.match.size() == chain.match.size() - 1
+            && !partIndex(removed, balunId) && ids(removed).size() == ids(chain).size() - 1
+            && !removePart(removed, balunId),
+        "Feed list: a part is removed by id");
+    // A warning on its row; no line: no slices, parts along it collapse and warn.
+    auto past = chain;
+    past.match[*partIndex(past, shuntC)].distanceMeters = 80 * 0.3048;
+    expect(rowsText(past).find("C6! RADIO") == std::string::npos && rowsText(past).find("!") != std::string::npos,
+        "Feed list: a part past the line's end is warned about on its row");
+    auto lineless = chain;
+    lineless.line.reset();
+    expect(rowsText(lineless) == "ANT B1 C2 OS3! L4! C5! L6 T7 RADIO",
+        "Feed list: without a line there are no slices and parts along it warn");
+    // A drag changes one part: that is the part it selects.
+    auto dragged = chain;
+    dragged.match[*partIndex(dragged, shuntC)].value *= 1.5;
+    expect(changedPart(chain, dragged) == shuntC && !changedPart(chain, chain),
+        "Feed list: the part a chart drag changed is found by id");
+}
+
 void testFeedChainOrder()
 {
     using namespace necwb::analysis;
@@ -6913,6 +7045,7 @@ auto main() -> int
     testMatchNetwork();
     testMatchNetworkComments();
     testFeedChainOrder();
+    testFeedChainEdits();
     testFeedChainPositions();
     testSingleStubMatch();
     testBalunMismatch();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/FeedChainEdit.h"
 #include "ui/analysis/ChainEdit.h"
 #include "ui/results/ResultState.h"
 
@@ -44,6 +45,8 @@ public:
     // cancelled.
     void setChainEditedCallback(
         std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
+    // The part, or the main line, selected on the Feed page, emphasised on the Smith chart.
+    void setFeedSelection(model::FeedSelection selection);
     // Called after any export from these views, with the Smith chart's note on its range.
     void setExportedCallback(std::function<void(const QString& note)> callback);
     // The Smith chart remembers its range per model for the session.

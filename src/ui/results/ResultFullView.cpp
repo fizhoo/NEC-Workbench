@@ -212,6 +212,11 @@ void ResultFullView::setChainEditedCallback(
     smith_->setChainEditedCallback(std::move(callback));
 }
 
+void ResultFullView::setFeedSelection(model::FeedSelection selection)
+{
+    smith_->setFeedSelection(selection);
+}
+
 void ResultFullView::setMeasuredCallbacks(std::function<void()> load,
     std::function<void()> remove)
 {

@@ -508,9 +508,9 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     tree->setCurrentItem(feedRow);
     application.processEvents();
     auto* line = window->findChild<QComboBox*>(QStringLiteral("feedLine"));
-    auto* balun = window->findChild<QComboBox*>(QStringLiteral("feedBalun"));
+    auto* network = window->findChild<QListWidget*>(QStringLiteral("matchList"));
     auto* length = window->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
-    if (line == nullptr || balun == nullptr || length == nullptr)
+    if (line == nullptr || network == nullptr || length == nullptr)
         return NECWB_CHECK_FAILURE("feed page fields");
     const auto choose = [&application](QComboBox* box, const QString& text) {
         box->setCurrentIndex(box->findText(text));

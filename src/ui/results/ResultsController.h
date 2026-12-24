@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/FeedChainEdit.h"
 #include "ui/analysis/ChainEdit.h"
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultState.h"
@@ -70,6 +71,9 @@ public:
     // when done, and puts back what it had when cancelled.
     void setFeedChainEditedCallback(
         std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
+    // The part, or the main line, selected on the Feed page, by id: emphasised on the Smith
+    // chart.
+    void setFeedSelection(model::FeedSelection selection);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
