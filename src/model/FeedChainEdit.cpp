@@ -1,6 +1,10 @@
 #include "model/FeedChainEdit.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace necwb::model {
 
@@ -92,6 +96,81 @@ auto setPartPlace(FeedChain& chain, std::uint64_t id, MatchPlace place) -> bool
         [rank](const auto& other) { return placeRank(other.place) > rank; });
     chain.match.insert(next, std::move(element));
     return true;
+}
+
+auto positionLimits(const FeedChain& chain, std::uint64_t id)
+    -> std::optional<std::pair<double, double>>
+{
+    const auto index = partIndex(chain, id);
+    const auto length = lineLength(chain);
+    if (!index || chain.match[*index].place != MatchPlace::Along || !(length > 0.0))
+        return std::nullopt;
+    const auto order = electricalOrder(chain);
+    const auto at = std::ranges::find(order, *index) - order.begin();
+    auto lower = 0.0;
+    auto upper = length;
+    for (auto other = order.begin(); other != order.end(); ++other) {
+        const auto& part = chain.match[*other];
+        if (part.place != MatchPlace::Along || *other == *index) continue;
+        if (other - order.begin() < at) lower = std::max(lower, part.distanceMeters);
+        else upper = std::min(upper, part.distanceMeters);
+    }
+    // The parts before it are past the end: it cannot be put among them on the line.
+    if (lower > length) return std::nullopt;
+    return std::pair{lower, std::max(lower, upper)};
+}
+
+auto setPartDistance(FeedChain& chain, std::uint64_t id, double meters) -> bool
+{
+    const auto index = partIndex(chain, id);
+    if (!index || chain.match[*index].place != MatchPlace::Along) return false;
+    const auto order = electricalOrder(chain);
+    const auto at = static_cast<std::size_t>(std::ranges::find(order, *index) - order.begin());
+    chain.match[*index].distanceMeters = meters;
+    // A neighbour now at the same distance whose list order would put the part on its other
+    // side: the part goes next to it in the list, on its own side.
+    const auto tied = [&](std::size_t neighbour) {
+        const auto& other = chain.match[neighbour];
+        return other.place == MatchPlace::Along && other.distanceMeters == meters;
+    };
+    const auto moveNextTo = [&](std::size_t neighbour, bool after) {
+        const auto neighbourId = chain.match[neighbour].id;
+        auto part = std::move(chain.match[*index]);
+        chain.match.erase(chain.match.begin() + static_cast<std::ptrdiff_t>(*index));
+        const auto to = *partIndex(chain, neighbourId) + (after ? 1 : 0);
+        chain.match.insert(chain.match.begin() + static_cast<std::ptrdiff_t>(to), std::move(part));
+    };
+    if (at > 0 && tied(order[at - 1]) && order[at - 1] > *index) moveNextTo(order[at - 1], true);
+    else if (at + 1 < order.size() && tied(order[at + 1]) && order[at + 1] < *index)
+        moveNextTo(order[at + 1], false);
+    return true;
+}
+
+auto roundedLength(double meters, bool inFeet) -> double
+{
+    constexpr auto FootMeters = 0.3048;
+    if (!std::isfinite(meters)) return meters;
+    // Hundredths of a foot, or millimetres, counted whole.
+    return inFeet ? std::round(meters / FootMeters * 100.0) / 100.0 * FootMeters
+                  : std::round(meters * 1000.0) / 1000.0;
+}
+
+auto roundedValue(double value) -> double
+{
+    if (!std::isfinite(value) || value == 0.0) return value;
+    // Through its decimal text, so 51.23 pF stays 51.23 pF and not a binary neighbour of it.
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), "%.4g", value);
+    return std::strtod(text.data(), nullptr);
+}
+
+auto roundedForDrag(MatchElement element) -> MatchElement
+{
+    if (isLineElement(element.kind))
+        element.line.lengthMeters = roundedLength(element.line.lengthMeters, element.line.lengthInFeet);
+    else
+        element.value = roundedValue(element.value);
+    return element;
 }
 
 auto canAddBalun(const FeedChain& chain) -> bool

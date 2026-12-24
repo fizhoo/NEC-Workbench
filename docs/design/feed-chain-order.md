@@ -1,7 +1,7 @@
 # Feed-chain order: positioned parts on one physical feedline
 
 Status: approved design (2026-12-19), written down with PR A (2026-12-23); PR B's specifics
-in §15.
+in §15, PR C's in §16.
 This file is the reference for PR A to PR D. Start from it after a context reset: it records
 what was decided, what is built, and what is still to build. Where the code and this file
 disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
@@ -10,8 +10,8 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 |---|---|---|
 | PR 0 (#40) | Drag threshold, Esc cancel, no Undo step when nothing changed, unreadable feed lines kept, exact values kept, overlay regression tests | merged (44852f3) |
 | PR A (#41) | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | merged (bba4459) |
-| PR B | Physical Feed page list, family labels in electrical order, Feed page → chart selection | open, not merged |
-| PR C | Selection-first chart interaction and position dragging | not started |
+| PR B (#42) | Physical Feed page list, family labels in electrical order, Feed page → chart selection | merged (84191d1) |
+| PR C | Selection-first chart interaction and position dragging | open, not merged |
 | PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | not started |
 | Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
 
@@ -337,7 +337,9 @@ balun among them when it uses the ordered spelling). Positions: `feedpoint`, `ra
     lossy spiral; a line whose Z0 differs from the chart's needs no special case.
   - The position is **clamped between the neighbouring Along parts** (or 0 and the line
     length). Parts never cross mid-drag, so numbers never change under the pointer. Parts
-    clamped together keep their list order. Reordering is explicit, on the Feed page.
+    clamped together keep their electrical order: where list order would break the tie the
+    other way, the dragged part alone moves in the list next to its neighbour, on the side it
+    was on (decided for PR C, §16). Reordering is explicit, on the Feed page.
   - Nearly matched line: if the trajectory over half a wavelength spans less than 12 px,
     position dragging is off for that part, its handle is hollow, and the tooltip says "Line
     is matched here: set the position on the Feed page".
@@ -669,3 +671,68 @@ MainWindow gets no new logic.
   decimals had let a wheel take a balun's ratio to 0, which the reader then refused, so the
   balun left the list). A value typed and entered counts even when the box already shows it,
   so the deck's out-of-range value can be replaced by the box's least.
+
+## 16. PR C specifics
+
+- **Model** (`model/FeedChainEdit`): `positionLimits(chain, id)` gives the distances an Along
+  part can be dragged between: its Along neighbours in electrical order by their requested
+  distances, else 0 and the line length; nothing for a part not Along, no line or length 0, or
+  a part whose neighbour toward the antenna is past the end. `setPartDistance(chain, id, m)`
+  sets the distance in the part's own unit; at a neighbour's distance, where list order would
+  put the part on the neighbour's other side, it moves only the dragged part in the list next to
+  that neighbour, on its own side (user decision: no fixed gap, no crossing). Its deck line then
+  moves with it; no other line changes.
+- **Track** (`analysis/MatchNetwork`): `positionTrack` works out Z just before the part with
+  the part placed at its lower limit, by walking `electricalSequence` and `chainStepTwoPort` up
+  to it (the part itself left out, so a part with a bad value still has a track). Between the
+  limits only the main line lies, so Z(x) is that impedance carried along
+  `lineTwoPort(x − lower limit)`: exact, lossy, any Z0. Stored as Γ at the chart's Z0, 64
+  samples or more per half wavelength. `trackReflection` evaluates it at any x, also past the
+  limits.
+- **Projection**: `projectPosition(track, x, Γpointer)` samples x ± λ/4 along the line carried
+  past the limits, takes the nearest point (interpolated within a sample step; ties to the one
+  nearer x), then clamps to the limits. Carrying the line past the limits matters: a pointer
+  beyond a limit would otherwise find a point half a turn back inside the window and jump
+  there. The chart maps Γ to screen by a uniform scale and a shift, so nearest in Γ is nearest
+  on screen and the projection stays Qt-free.
+- **Matched line**: `positionSpan(track, x)` is the larger side of Γ's bounding box over
+  [x, x + λ/2]; the widget compares it times its pixels per unit (at the current zoom) with
+  12 px.
+- **Widget** (`SmithChartWidget`): `SmithPathPart` gained `positionDraggable`, `lineName` and
+  `positionSpan`; only the selected part's handles are drawn and hit (8 px). Press order: the
+  selected part's handles (a hollow position handle takes the press and does nothing), then
+  trace points (frequency selection, unchanged), then pan; a press that is released within the
+  drag distance also selects the nearest part whose path or label is within 8 px (a slice of
+  the main line only where no part is: the main line). Again on the same spot goes to the next
+  part there. A click on empty chart keeps the selection. The widget takes click focus; Escape
+  with no press under way and something selected clears the selection (and is taken from the
+  view's Back shortcut only then). Tooltips: "Drag: C3 value", "Drag: C3 position along
+  RG-213", "Drag: C3 value · Shift+drag: position", "Line is matched here: set the position on
+  the Feed page". Test properties: `pathStarts`, `pathEnds`, `pathLabelPositions`,
+  `valueHandle`, `positionHandle`, `positionHandleEnabled`, `pathHandleTip` (the old
+  `pathHandlePositions` is gone).
+- **Drag snapshot** (`SmithChartView::Drag`): on the first step the part id, handle, chain,
+  Z before the part, frequency, reference Z0 and (for a position) the track. Every step starts
+  from it; a value step that the part cannot reach keeps the last value, as before. Back within
+  the drag distance of the press the chain is the snapshot exactly (PR 0), except for a position
+  drag that has gone more than λ/4 from where it began: there the pointer is over the press
+  point after a turn of the line, and the part stays where it is rather than snap back.
+- **Rounding** (`model::roundedLength`, `roundedValue`, `roundedForDrag`): a drag writes a
+  distance or a line or stub length to 0.01 ft (feet) or 0.001 m, a value to 4 significant
+  digits, so a drag gives `35.02ft` rather than `35.02264943ft`. The view rounds the chain it
+  previews, so the chart shows what the deck gets; the projection keeps following the exact
+  distance, and a rounded distance is held within the limits (a neighbour typed finer than
+  0.01 ft is never crossed). Typed values stay exact (#40/#41). Reading `18.06pF` back gives
+  18.06 × 1e-12, a last bit from the rounded 1.806e-11; the chart then takes the deck's value.
+- **Selection sync**: chart → `ResultsController::setFeedSelectedCallback` →
+  `FeedChainEditor::select` (no echo); Escape in the Feed page's list clears it there and, by the
+  page's selection callback, on the chart. MainWindow gained that one wiring call.
+- **Tests**: core `testPartPositionDrag` (limits, tie rule both ways, track equal to the real
+  chain's impedance before the part, continuity both ways on a 10-wavelength lossy RG-213 line,
+  the λ/4 window, the matched span); smoke `feed chart interaction` (results group) for every
+  §12.4 item; the #38/#40 drag tests now select the part first (by clicking its label). The
+  smoke test checks a drag's written distance by value (within 0.05 ft of the pointer's
+  target, two decimals), not by its text: the pointer lands on whole pixels, and a chart of
+  another size (other fonts, as with Ubuntu's Qt 6.4.2) ends a hair either side of it.
+- **CI**: `minimum-qt.yml` builds and runs ctest on ubuntu-24.04 with the system Qt 6.4.2.
+

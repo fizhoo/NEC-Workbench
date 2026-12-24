@@ -52,8 +52,12 @@ public:
     [[nodiscard]] auto selection() const -> model::FeedSelection { return selection_; }
     // Selects a part or the main line, as a drag on the Smith chart does; calls nothing back.
     void select(model::FeedSelection selection);
-    // Called when the selection is changed here, by a click or an edit.
+    // Called when the selection is changed here, by a click, an edit, or Escape in the list,
+    // which clears it.
     void setSelectionCallback(std::function<void(model::FeedSelection)> callback);
+
+protected:
+    auto eventFilter(QObject* watched, QEvent* event) -> bool override;
 
 private:
     void add(model::MatchKind kind);

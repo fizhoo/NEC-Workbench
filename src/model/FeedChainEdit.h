@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace necwb::model {
@@ -46,6 +47,25 @@ auto removePart(FeedChain& chain, std::uint64_t id) -> bool;
 // the radio end, and along the line at the distance it had (or 0), after the parts already
 // there. False when it is there already.
 auto setPartPlace(FeedChain& chain, std::uint64_t id, MatchPlace place) -> bool;
+// How far along the main line a part along it can be dragged: from its neighbour toward the
+// antenna (or 0) to its neighbour toward the radio (or the line's end), by their distances, so
+// parts never cross. Nothing for a part not along the line, a chain without a line of some
+// length, or a part whose neighbour toward the antenna is past the line's end.
+[[nodiscard]] auto positionLimits(const FeedChain& chain, std::uint64_t id)
+    -> std::optional<std::pair<double, double>>;
+// Puts a part along the line at this distance, in the unit it is written in. At its neighbour's
+// distance list order breaks the tie: where that would put it on the neighbour's other side, the
+// part (only it) moves in the list next to the neighbour, on the side it was on, so the electrical
+// order stays as it was. False for a part not along the line.
+auto setPartDistance(FeedChain& chain, std::uint64_t id, double meters) -> bool;
+// What a drag on the Smith chart writes, rounded to what the deck and the chart then show: a
+// length or distance to 0.01 ft (in feet) or 0.001 m, a part's value to 4 significant digits.
+// Values typed on the Feed page are kept exactly as typed; only a drag rounds.
+[[nodiscard]] auto roundedLength(double meters, bool inFeet) -> double;
+[[nodiscard]] auto roundedValue(double value) -> double;
+// The part with the field a value drag changes rounded: a line's or stub's length, else its
+// value.
+[[nodiscard]] auto roundedForDrag(MatchElement element) -> MatchElement;
 // A chain has one balun at most.
 [[nodiscard]] auto canAddBalun(const FeedChain& chain) -> bool;
 // The part an edit changed, when exactly one did, kept by id: as a Smith chart drag changes one.

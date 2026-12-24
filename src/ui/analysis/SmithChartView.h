@@ -3,6 +3,7 @@
 #include "analysis/FeedChain.h"
 #include "model/FeedChainEdit.h"
 #include "analysis/FrequencyBands.h"
+#include "analysis/MatchNetwork.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/ResultData.h"
 #include "ui/analysis/SmithChartWidget.h"
@@ -46,10 +47,17 @@ public:
     void setMeasured(MeasuredData::Pointer measured);
     // The feed chain and the planes; the Plane and Measured at combos show with a chain.
     void setFeedPlanes(analysis::FeedPlanes planes);
-    // The part, or the main line, selected on the Feed page: its path is drawn heavier.
+    // The part, or the main line, selected on the Feed page: its path is drawn heavier, and a
+    // part's handles are shown.
     void setFeedSelection(model::FeedSelection selection);
-    // Called as a matching part is dragged on the chart: the chain at each step, then when the
-    // drag is done; when it is cancelled, the chain is the one shown, unchanged.
+    // Called when a click on the chart selects a part or the main line, or Escape clears the
+    // selection; not for setFeedSelection.
+    void setFeedSelectedCallback(std::function<void(model::FeedSelection)> callback);
+    // Called as the selected part's value or position is dragged on the chart: the chain at each
+    // step, then when the drag is done; when it is cancelled, the chain is the one shown,
+    // unchanged. Each step is worked out from what the drag began with (the chain, the
+    // feedpoint impedance at At: and the frequency), so a live solve arriving mid-drag does not
+    // move it.
     void setChainEditedCallback(
         std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
     // Called with the plane to show and where the measured file was measured, as picked.
@@ -88,7 +96,9 @@ private:
     void refreshChart();
     // The chain's path at At: for the fed source, part by part.
     void refreshPath();
-    void pathDragged(int part, std::optional<std::complex<double>> target, ChainEditStage stage);
+    void pathDragged(int part, PathHandle handle, std::optional<std::complex<double>> target,
+        ChainEditStage stage);
+    void pathClicked(std::optional<int> part);
     // Rebuilds the range combo for the shown solve; a remembered band it does not reach shows
     // as all until a solve reaches it again.
     void refreshRanges();
@@ -114,8 +124,28 @@ private:
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
     model::FeedSelection selection_;
-    // The chain a drag under way began from.
-    std::optional<model::FeedChain> dragStart_;
+    // A drag under way: the part, its handle, and what it began with.
+    struct Drag {
+        std::uint64_t id{};
+        PathHandle handle{PathHandle::Value};
+        model::FeedChain start;
+        // The chain at the last step, whose value a step the part cannot reach keeps.
+        model::FeedChain last;
+        double frequencyMHz{};
+        double referenceImpedanceOhms{};
+        // The impedance just before the part, for its value.
+        std::complex<double> before;
+        // The line it moves along, and where it is on it now, for its position.
+        std::optional<analysis::PositionTrack> track;
+        double startMeters{};
+        double meters{};
+    };
+    // What a drag of this handle on this part of the path begins with; nothing when it cannot.
+    [[nodiscard]] auto startDrag(int part, PathHandle handle) const -> std::optional<Drag>;
+    // The feedpoint impedance the chain's path starts from at At:.
+    [[nodiscard]] auto pathFeedpoint() const -> std::optional<std::complex<double>>;
+    std::optional<Drag> drag_;
+    std::function<void(model::FeedSelection)> feedSelected_;
     std::function<void()> loadMeasured_;
     std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;

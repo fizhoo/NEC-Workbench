@@ -1,8 +1,13 @@
 #include "analysis/MatchNetwork.h"
 
+#include "analysis/FeedChain.h"
+#include "analysis/SmithChart.h"
 #include "analysis/TransmissionLine.h"
+#include "model/FeedChainEdit.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace necwb::analysis {
@@ -151,6 +156,114 @@ auto elementForImpedance(const model::MatchElement& element, double frequencyMHz
     auto changed = element;
     changed.value = *value;
     return changed;
+}
+
+auto positionTrack(const model::FeedChain& chain, std::uint64_t id, double frequencyMHz,
+    double referenceImpedanceOhms, std::complex<double> feedpointImpedance)
+    -> std::optional<PositionTrack>
+{
+    const auto limits = model::positionLimits(chain, id);
+    const auto spec = chain.line ? lineSpec(*chain.line) : std::nullopt;
+    if (!limits || !spec || !(frequencyMHz > 0.0)) return std::nullopt;
+    PositionTrack track;
+    track.fromMeters = limits->first;
+    track.toMeters = limits->second;
+    track.halfWaveMeters = std::numbers::pi / phaseConstant(*spec, frequencyMHz);
+    track.line = *spec;
+    track.frequencyMHz = frequencyMHz;
+    track.referenceImpedanceOhms = referenceImpedanceOhms;
+    // The part at the lower limit: the impedance reaching it there through every step before it.
+    auto placed = chain;
+    model::setPartDistance(placed, id, track.fromMeters);
+    const auto index = model::partIndex(placed, id);
+    auto at = feedpointImpedance;
+    for (const auto& step : electricalSequence(placed)) {
+        if (step.kind == ChainStep::Kind::Part && step.index == *index) break;
+        const auto network = chainStepTwoPort(placed, step, frequencyMHz, referenceImpedanceOhms);
+        const auto next = network ? inputImpedance(*network, at) : std::nullopt;
+        if (!next) return std::nullopt;
+        at = *next;
+    }
+    track.startImpedance = at;
+    const auto span = track.toMeters - track.fromMeters;
+    const auto samples = std::clamp(
+        static_cast<int>(std::ceil(64.0 * span / track.halfWaveMeters)), 1, 200'000);
+    for (auto sample = 0; sample <= samples; ++sample) {
+        const auto meters = sample == samples
+            ? track.toMeters : track.fromMeters + span * sample / samples;
+        const auto reflection = trackReflection(track, meters);
+        if (!reflection) return std::nullopt;
+        track.distances.push_back(meters);
+        track.reflections.push_back(*reflection);
+    }
+    return track;
+}
+
+auto trackReflection(const PositionTrack& track, double meters)
+    -> std::optional<std::complex<double>>
+{
+    const auto impedance = inputImpedance(
+        lineTwoPort(track.line, meters - track.fromMeters, track.frequencyMHz), track.startImpedance);
+    if (!impedance) return std::nullopt;
+    return reflectionCoefficient(*impedance, track.referenceImpedanceOhms);
+}
+
+auto projectPosition(const PositionTrack& track, double currentMeters,
+    std::complex<double> pointer) -> double
+{
+    const auto current = std::clamp(currentMeters, track.fromMeters, track.toMeters);
+    if (!(track.halfWaveMeters > 0.0) || track.toMeters <= track.fromMeters) return current;
+    // A quarter wavelength each way, the line carried on past the limits: a pointer beyond a
+    // limit finds its point there and the part stops at the limit, rather than finding a point
+    // half a turn back within them.
+    const auto reach = track.halfWaveMeters / 2.0;
+    constexpr auto Samples = 128;
+    auto best = current;
+    auto bestDistance = std::numeric_limits<double>::infinity();
+    std::optional<std::pair<double, std::complex<double>>> previous;
+    for (auto sample = 0; sample <= Samples; ++sample) {
+        const auto meters = current - reach + 2.0 * reach * sample / Samples;
+        const auto reflection = trackReflection(track, meters);
+        if (!reflection) {
+            previous.reset();
+            continue;
+        }
+        if (previous) {
+            // The nearest point of this sample step, as a straight piece of the track.
+            const auto [from, a] = *previous;
+            const auto direction = *reflection - a;
+            const auto length = std::norm(direction);
+            const auto t = length > 0.0
+                ? std::clamp(((pointer - a) * std::conj(direction)).real() / length, 0.0, 1.0) : 0.0;
+            const auto distance = std::abs(a + t * direction - pointer);
+            const auto at = from + t * (meters - from);
+            // Of two as near, the one nearer where the part is.
+            if (distance < bestDistance
+                || (distance == bestDistance && std::abs(at - current) < std::abs(best - current))) {
+                bestDistance = distance;
+                best = at;
+            }
+        }
+        previous = std::pair{meters, *reflection};
+    }
+    return std::clamp(best, track.fromMeters, track.toMeters);
+}
+
+auto positionSpan(const PositionTrack& track, double atMeters) -> double
+{
+    constexpr auto Samples = 64;
+    auto lowest = std::complex<double>{std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::infinity()};
+    auto highest = -lowest;
+    for (auto sample = 0; sample <= Samples; ++sample) {
+        const auto reflection
+            = trackReflection(track, atMeters + track.halfWaveMeters * sample / Samples);
+        if (!reflection) continue;
+        lowest = {std::min(lowest.real(), reflection->real()), std::min(lowest.imag(), reflection->imag())};
+        highest = {std::max(highest.real(), reflection->real()), std::max(highest.imag(), reflection->imag())};
+    }
+    if (!std::isfinite(lowest.real())) return 0.0;
+    return std::max(highest.real() - lowest.real(), highest.imag() - lowest.imag());
 }
 
 }

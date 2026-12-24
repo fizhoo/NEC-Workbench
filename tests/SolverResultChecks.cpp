@@ -563,9 +563,10 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     auto dragged = false;
     if (chart != nullptr && fullView != nullptr) {
         chart->grab();
-        const auto handles = chart->property("pathHandlePositions").toList();
-        if (!handles.isEmpty()) {
-            const auto start = handles.front().toPointF().toPoint();
+        // The part just added is selected, so its handle is shown.
+        const auto handle = chart->property("valueHandle");
+        if (handle.isValid()) {
+            const auto start = handle.toPointF().toPoint();
             QTest::mousePress(chart, Qt::LeftButton, {}, start);
             QTest::mouseMove(chart, start + QPoint(12, -12));
             QTest::mouseRelease(chart, Qt::LeftButton, {}, start + QPoint(12, -12));

@@ -76,8 +76,11 @@ public:
     void setFeedChainEditedCallback(
         std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
     // The part, or the main line, selected on the Feed page, by id: emphasised on the Smith
-    // chart.
+    // chart, a part with its handles.
     void setFeedSelection(model::FeedSelection selection);
+    // Called when a click on the Smith chart selects a part or the main line, or Escape there
+    // clears the selection: the Feed page follows.
+    void setFeedSelectedCallback(std::function<void(model::FeedSelection)> callback);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
