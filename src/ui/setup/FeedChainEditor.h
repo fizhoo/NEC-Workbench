@@ -51,7 +51,8 @@ public:
     void setData(const model::ModelSetup& setup);
     // Feet for imperial display units, meters otherwise.
     void setLengthUnit(model::LengthUnit unit);
-    // Called with the chain as edited, at every change; nothing for an empty chain.
+    // Called with the chain as edited, at every change, and as the deck's once it is shown; its
+    // part ids are the page's. Nothing for an empty chain.
     void setPreviewCallback(std::function<void(std::optional<model::FeedChain>)> callback);
     // Called with the chain to write to the deck.
     void setCommitCallback(std::function<void(std::optional<model::FeedChain>)> callback);

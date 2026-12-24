@@ -343,6 +343,19 @@ void ResultsController::setFeedChain(std::optional<model::FeedChain> chain)
     refresh();
 }
 
+void ResultsController::previewFeedChain(std::optional<model::FeedChain> chain)
+{
+    if (chain && chain->empty()) chain.reset();
+    // The same network with the page's ids: nothing to work out again, but the chart's paths
+    // take the ids.
+    if (chain && state_.feed.chain && model::adoptPartIds(*state_.feed.chain, *chain)) {
+        ++state_.feedVersion;
+        refresh();
+        return;
+    }
+    setFeedChain(std::move(chain));
+}
+
 void ResultsController::setFeedChainEditedCallback(
     std::function<void(model::FeedChain, ChainEditStage)> callback)
 {

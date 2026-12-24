@@ -1281,6 +1281,81 @@ void testFeedChainEdits()
         "Feed list: the part a chart drag changed is found by id");
 }
 
+// A part the deck gives a value it cannot have stays a part: read, listed with a warning,
+// reported by Model Check, written back unchanged, and refused by the calculation, so the feed
+// system cannot be worked out. Two reads of one deck share ids through adoptPartIds.
+void testFeedChainBadValues()
+{
+    using namespace necwb::analysis;
+    using namespace necwb::nec;
+    using namespace necwb::model;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const auto read = [](const std::string& deck) { return readFeedChain(NecParser{}.parse(deck)); };
+    const std::array<std::pair<const char*, const char*>, 13> bad{{
+        {"CM NECWB match feedpoint balun 0:1", "ratio must be above 0"},
+        {"CM NECWB match feedpoint balun -2:1", "ratio must be above 0"},
+        {"CM NECWB feed balun 0:1 at=feedpoint", "ratio must be above 0"},
+        {"CM NECWB match feedpoint balun 4:1 loss=-1dB", "loss must be 0 dB or more"},
+        {"CM NECWB match radio transformer 0:1", "ratio must be above 0"},
+        {"CM NECWB match feedpoint series-l 0uH", "value must be above 0"},
+        {"CM NECWB match feedpoint shunt-c -5pF", "value must be above 0"},
+        {"CM NECWB match feedpoint series-r 0ohm", "value must be above 0"},
+        {"CM NECWB match feedpoint shunt-l 1uH q=0", "Q must be above 0"},
+        {"CM NECWB match 1m open-stub RG-213 length=-1m", "length must be 0 or more"},
+        {"CM NECWB match radio line custom z0=0 vf=0.66 length=1m", "Z0 must be above 0"},
+        {"CM NECWB match radio short-stub custom z0=50 vf=1.5 length=1m", "VF must be above 0 and at most 1"},
+        {"CM NECWB match radio short-stub custom z0=50 vf=0 length=1m", "VF must be above 0 and at most 1"},
+    }};
+    for (const auto& [line, problem] : bad) {
+        const auto deck = "CM NECWB feed line RG-213 length=10m\n" + std::string(line) + "\n" + tail;
+        const auto got = read(deck);
+        const auto issue = std::ranges::find_if(got.issues, [&](const auto& found) {
+            return found.lineNumber == 2 && found.message.find(problem) != std::string::npos
+                && found.message.find("cannot be worked out") != std::string::npos;
+        });
+        const auto rows = got.chain ? networkRows(*got.chain) : std::vector<NetworkRow>{};
+        const auto row = std::ranges::find(rows, NetworkRow::Kind::Part, &NetworkRow::kind);
+        const auto ok = got.chain && got.chain->match.size() == 1 && issue != got.issues.end()
+            && row != rows.end() && row->warning.find(problem) != std::string::npos
+            && !feedChainTwoPort(*got.chain, 14.2, 50.0)
+            && !impedanceAtPlane(*got.chain, 14.2, 50.0, {50.0, 0.0}, ReferencePlane::Feedpoint,
+                ReferencePlane::Radio)
+            && withFeedChain(deck, got.chain) == deck && read(withFeedChain(deck, got.chain)).chain == got.chain;
+        if (!ok) std::fprintf(stderr, "bad value: %s\n", line);
+        expect(ok, "Feed values: a part with a value it cannot have is kept, listed, warned about, "
+                   "written back unchanged and stops the chain being worked out");
+    }
+    // A value that is not a number at all is still unreadable, kept as written (#40).
+    const auto unreadable = read("CM NECWB match feedpoint shunt-c lots\n" + tail);
+    expect((!unreadable.chain || unreadable.chain->match.empty()) && unreadable.issues.size() == 1,
+        "Feed values: a value that is not a number leaves the line unreadable");
+    // Edited to something usable, the part works out again.
+    auto fixed = *read("CM NECWB feed line RG-213 length=10m\nCM NECWB match feedpoint balun 0:1\n" + tail).chain;
+    fixed.match[0].value = 4.0;
+    expect(feedChainTwoPort(fixed, 14.2, 50.0).has_value() && partWarnings(fixed).empty(),
+        "Feed values: a part given a usable value works out");
+
+    // Two reads of one deck: equal networks, different ids; adoptPartIds shares them.
+    const std::string deck = "CM NECWB feed line RG-213 length=66ft\nCM NECWB match 25ft shunt-c 120pF\n"
+                             "CM NECWB match feedpoint series-l 1uH\nCM NECWB match radio transformer 2:1\n" + tail;
+    auto first = *read(deck).chain;
+    const auto second = *read(deck).chain;
+    const auto idsInOrder = [](const FeedChain& chain) {
+        std::vector<std::uint64_t> ids;
+        for (const auto index : electricalOrder(chain)) ids.push_back(chain.match[index].id);
+        return ids;
+    };
+    expect(first == second && idsInOrder(first) != idsInOrder(second) && adoptPartIds(first, second)
+            && idsInOrder(first) == idsInOrder(second) && !adoptPartIds(first, second),
+        "Feed ids: a second read of the same network hands its ids over");
+    auto other = second;
+    other.match[0].value *= 2.0;
+    const auto before = idsInOrder(first);
+    auto kept = first;
+    expect(!adoptPartIds(kept, other) && idsInOrder(kept) == before,
+        "Feed ids: a different network hands over nothing");
+}
+
 void testFeedChainOrder()
 {
     using namespace necwb::analysis;
@@ -7046,6 +7121,7 @@ auto main() -> int
     testMatchNetworkComments();
     testFeedChainOrder();
     testFeedChainEdits();
+    testFeedChainBadValues();
     testFeedChainPositions();
     testSingleStubMatch();
     testBalunMismatch();

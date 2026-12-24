@@ -109,9 +109,12 @@ auto keyValue(std::string_view word) -> std::optional<KeyValue>
 
 // A line's words: its type, then length= and, for a custom line, z0= and vf=; inlineLoss also
 // takes a custom line's loss=, without which it is lossless.
+// A match line (a part) keeps a number out of range, such as a negative length or a Z0 of 0, which
+// model::partProblem then reports, so the part stays listed; the main feed line refuses it.
 auto readLine(std::span<const std::string_view> words, const std::string& what, bool inlineLoss,
     model::FeedLine& line) -> std::optional<std::string>
 {
+    const auto part = inlineLoss;
     if (words.empty()) return what + " needs a type: a preset name or custom";
     const auto custom = lower(words[0]) == model::CustomLineType;
     if (custom) {
@@ -129,18 +132,18 @@ auto readLine(std::span<const std::string_view> words, const std::string& what, 
             const auto meters = !feet && lower(pair->value).ends_with('m');
             const auto value = number(pair->value.substr(0, pair->value.size()
                 - (feet ? 2 : meters ? 1 : 0)));
-            if (!value || *value < 0.0 || (!feet && !meters))
+            if (!value || (!part && *value < 0.0) || (!feet && !meters))
                 return what + " length must be 0 or more, in ft or m";
             line.lengthInFeet = feet;
             line.lengthMeters = feet ? *value * 0.3048 : *value;
             hasLength = true;
         } else if (custom && pair && pair->key == "z0") {
             const auto value = number(withoutSuffix(pair->value, "ohm"));
-            if (!value || *value <= 0.0) return what + " z0 must be above 0 Ω";
+            if (!value || (!part && *value <= 0.0)) return what + " z0 must be above 0 Ω";
             line.characteristicImpedanceOhms = *value;
         } else if (custom && pair && pair->key == "vf") {
             const auto value = number(pair->value);
-            if (!value || *value <= 0.0 || *value > 1.0)
+            if (!value || (!part && (*value <= 0.0 || *value > 1.0)))
                 return what + " vf must be above 0 and at most 1";
             line.velocityFactor = *value;
         } else if (custom && inlineLoss && pair && pair->key == "loss") {
@@ -249,12 +252,10 @@ auto placeText(const model::MatchElement& element) -> std::string
                                   : format(element.distanceMeters) + "m";
 }
 
-// A balun's "loss=0.2dB".
+// A balun's "loss=0.2dB": any number, a negative one kept for model::partProblem to report.
 auto balunLoss(std::string_view text) -> std::optional<double>
 {
-    const auto loss = number(withoutSuffix(text, "dB"));
-    if (!loss || *loss < 0.0) return std::nullopt;
-    return loss;
+    return number(withoutSuffix(text, "dB"));
 }
 
 // "match feedpoint shunt-c 120pF q=500", "match radio line RG-213 length=2m",
@@ -275,8 +276,9 @@ auto readMatch(std::span<const std::string_view> words, model::MatchElement& ele
     const auto rest = words.subspan(2);
     if (model::isLineElement(element.kind)) return readLine(rest, "Match line", true, element.line);
     if (element.kind == model::MatchKind::Balun) {
+        // A ratio of 0 or less is kept, listed and reported (model::partProblem).
         const auto value = rest.empty() ? std::nullopt : ratio(rest[0]);
-        if (!value || !(*value > 0.0))
+        if (!value)
             return std::string("Match balun needs a ratio such as 4:1 (antenna side : radio side)");
         element.value = *value;
         for (const auto word : rest.subspan(1)) {
@@ -284,7 +286,7 @@ auto readMatch(std::span<const std::string_view> words, model::MatchElement& ele
             const auto loss = pair && pair->key == "loss" ? balunLoss(pair->value) : std::nullopt;
             if (!loss) {
                 return "Match balun: unknown \"" + std::string(word)
-                    + "\"; expected loss=<0 dB or more>";
+                    + "\"; expected loss=<dB>";
             }
             element.lossDb = *loss;
         }
@@ -315,14 +317,14 @@ auto readMatch(std::span<const std::string_view> words, model::MatchElement& ele
         expected = "a ratio such as 4:1 (antenna side : radio side)";
         break;
     }
-    if (!value || !(*value > 0.0))
-        return "Match " + std::string(kind->name) + " needs " + expected + " above 0";
+    // A value of 0 or less is kept, listed and reported (model::partProblem).
+    if (!value) return "Match " + std::string(kind->name) + " needs " + expected;
     element.value = *value;
     for (const auto word : rest.subspan(1)) {
         const auto pair = keyValue(word);
         double q{};
         if (!model::isReactiveElement(element.kind) || !pair || pair->key != "q"
-            || !parseNumber(pair->value, q) || !(q > 0.0)) {
+            || !parseNumber(pair->value, q)) {
             return "Match " + std::string(kind->name) + ": unknown \"" + std::string(word) + "\""
                 + (model::isReactiveElement(element.kind) ? "; expected q=<above 0>" : "");
         }
@@ -356,7 +358,7 @@ auto matchText(const model::MatchElement& element) -> std::string
     if (model::isLineElement(element.kind)) return text + lineText(element.line, true);
     if (element.kind == MatchKind::Balun) {
         text += format(element.value) + ":1";
-        if (element.lossDb > 0.0) text += " loss=" + format(element.lossDb) + "dB";
+        if (element.lossDb != 0.0) text += " loss=" + format(element.lossDb) + "dB";
         return text;
     }
     switch (element.kind) {
@@ -384,7 +386,7 @@ auto balunText(const model::MatchElement& balun) -> std::string
 {
     auto text = "CM NECWB feed balun " + format(balun.value) + ":1 at="
         + (balun.place == model::MatchPlace::Radio ? "radio" : "feedpoint");
-    if (balun.lossDb > 0.0) text += " loss=" + format(balun.lossDb) + "dB";
+    if (balun.lossDb != 0.0) text += " loss=" + format(balun.lossDb) + "dB";
     return text;
 }
 
@@ -437,7 +439,7 @@ private:
         model::MatchElement balun;
         balun.kind = model::MatchKind::Balun;
         const auto value = words.empty() ? std::nullopt : ratio(words[0]);
-        if (!value || *value <= 0.0)
+        if (!value)
             return std::string("Feed balun needs a ratio such as 4:1 (antenna side : radio side)");
         balun.value = *value;
         for (const auto word : words.subspan(1)) {
@@ -452,7 +454,7 @@ private:
                     + std::string(pair->value) + " balun " + std::string(words[0]);
             } else if (pair && pair->key == "loss") {
                 const auto loss = balunLoss(pair->value);
-                if (!loss) return "Feed balun loss must be 0 dB or more";
+                if (!loss) return "Feed balun loss: expected such as loss=0.2dB";
                 balun.lossDb = *loss;
             } else {
                 return "Feed balun: unknown \"" + std::string(word)

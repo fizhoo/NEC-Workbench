@@ -88,6 +88,8 @@ auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step, doub
     }
     if (step.index >= chain.match.size()) return std::nullopt;
     const auto& part = chain.match[step.index];
+    // A part the deck gives an unusable value cannot be worked out, nor the chain through it.
+    if (model::partProblem(part)) return std::nullopt;
     if (part.kind != model::MatchKind::Balun)
         return matchElementTwoPort(part, frequencyMHz, fraction);
     if (!(part.value > 0.0)) return std::nullopt;

@@ -673,7 +673,10 @@ distance is kept as you set it whatever the line's length: a part past the line'
 worked out at the end, and with no line (or a line of length 0) every part along it is
 worked out at the feedpoint end, after the feedpoint parts; its row turns red with ⚠, its
 tooltip and the note under its distance say so, as Model Check does, and nothing is deleted
-or rewritten. Parts at the same place apply in list order, the balun included: a stub just
+or rewritten. A part the deck gives a value it cannot have, such as a ratio of 0, a negative
+capacitance or a stub with a Z0 of 0, stays in the list in red with ⚠ and its fields say why;
+Model Check reports it, and the feed system is not worked out (no values at the radio) until
+you change it. Parts at the same place apply in list order, the balun included: a stub just
 before the balun and one just after it are different circuits.
 
 - **+** adds a part after the selected one, at the same place (with nothing selected, last at

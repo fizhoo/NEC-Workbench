@@ -137,7 +137,7 @@ struct FeedChain {
 
 // A part placed along the line where it cannot be: past the line's end, or with no line (or
 // one of length 0). It is worked out at the end, or at the feedpoint end, and its distance
-// is kept.
+// is kept. Also a part that cannot be worked out at all (partProblem).
 struct PartWarning {
     std::size_t index{};
     std::string message;
@@ -146,6 +146,11 @@ struct PartWarning {
 // all in feet or all in meters, as a page showing one length unit asks.
 [[nodiscard]] auto partWarnings(const FeedChain& chain, std::optional<bool> inFeet = std::nullopt)
     -> std::vector<PartWarning>;
+// What makes a part unusable, as the deck may say it: a value, ratio or Q not above 0, a
+// negative balun loss or line length, a custom line's Z0 not above 0 or VF outside (0, 1].
+// Such a part is read, kept and listed, but cannot be worked out, so neither can the feed system
+// (analysis::chainStepTwoPort refuses it); partWarnings names it. Nothing for a usable part.
+[[nodiscard]] auto partProblem(const MatchElement& element) -> std::optional<std::string>;
 // "Shunt C", "Balun": a part's kind as the warnings name it.
 [[nodiscard]] auto partKindName(MatchKind kind) -> std::string_view;
 

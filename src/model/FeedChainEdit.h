@@ -52,6 +52,11 @@ auto setPartPlace(FeedChain& chain, std::uint64_t id, MatchPlace place) -> bool;
 [[nodiscard]] auto changedPart(const FeedChain& before, const FeedChain& after)
     -> std::optional<std::uint64_t>;
 
+// Gives target the ids of source's parts, matched in electrical order, when the two chains are
+// the same network (==); true when any id changed. Two reads of one deck give equal chains with
+// different ids: this keeps one set of identities across them.
+auto adoptPartIds(FeedChain& target, const FeedChain& source) -> bool;
+
 // "L", "C", "R", "T", "B", "OS", "SS", "TL": a part's family as its label starts.
 [[nodiscard]] auto partLabelPrefix(MatchKind kind) -> std::string;
 // Each part's label, by its index in match: its family and its number in electrical order

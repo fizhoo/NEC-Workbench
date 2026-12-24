@@ -2672,7 +2672,7 @@ auto matchingDragSafety(QApplication& application) -> int
     std::optional<necwb::model::FeedChain> previewed;
     editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
         previewed = shown;
-        results.setFeedChain(std::move(shown));
+        results.previewFeedChain(std::move(shown));
     });
     editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
         ++commits;
@@ -3581,6 +3581,98 @@ auto feedPageLayout(QApplication& application) -> int
     return 0;
 }
 
+// Parts the deck gives values they cannot have, on the Feed page: each stays a row, red with ⚠,
+// its fields saying why; nothing is written until a field is changed; the ratio and value boxes
+// cannot go to 0 or below, so the page never writes such a value itself.
+auto feedBadValues(QApplication& application) -> int
+{
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Meter);
+    const std::string original = "CM bad\n"
+                                 "CM NECWB feed line RG-213 length=10m\n"
+                                 "CM NECWB match feedpoint balun 0:1\n"
+                                 "CM NECWB match feedpoint shunt-c -5pF\n"
+                                 "CM NECWB match feedpoint series-l 1uH q=0\n"
+                                 "CM NECWB match 2m open-stub RG-213 length=-1m\n"
+                                 "CM NECWB match radio short-stub custom z0=0 vf=1.5 length=1m\n"
+                                 "CM NECWB match radio transformer -2:1\n"
+                                 "CE\nEN\n";
+    auto deckText = original;
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    reread();
+    auto commits = 0;
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        ++commits;
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        reread();
+        editor.setData(setup);
+    });
+    editor.setData(setup);
+    editor.show();
+    application.processEvents();
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    auto* value = editor.findChild<QDoubleSpinBox*>(QStringLiteral("matchValue"));
+    auto* problem = editor.findChild<QLabel*>(QStringLiteral("matchProblem"));
+    if (list == nullptr || value == nullptr || problem == nullptr)
+        return NECWB_SMOKE_FAILURE("feed bad value fields");
+    QStringList warned;
+    for (auto row = 0; row < list->count(); ++row) {
+        if (list->item(row)->text().endsWith(QStringLiteral(" ⚠")))
+            warned.push_back(list->item(row)->text().section(QLatin1Char(' '), 0, 0));
+    }
+    // Every part listed and warned about; selecting them writes nothing.
+    const auto listed = warned == QStringList{QStringLiteral("B1"), QStringLiteral("C2"),
+                                     QStringLiteral("L3"), QStringLiteral("OS4"),
+                                     QStringLiteral("SS5"), QStringLiteral("T6")};
+    auto explained = true;
+    for (const auto& label : warned) {
+        explained = explained && selectPart(list, label) && problem->isVisible()
+            && problem->text().contains(QStringLiteral("cannot be worked out"));
+    }
+    editor.flush();
+    const auto untouched = commits == 0 && deckText == original;
+    // The balun's ratio box: its least is 0.01, not 0; a value typed in replaces the deck's.
+    selectPart(list, QStringLiteral("B1"));
+    const auto least = value->minimum() == 0.01;
+    // Typed as 0, it holds at its least; entered, that is the ratio written.
+    value->setFocus();
+    value->selectAll();
+    QTest::keyClicks(value, QStringLiteral("0"));
+    QTest::keyClick(value, Qt::Key_Return);
+    application.processEvents();
+    const auto ratioFixed = commits == 1 && deckText.find("CM NECWB match feedpoint balun 0.01:1\n") != std::string::npos
+        && networkRow(list, QStringLiteral("B1")) >= 0
+        && !list->item(networkRow(list, QStringLiteral("B1")))->text().endsWith(QStringLiteral(" ⚠"));
+    // The shunt C's box likewise holds at 0.01 pF; the other lines stay as written.
+    selectPart(list, QStringLiteral("C2"));
+    const auto capacitorLeast = value->minimum() == 0.01 && value->decimals() == 2;
+    const auto othersKept = deckText.find("shunt-c -5pF\n") != std::string::npos
+        && deckText.find("q=0\n") != std::string::npos && deckText.find("length=-1m\n") != std::string::npos
+        && deckText.find("z0=0 vf=1.5 length=1m\n") != std::string::npos
+        && deckText.find("transformer -2:1\n") != std::string::npos;
+    // Nothing left focused: hiding the page on the way out would end an edit and commit to
+    // this test's locals after they are gone.
+    value->clearFocus();
+    editor.hide();
+
+    const std::array checks{std::pair{"listed with warnings", listed}, std::pair{"explained", explained},
+        std::pair{"untouched", untouched}, std::pair{"ratio least", least},
+        std::pair{"ratio fixed", ratioFixed}, std::pair{"capacitor least", capacitorLeast},
+        std::pair{"others kept", othersKept}};
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed bad values %s failed (%d commits, warned \"%s\", problem \"%s\", "
+                             "min %g):\n%s\n", name, commits, qUtf8Printable(warned.join(QLatin1Char(' '))),
+            qUtf8Printable(problem->text()), value->minimum(), deckText.c_str());
+        return NECWB_SMOKE_FAILURE("feed bad values");
+    }
+    return 0;
+}
+
 auto solveSelector(QApplication& application) -> int
 {
     // A deck that solves 14 MHz again after a load: the column shows one solve, the last by
@@ -3756,6 +3848,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"feed distance units", &feedDistanceUnits},
         {"feed network list", &feedNetworkList},
         {"feed page layout", &feedPageLayout},
+        {"feed bad values", &feedBadValues},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
         {"solve selector", &solveSelector},

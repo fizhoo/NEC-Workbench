@@ -88,6 +88,7 @@ private:
     QToolButton* up_{};
     QToolButton* down_{};
     QLabel* heading_{};
+    QLabel* problem_{};
     QFormLayout* form_{};
     QComboBox* place_{};
     QWidget* distanceRow_{};

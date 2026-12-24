@@ -178,7 +178,9 @@ state while another is shown. The collapsible results column is on the right. Th
   chart and the model tree use too), with the selected part's fields under it. Every list
   edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ only
   with the neighbour at the same place, the place moved next to the line); a slice row
-  selects the main line. The page's `FeedSelection` goes to `ResultsController::
+  selects the main line. The page owns the parts' ids: it sends its chain to `ResultsController::previewFeedChain`,
+  which takes the ids of an equal chain (`model::adoptPartIds`), so the chart's paths carry
+  them through any re-read of the deck. The page's `FeedSelection` goes to `ResultsController::
   setFeedSelection`, which has the Smith chart draw that part's path, or every slice, heavier;
   a drag on the chart selects the part it changed (`model::changedPart`). The page previews
   each change and commits one source edit when a field is left, a choice is made or editing

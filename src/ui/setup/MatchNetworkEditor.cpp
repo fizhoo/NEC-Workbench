@@ -7,6 +7,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QSignalBlocker>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace necwb::ui {
@@ -180,6 +182,12 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     bold.setBold(true);
     heading_->setFont(bold);
     layout->addWidget(heading_);
+    problem_ = new QLabel(this);
+    problem_->setObjectName(QStringLiteral("matchProblem"));
+    problem_->setWordWrap(true);
+    problem_->setStyleSheet(QStringLiteral("color: #c0392b;"));
+    problem_->hide();
+    layout->addWidget(problem_);
 
     form_ = new QFormLayout;
     form_->setContentsMargins(0, 0, 0, 0);
@@ -251,7 +259,23 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
             apply(chain_.match[static_cast<std::size_t>(row)], value);
             fieldsEdited();
         });
-        connect(box, &QDoubleSpinBox::editingFinished, this, [this] { changed(true); });
+        // A value typed and entered counts even when the box shows it already, as when it
+        // shows the nearest it can hold to a value the deck gives that the part cannot have; a
+        // click or Tab through it changes nothing.
+        auto typed = std::make_shared<bool>(false);
+        if (auto* text = box->findChild<QLineEdit*>()) {
+            connect(text, &QLineEdit::textEdited, this, [typed] { *typed = true; });
+        }
+        connect(box, &QDoubleSpinBox::editingFinished, this, [this, box, apply, typed] {
+            const auto row = selected();
+            if (std::exchange(*typed, false) && !updating_ && row >= 0) {
+                auto& element = chain_.match[static_cast<std::size_t>(row)];
+                const auto before = element;
+                apply(element, box->value());
+                if (!(element == before)) fieldsEdited();
+            }
+            changed(true);
+        });
     };
     field(distance_, [this](model::MatchElement& element, double value) {
         element.distanceMeters = feet_ ? value / FeetPerMeter : value;
@@ -543,6 +567,14 @@ void MatchNetworkEditor::showSelected()
             kindName(kind)));
     }
     heading_->setVisible(element != nullptr);
+    // A value the deck gives that the part cannot have: the box shows the nearest it can hold,
+    // and the part keeps the deck's until a box is changed.
+    const auto problem = element ? model::partProblem(*element) : std::nullopt;
+    problem_->setText(problem ? tr("%1: %2, so the feed system cannot be worked out. The deck's "
+                                   "value is kept until you change it here.")
+                                    .arg(kindName(kind), QString::fromStdString(*problem))
+                              : QString{});
+    problem_->setVisible(problem.has_value());
     form_->setRowVisible(place_, element != nullptr);
     form_->setRowVisible(distanceRow_, element && element->place == model::MatchPlace::Along);
     form_->setRowVisible(value_, element && !line);
@@ -567,8 +599,12 @@ void MatchNetworkEditor::showSelected()
                 ? tr("Impedance ratio, antenna side : radio side: 4:1 turns 200 Ω at the "
                      "antenna into 50 Ω at the radio")
                 : QString{});
-        value_->setDecimals(kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor
-                ? 2 : kind == MatchKind::Transformer || balun ? 3 : 4);
+        // The least value the box can hold at its decimals, above 0: a box rounds its minimum
+        // to its decimals, and 0.0001 at 2 or 3 decimals would let it reach 0.
+        const auto capacitor = kind == MatchKind::SeriesCapacitor || kind == MatchKind::ShuntCapacitor;
+        const auto ratio = kind == MatchKind::Transformer || balun;
+        value_->setDecimals(capacitor ? 2 : ratio ? 3 : 4);
+        value_->setMinimum(capacitor || ratio ? 0.01 : 0.0001);
         value_->setValue(element->value / shown.scale);
         q_->setValue(element->q.value_or(0.0));
         balunLoss_->setValue(element->lossDb);

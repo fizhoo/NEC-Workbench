@@ -649,3 +649,23 @@ MainWindow gets no new logic.
   width on narrow columns.)
 - **Wheel**: spin and combo boxes on the Feed page and the setup pages take the wheel only
   with the keyboard focus (`ui/WheelGuard`), so scrolling the pane never edits a field.
+- **One set of part ids.** The Feed page and the results are given two reads of the deck (the
+  authored and the resolved), equal networks with different ids, and `ResultsController::
+  setFeedChain` keeps its ids for an equal chain. So the page is the owner: after `setData` it
+  sends its chain through the preview, and `ResultsController::previewFeedChain` takes the
+  ids of an equal chain (`model::adoptPartIds`, matched in electrical order) without working
+  anything out again. A deck read reaching the results later keeps the page's ids.
+- **Values a part cannot have.** A match or feed balun line whose value is a number out of
+  range (a ratio, L, C or R not above 0, Q not above 0, a negative balun loss or stub/series
+  line length, a custom stub line's Z0 not above 0 or VF outside (0, 1]) is read as the part
+  it says, not refused: it stays in the list, red with ⚠, its fields saying why, and Model
+  Check reports it on its line (`model::partProblem` through `partWarnings`). It is written
+  back unchanged. The calculation refuses it (`chainStepTwoPort` gives nothing), so the feed
+  system cannot be worked out until it is changed, as with any part that cannot be worked out:
+  no radio-plane values, and the path stops before it. A value that is not a number, an
+  unknown kind and a bad place stay unreadable lines, kept as written (§6.3, #40); a bad main
+  feed line too. The page cannot make such a value: the ratio and capacitance boxes hold at
+  0.01 and the others at 0.0001 (a box rounds its minimum to its decimals, so 0.0001 at 2 or 3
+  decimals had let a wheel take a balun's ratio to 0, which the reader then refused, so the
+  balun left the list). A value typed and entered counts even when the box already shows it,
+  so the deck's out-of-range value can be replaced by the box's least.

@@ -111,6 +111,20 @@ auto changedPart(const FeedChain& before, const FeedChain& after) -> std::option
     return changed;
 }
 
+auto adoptPartIds(FeedChain& target, const FeedChain& source) -> bool
+{
+    if (!(target == source)) return false;
+    const auto to = electricalOrder(target);
+    const auto from = electricalOrder(source);
+    auto changed = false;
+    for (std::size_t index = 0; index < to.size(); ++index) {
+        auto& id = target.match[to[index]].id;
+        changed = changed || id != source.match[from[index]].id;
+        id = source.match[from[index]].id;
+    }
+    return changed;
+}
+
 auto partLabelPrefix(MatchKind kind) -> std::string
 {
     switch (kind) {

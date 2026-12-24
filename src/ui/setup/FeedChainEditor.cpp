@@ -216,6 +216,9 @@ void FeedChainEditor::setData(const model::ModelSetup& setup)
     if (!commitTimer_.isActive() && !drag_) {
         if (chain() != deckChain_) showChain(deckChain_);
         else if (deckChain_) adoptChain(*deckChain_);
+        // The results show the chain with the page's part ids, which the selection goes by,
+        // whichever read of the deck reached them.
+        if (preview_) preview_(chain());
     }
     updateRows();
 }
