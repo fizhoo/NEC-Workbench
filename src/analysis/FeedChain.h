@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,23 @@ struct ChainStep {
 // parts, all in electricalOrder. A slice of no length is left out, but a line always gives at
 // least one slice. Every result that goes through the chain walks this sequence.
 [[nodiscard]] auto electricalSequence(const model::FeedChain& chain) -> std::vector<ChainStep>;
+// One row of the Feed page's physical list, from the antenna to the radio: the antenna end, a
+// part or a slice of the main line as electricalSequence gives them, and the radio end.
+struct NetworkRow {
+    enum class Kind { Antenna, Part, Slice, Radio };
+    Kind kind{Kind::Antenna};
+    // A part's index in FeedChain::match.
+    std::size_t index{};
+    // A slice's ends, in meters from the antenna.
+    double fromMeters{};
+    double toMeters{};
+    // A part's label (model::partLabels) and its warning (model::partWarnings), if any.
+    std::string label;
+    std::string warning;
+};
+// The warnings' lengths as written, or all in feet or all in meters (model::partWarnings).
+[[nodiscard]] auto networkRows(const model::FeedChain& chain,
+    std::optional<bool> inFeet = std::nullopt) -> std::vector<NetworkRow>;
 // One step at a frequency as a two-port, its effect scaled by fraction as matchElementTwoPort
 // does (a slice by its length, the balun's ratio as ratio^fraction and its loss by fraction).
 [[nodiscard]] auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step,

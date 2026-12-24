@@ -1,6 +1,8 @@
 #pragma once
 
+#include "analysis/FeedChain.h"
 #include "model/FeedChain.h"
+#include "model/FeedChainEdit.h"
 
 #include <QString>
 #include <QWidget>
@@ -9,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+class QAction;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
@@ -18,30 +21,39 @@ class QToolButton;
 
 namespace necwb::ui {
 
-// "Shunt C 120 pF · Q 500", "Series line 3.2 m RG-213".
-[[nodiscard]] auto matchElementText(const model::MatchElement& element) -> QString;
+// "Shunt C 120 pF · Q 500", "Series line 3.2 m RG-213", "Balun 4:1 · 0.2 dB": a line's length
+// as written, or in feet or meters as asked.
+[[nodiscard]] auto matchElementText(const model::MatchElement& element,
+    std::optional<bool> inFeet = std::nullopt) -> QString;
 
-// The matching network on the Feed page: its parts as a short list, numbered as the Smith chart
-// numbers their paths, from the antenna toward the radio (the feedpoint end's parts first), and
-// the selected part's fields below. + adds a part after the selected one, at its place; −
-// removes it; ↑ and ↓ move it past a part at the same place (the same end, or the same distance
-// along the line). The balun is not among them: the Feed page has its own fields for it.
+// The feed system's physical network on the Feed page: one list from the antenna to the radio
+// in electrical order, with ANTENNA and RADIO at its ends, every part (the balun among them)
+// labelled as the Smith chart labels it (L1, B2, OS3), and the main line's slices between the
+// parts along it as read-only rows. The selected part's fields are below the list. + adds a part
+// after the selected one, at its place (a second balun cannot be added); − removes it; ↑ and ↓
+// swap it with its neighbour at the same place (the same end, or the same distance), the only
+// way to reorder parts there. A slice row selects the main line. Parts are known by id, so the
+// selection and every edit follow the part, never its row.
 class MatchNetworkEditor final : public QWidget {
 public:
     explicit MatchNetworkEditor(QWidget* parent = nullptr);
 
-    [[nodiscard]] auto elements() const -> const std::vector<model::MatchElement>& { return elements_; }
-    // Keeps the selected row where it can; parts that read the same keep the list as it is and
-    // take the new ones' ids.
+    [[nodiscard]] auto elements() const -> const std::vector<model::MatchElement>& { return chain_.match; }
+    // Parts that read the same keep the list as it is and take the new ones' ids, the selection
+    // following its part.
     void setElements(std::vector<model::MatchElement> elements);
     // Lengths in feet rather than meters.
     void setFeet(bool feet);
-    // The main line's length, or nothing without a line: a part along it shows how far it is
-    // from the radio, or where it is worked out when it cannot be where it is asked to be.
-    void setLineLength(std::optional<double> meters);
+    // The main line, for the slice rows and how far a part along it is from the radio.
+    void setLine(std::optional<model::FeedLine> line);
     // Called at every change, with whether to write it now (a choice, or a part added, removed
     // or moved) or once editing pauses.
     void setChangedCallback(std::function<void(bool now)> callback);
+    [[nodiscard]] auto selection() const -> model::FeedSelection { return selection_; }
+    // Selects a part or the main line, as a drag on the Smith chart does; calls nothing back.
+    void select(model::FeedSelection selection);
+    // Called when the selection is changed here, by a click or an edit.
+    void setSelectionCallback(std::function<void(model::FeedSelection)> callback);
 
 private:
     void add(model::MatchKind kind);
@@ -50,21 +62,33 @@ private:
     void placePicked();
     void lineTypePicked();
     void fieldsEdited();
-    void showList();
+    void rowPicked(int row);
+    // The rows again from the chain, the selection kept by id; the fields as they are.
+    void showRows();
     void showSelected();
     void showDistanceNote();
+    void showButtons();
     void changed(bool now);
+    void setSelection(model::FeedSelection selection, bool notify);
+    // The selected part's index in the chain, or -1.
     [[nodiscard]] auto selected() const -> int;
+    [[nodiscard]] auto rowText(const analysis::NetworkRow& row) const -> QString;
 
-    std::vector<model::MatchElement> elements_;
+    // The line and the parts; the line only for the rows.
+    model::FeedChain chain_;
+    std::vector<analysis::NetworkRow> rows_;
+    model::FeedSelection selection_;
     bool feet_{};
-    std::optional<double> lineLength_;
     bool updating_{};
     std::function<void(bool)> changed_;
+    std::function<void(model::FeedSelection)> selectionChanged_;
     QListWidget* list_{};
+    QAction* addBalun_{};
     QToolButton* remove_{};
     QToolButton* up_{};
     QToolButton* down_{};
+    QLabel* heading_{};
+    QLabel* problem_{};
     QFormLayout* form_{};
     QComboBox* place_{};
     QWidget* distanceRow_{};
@@ -72,6 +96,7 @@ private:
     QLabel* distanceNote_{};
     QDoubleSpinBox* value_{};
     QDoubleSpinBox* q_{};
+    QDoubleSpinBox* balunLoss_{};
     QComboBox* line_{};
     QDoubleSpinBox* length_{};
     QDoubleSpinBox* lineImpedance_{};

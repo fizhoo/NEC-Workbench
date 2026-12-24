@@ -45,10 +45,12 @@ struct SmithLivePoint {
 // One part's impedance path at At:, from the feedpoint toward the radio.
 struct SmithPathPart {
     std::vector<std::complex<double>> impedances;
-    // Its number as the Feed page lists it, for a matching part; empty for the balun or line.
+    // Its label as the Feed page lists it (L1, B2), for a part; empty for a slice of the line.
     QString label;
     // A matching part: its end can be dragged to change its value.
     bool draggable{};
+    // Selected on the Feed page: the part, or every slice of the main line. Drawn heavier.
+    bool selected{};
 };
 
 // Draws the Smith chart, its traces and the readout, and hit-tests hover and clicks. Only the

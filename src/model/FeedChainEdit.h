@@ -1,0 +1,66 @@
+#pragma once
+
+#include "model/FeedChain.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace necwb::model {
+
+// Edits of the feed system's physical list, as the Feed page makes them. Each names its part by
+// id, never by row or number, so it stays the same part through any edit before it
+// (docs/design/feed-chain-order.md §8).
+
+// What the Feed page and the Smith chart have selected: a part, by id, or the main line (all
+// its slices).
+struct FeedSelection {
+    enum class Kind { None, Part, MainLine };
+    Kind kind{Kind::None};
+    std::uint64_t id{};
+
+    auto operator==(const FeedSelection&) const -> bool = default;
+    [[nodiscard]] static auto part(std::uint64_t id) -> FeedSelection { return {Kind::Part, id}; }
+    [[nodiscard]] static auto mainLine() -> FeedSelection { return {Kind::MainLine, 0}; }
+};
+
+// The part with this id: its index in match.
+[[nodiscard]] auto partIndex(const FeedChain& chain, std::uint64_t id) -> std::optional<std::size_t>;
+// At the same place: the same end, or the same distance along the line.
+[[nodiscard]] auto samePlace(const MatchElement& first, const MatchElement& second) -> bool;
+// The part next to this one toward the antenna (step -1) or the radio (+1) in electrical order,
+// when it is at the same place: the only part it can swap with.
+[[nodiscard]] auto moveNeighbour(const FeedChain& chain, std::uint64_t id, int step)
+    -> std::optional<std::size_t>;
+// Swaps the part with that neighbour electrically, moving it in the list next to the neighbour
+// so every other part keeps its place there; false when it has none.
+auto movePart(FeedChain& chain, std::uint64_t id, int step) -> bool;
+// Puts a part right after the part with this id, at its place (its end, or its distance); with
+// none, last at the feedpoint end. Its index in match.
+auto insertPart(FeedChain& chain, std::optional<std::uint64_t> after, MatchElement element)
+    -> std::size_t;
+auto removePart(FeedChain& chain, std::uint64_t id) -> bool;
+// Moves the part to another place, next to the line there: last at the feedpoint end, first at
+// the radio end, and along the line at the distance it had (or 0), after the parts already
+// there. False when it is there already.
+auto setPartPlace(FeedChain& chain, std::uint64_t id, MatchPlace place) -> bool;
+// A chain has one balun at most.
+[[nodiscard]] auto canAddBalun(const FeedChain& chain) -> bool;
+// The part an edit changed, when exactly one did, kept by id: as a Smith chart drag changes one.
+[[nodiscard]] auto changedPart(const FeedChain& before, const FeedChain& after)
+    -> std::optional<std::uint64_t>;
+
+// Gives target the ids of source's parts, matched in electrical order, when the two chains are
+// the same network (==); true when any id changed. Two reads of one deck give equal chains with
+// different ids: this keeps one set of identities across them.
+auto adoptPartIds(FeedChain& target, const FeedChain& source) -> bool;
+
+// "L", "C", "R", "T", "B", "OS", "SS", "TL": a part's family as its label starts.
+[[nodiscard]] auto partLabelPrefix(MatchKind kind) -> std::string;
+// Each part's label, by its index in match: its family and its number in electrical order
+// counting every part, the balun included (B1 L2 C3 OS4). The main line has none.
+[[nodiscard]] auto partLabels(const FeedChain& chain) -> std::vector<std::string>;
+
+}

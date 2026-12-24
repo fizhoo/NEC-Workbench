@@ -624,7 +624,7 @@ void MainWindow::createWorkspace()
     feedChainEditor_ = new FeedChainEditor(editor_->document(), windowHost_);
     feedChainEditor_->setLengthUnit(geometrySettings_.lengthUnit);
     // Shown at once while editing; written to the deck's CM NECWB lines as one Undo step.
-    feedChainEditor_->setPreviewCallback([this](auto chain) { resultsController_->setFeedChain(chain); });
+    feedChainEditor_->setPreviewCallback([this](auto chain) { resultsController_->previewFeedChain(chain); });
     feedChainEditor_->setCommitCallback([this](const auto& chain) {
         pushGeometrySourceEdit(tr("Edit feed system"), QString::fromStdString(nec::withFeedChain(
             editor_->toPlainText().toStdString(), chain)), EditorDestination::FeedChain);
@@ -768,6 +768,8 @@ void MainWindow::createResultsColumn()
         [this](const QString& message) { statusBar()->showMessage(message, 5000); });
     resultsController_->setFeedChainEditedCallback(
         [this](const auto& chain, auto stage) { feedChainEditor_->setEditedChain(chain, stage); });
+    feedChainEditor_->setSelectionCallback(
+        [this](auto selection) { resultsController_->setFeedSelection(selection); });
     resultsController_->setColumnChangedCallback([this](const ResultState& state, bool stale) {
         geometryWorkspace_->setResults(state, stale);
     });

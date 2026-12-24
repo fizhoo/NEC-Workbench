@@ -585,19 +585,12 @@ short parallel wire to put the load across the port instead.
 ### Feed System
 
 The **Feed** row in the model tree describes what lies between the antenna's feedpoint and
-the radio, so the results can show what the radio sees. It opens a compact page:
+the radio, so the results can show what the radio sees. It opens a compact page: the source
+and the one main line on top, and under them the **Network**, the whole feed system as one
+list from the antenna to the radio.
 
-- **Balun**: None, 1:1, 4:1, 9:1, 49:1 or Custom (any ratio). The ratio is always
-  **antenna side : radio side**, as impedances: a 4:1 balun turns a 200 Ω antenna into 50 Ω
-  at the radio. **At** places it at the **Feedpoint end** (feedpoint → balun → line →
-  radio, the usual coax-fed balun), **Along line** at a **Distance** from the antenna, or
-  the **Radio end** (feedpoint → line → balun → radio, as for ladder line into a 4:1 balun
-  at the tuner). **Loss** is a fixed loss in dB, taken as a matched pad on the balun's radio
-  side, matched to the line's Z0 at the feedpoint end or along the line, and to the chart's
-  Z0 at the radio end or with no line. A pad that sees a different impedance loses more than
-  its rating, and not a little: a 6 dB pad matched to 50 Ω into 500 Ω takes 10.6 dB. Moved
-  to another end, the balun goes next to the line there; it keeps its place among the match
-  parts otherwise.
+- **Source**, for a deck with more than one source: which one the feed system feeds.
+  **First source** feeds the lowest wire tag and segment.
 - **Line**: None, a preset, or Custom, and its **Length** in feet or meters, following the
   geometry's display unit (feet for feet and inches). The presets, from their datasheets:
   RG-58 (Belden 8240), RG-8X (Belden 9258), RG-213 (Belden 8267), LMR-400 and LMR-240 (Times
@@ -606,9 +599,8 @@ the radio, so the results can show what the radio sees. It opens a compact page:
   dB/100 ft at one frequency, which then grows as √f (conductor loss); tick **Second
   point** to give a loss at another frequency, which splits it between √f and f
   (dielectric loss). Choosing Custom after a preset starts from that preset's figures.
-- **Source**, for a deck with more than one source: which one the feed system feeds.
-  **First source** feeds the lowest wire tag and segment.
-- **Match**: a matching network, described [below](#matching-network).
+- **Network**: the balun and the matching parts, between **ANTENNA** and **RADIO**,
+  described [below](#matching-network).
 
 The line is worked out as a lossy line, its characteristic impedance complex at HF as
 real coax is, so a mismatched line loses more than its matched loss. It is all calculated
@@ -641,47 +633,82 @@ the network, so the order you wrote them in stays the order they apply. A feed i
 twice counts as its last line says, and that is the line an edit changes; a `loss` line for
 a preset line, which has no effect, stays until the line becomes Custom. A value written
 more finely than its field shows, such as a 4.37123:1 ratio, is kept exactly until you
-change that field. Choosing None
-for both the balun and the line, and removing every match part, removes them.
+change that field. Choosing None for the line and removing every part, the balun included,
+removes them.
 
 #### Matching Network
 
-The **Match** list on the Feed page holds a matching network, worked out after the solve
-like the rest of the feed system. Each part sits at the **Feedpoint end** (between the
-feedpoint and the line), **Along line** at a **Distance** from the antenna, or the **Radio
-end** (between the line and the radio):
+The **Network** list on the Feed page is the feed system as it is wired, from **ANTENNA** at
+the top to **RADIO** at the bottom, in the order it is worked out. Each part sits at the
+**Feedpoint end** (between the feedpoint and the line), **Along line** at a **Distance** from
+the antenna, or the **Radio end** (between the line and the radio):
 
 ```
-feedpoint → feedpoint-end parts → line, cut at each part along it → radio-end parts → radio
+ANTENNA
+L1   Series L 1.2 µH · Q 200 · Feedpoint
+B2   Balun 4:1 · 0.2 dB · Feedpoint
+     ┃ RG-213 10 ft · 0–10 ft
+OS3  Open stub 2.4 ft RG-213 · at 10 ft
+     ┃ RG-213 15 ft · 10–25 ft
+C4   Shunt C 120 pF · at 25 ft
+     ┃ RG-213 41 ft · 25–66 ft
+T5   Transformer 2 : 1 · Radio
+RADIO
 ```
+
+Each part is labelled by its kind and its place in that order, as the Smith chart labels its
+path: **L** inductor, **C** capacitor, **R** resistor, **T** transformer, **B** balun, **OS**
+and **SS** open and shorted stub, **TL** series line. The grey **┃** rows are the main line,
+cut into slices at the parts along it; they are worked out from the line and the parts and
+cannot be edited themselves: selecting one selects the line, highlights all of it on the Smith
+chart and puts the cursor in **Length**.
+
+Every length and distance on the page, in the list and in the fields, is shown in the
+app's length unit; the deck keeps each one as written, in its own unit. The mouse wheel
+scrolls the page and changes a field only after you click into it.
 
 A distance is measured from the antenna along the feed line only: a series line in the
-match does not count. Under it the page shows how far the part is from the radio. The
+network does not count. Under it the page shows how far the part is from the radio. The
 distance is kept as you set it whatever the line's length: a part past the line's end is
 worked out at the end, and with no line (or a line of length 0) every part along it is
-worked out at the feedpoint end, after the feedpoint parts; the page and Model Check say
-so, and nothing is deleted or rewritten. Parts at the same place apply in list order, the
-balun included: a stub just before the balun and one just after it are different circuits.
+worked out at the feedpoint end, after the feedpoint parts; its row turns red with ⚠, its
+tooltip and the note under its distance say so, as Model Check does, and nothing is deleted
+or rewritten. A part the deck gives a value it cannot have, such as a ratio of 0, a negative
+capacitance or a stub with a Z0 of 0, stays in the list in red with ⚠ and its fields say why;
+Model Check reports it, and the feed system is not worked out (no values at the radio) until
+you change it. Parts at the same place apply in list order, the balun included: a stub just
+before the balun and one just after it are different circuits.
 
-- **+** adds a part after the selected one, at the same end: **Series L**, **Shunt L**,
-  **Series C**, **Shunt C**, **Series R**, **Shunt R**, a **Transformer** (an ideal one,
-  ratio antenna side : radio side as for the balun), a **Series line**, or an **Open
-  stub** or **Shorted stub** (a line in shunt). **−** removes the selected part; **↑** and
-  **↓** move it toward the antenna or the radio past a part at the same place (the same end,
-  or the same distance).
-- The list runs from the antenna toward the radio, numbered as the Smith chart numbers the
-  parts' paths. Below it are the selected part's fields: **At**, its **Value** (µH, pF, Ω
-  or the ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss
-  resistance X/Q; **Ideal** for none, Q stays the same at every frequency). A line or stub
-  has a **Line** type and **Length**; a Custom one has **Z0**, **VF** and a **Loss** in
-  dB/100 ft scaled as √f, 0 for a lossless line. A new stub starts 1 m (3 ft) long. At
-  length 0 an open stub does nothing and a shorted one shorts the line: the radio then sees
-  0 Ω, and the strip shows its SWR as ∞. Changing **At** moves the part next to the
-  line at its new end; along the line it keeps the distance it had, or starts at 0.
+- **+** adds a part after the selected one, at the same place (with nothing selected, last at
+  the feedpoint end): **Series L**, **Shunt L**, **Series C**, **Shunt C**, **Series R**,
+  **Shunt R**, a **Transformer** (an ideal one, ratio antenna side : radio side), a **Series
+  line**, an **Open stub** or **Shorted stub** (a line in shunt), or the **Balun**. A feed
+  system has one balun: while it has one, Balun is greyed out. **−** removes the selected
+  part.
+- **↑** and **↓** swap the selected part with its neighbour at the same place: the same end,
+  or the same distance along the line. That is the only way to change the order of parts at
+  one place, the balun included; the order is saved. Parts at different places are always in
+  the order of their places.
+- Below the list are the selected part's fields: **At**, its **Value** (µH, pF, Ω or the
+  ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss resistance X/Q;
+  **Ideal** for none, Q stays the same at every frequency). The balun's **Value** is its ratio,
+  **antenna side : radio side** as impedances (a 4:1 balun turns a 200 Ω antenna into 50 Ω at
+  the radio), and its **Loss** a fixed loss in dB, taken as a matched pad on its radio side,
+  matched to the line's Z0 at the feedpoint end or along the line, and to the chart's Z0 at the
+  radio end or with no line. A pad that sees a different impedance loses more than its rating,
+  and not a little: a 6 dB pad matched to 50 Ω into 500 Ω takes 10.6 dB. A line or stub has a
+  **Line** type and **Length**; a Custom one has **Z0**, **VF** and a **Loss** in dB/100 ft
+  scaled as √f, 0 for a lossless line. A new stub starts 1 m (3 ft) long. At length 0 an open
+  stub does nothing and a shorted one shorts the line: the radio then sees 0 Ω, and the strip
+  shows its SWR as ∞. Changing **At** moves the part next to the line at its new end; along
+  the line it keeps the distance it had, or starts at 0.
+- The part selected on the page is drawn heavier on the Smith chart; dragging a part's handle
+  on the chart selects that part on the page.
 
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
-drawn part by part from the feedpoint impedance to the radio's: the balun and line in grey,
-each match part in orange with its number and a handle at its end. Drag a handle to change
+drawn part by part from the feedpoint impedance to the radio's: the line and the balun in
+grey, each other part in orange with a handle at its end, every part with its label from the
+Feed page. Drag a handle to change
 that part's value: a series part slides along its constant-resistance circle, a shunt part
 along its constant-conductance circle, a line or stub changes length (keeping the half-wave
 turns it has), a transformer its ratio. The drag starts only once the pointer has moved a

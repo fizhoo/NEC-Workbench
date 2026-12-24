@@ -6,6 +6,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/ElidedLabel.h"
 #include "ui/WorkbenchIcon.h"
+#include "model/FeedChainEdit.h"
 #include "ui/setup/MatchNetworkEditor.h"
 
 #include <QAction>
@@ -109,11 +110,13 @@ auto feedChainText(const std::optional<model::FeedChain>& chain) -> std::pair<QS
                 balun->lossDb > 0.0
                     ? QObject::tr(", %1 dB loss").arg(compact(balun->lossDb)) : QString{}));
     }
-    auto number = 0;
-    for (const auto& element : chain->match) {
+    // Every other part, labelled and in order as the Feed page and the Smith chart list them.
+    const auto labels = model::partLabels(*chain);
+    for (const auto index : model::electricalOrder(*chain)) {
+        const auto& element = chain->match[index];
         if (element.kind == model::MatchKind::Balun) continue;
-        details.push_back(QObject::tr("Match %1: %2 %3").arg(++number)
-            .arg(matchElementText(element), placeText(element)));
+        details.push_back(QObject::tr("%1: %2 %3").arg(QString::fromStdString(labels[index]),
+            matchElementText(element), placeText(element)));
     }
     if (chain->source) {
         details.push_back(QObject::tr("Feeds source W%1:S%2")

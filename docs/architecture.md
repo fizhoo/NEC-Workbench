@@ -171,9 +171,20 @@ state while another is shown. The collapsible results column is on the right. Th
   Feed page's live preview, `setPlanes` from the views' Plane combos and the Smith chart's Measured ▾ menu, the
   latter remembered per model by `measuredFiles`). The Smith chart and `SweepPlotsView`
   move every trace through it, and the strip adds the SWR at the radio. The Feed row's page
-  is `ui/setup/FeedChainEditor`, the network's list and fields `MatchNetworkEditor` within
-  it: it previews each change and commits one source edit when a field is left, a choice is
-  made or editing pauses. The Smith chart draws `chainPath` at At: and turns a dragged handle
+  is `ui/setup/FeedChainEditor`: the source and the one main line on top, and below it
+  `MatchNetworkEditor`, the physical network from ANTENNA to RADIO in electrical order
+  (`analysis::networkRows`: the parts, the balun among them, and the main line's slices as
+  read-only rows), labelled by family in that order (`model::partLabels`, which the Smith
+  chart and the model tree use too), with the selected part's fields under it. Every list
+  edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ only
+  with the neighbour at the same place, the place moved next to the line); a slice row
+  selects the main line. The page owns the parts' ids: it sends its chain to `ResultsController::previewFeedChain`,
+  which takes the ids of an equal chain (`model::adoptPartIds`), so the chart's paths carry
+  them through any re-read of the deck. The page's `FeedSelection` goes to `ResultsController::
+  setFeedSelection`, which has the Smith chart draw that part's path, or every slice, heavier;
+  a drag on the chart selects the part it changed (`model::changedPart`). The page previews
+  each change and commits one source edit when a field is left, a choice is made or editing
+  pauses. The Smith chart draws `chainPath` at At: and turns a dragged handle
   into a new chain (`elementForImpedance`); `ResultsController::setFeedChainEditedCallback`
   hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
   (`ui/analysis/ChainEdit`). `SmithChartWidget` starts a drag only once the pointer has
@@ -220,7 +231,8 @@ row of controls that would otherwise widen a narrow view. Every picker of solved
 steps through `stepThroughFrequencies` (`ui/FrequencyStepping`): Up, Right and wheel-up go to
 the next higher frequency, and a focused picker keeps the arrows from a view's own shortcuts.
 The same file's `RuleStepSpinBox` gives the frequency form's Start, End and Step their step
-rules. The **bottom panel** (`BottomPanel`)
+rules. `guardWheel` (`ui/WheelGuard`) makes the spin and combo boxes of the setup and Feed
+pages take the wheel only with the keyboard focus, so the wheel scrolls the properties pane. The **bottom panel** (`BottomPanel`)
 along the bottom of the main window holds Problems, the Run log, Runs, and Raw output;
 `WorkbenchStatusBar` shows backend, the selected and loaded result frequencies, run state,
 and check counts as permanent fields; the model file is a normal field, which a temporary

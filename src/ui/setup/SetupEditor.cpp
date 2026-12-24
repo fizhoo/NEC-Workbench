@@ -3,6 +3,7 @@
 #include "ui/DisplayFormat.h"
 #include "ui/FrequencyStepping.h"
 #include "ui/PendingEditIndicator.h"
+#include "ui/WheelGuard.h"
 
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -325,6 +326,8 @@ SetupEditor::SetupEditor(QWidget* parent)
     setFrequencyPending(false);
     setGroundPending(false);
     setReferenceImpedancePending(false);
+    // The page scrolls in the properties pane: the wheel edits only the focused field.
+    guardWheel(this);
 }
 
 auto SetupEditor::hasPendingEdits(const QWidget* page) const -> bool

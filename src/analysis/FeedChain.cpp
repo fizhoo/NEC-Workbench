@@ -2,6 +2,7 @@
 
 #include "analysis/MatchNetwork.h"
 #include "analysis/TransmissionLine.h"
+#include "model/FeedChainEdit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +39,36 @@ auto electricalSequence(const model::FeedChain& chain) -> std::vector<ChainStep>
     return steps;
 }
 
+auto networkRows(const model::FeedChain& chain, std::optional<bool> inFeet) -> std::vector<NetworkRow>
+{
+    const auto labels = model::partLabels(chain);
+    const auto warnings = model::partWarnings(chain, inFeet);
+    std::vector<NetworkRow> rows;
+    const auto end = [](NetworkRow::Kind kind) {
+        NetworkRow row;
+        row.kind = kind;
+        return row;
+    };
+    rows.push_back(end(NetworkRow::Kind::Antenna));
+    for (const auto& step : electricalSequence(chain)) {
+        if (step.kind == ChainStep::Kind::Slice) {
+            auto slice = end(NetworkRow::Kind::Slice);
+            slice.fromMeters = step.fromMeters;
+            slice.toMeters = step.toMeters;
+            rows.push_back(std::move(slice));
+            continue;
+        }
+        auto row = end(NetworkRow::Kind::Part);
+        row.index = step.index;
+        row.label = labels[step.index];
+        const auto warning = std::ranges::find(warnings, step.index, &model::PartWarning::index);
+        if (warning != warnings.end()) row.warning = warning->message;
+        rows.push_back(std::move(row));
+    }
+    rows.push_back(end(NetworkRow::Kind::Radio));
+    return rows;
+}
+
 auto balunPadImpedance(const model::FeedChain& chain, const model::MatchElement& balun,
     double referenceImpedanceOhms) -> double
 {
@@ -57,6 +88,8 @@ auto chainStepTwoPort(const model::FeedChain& chain, const ChainStep& step, doub
     }
     if (step.index >= chain.match.size()) return std::nullopt;
     const auto& part = chain.match[step.index];
+    // A part the deck gives an unusable value cannot be worked out, nor the chain through it.
+    if (model::partProblem(part)) return std::nullopt;
     if (part.kind != model::MatchKind::Balun)
         return matchElementTwoPort(part, frequencyMHz, fraction);
     if (!(part.value > 0.0)) return std::nullopt;

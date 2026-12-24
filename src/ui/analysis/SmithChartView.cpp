@@ -269,6 +269,13 @@ void SmithChartView::setFeedPlanes(analysis::FeedPlanes planes)
     refreshSources();
 }
 
+void SmithChartView::setFeedSelection(model::FeedSelection selection)
+{
+    if (selection == selection_) return;
+    selection_ = selection;
+    refreshPath();
+}
+
 void SmithChartView::setChainEditedCallback(
     std::function<void(model::FeedChain, ChainEditStage)> callback)
 {
@@ -563,17 +570,20 @@ void SmithChartView::refreshPath()
             *feedpoint);
     }
     std::vector<SmithPathPart> parts;
+    const auto labels = path_.empty() ? std::vector<std::string>{} : model::partLabels(*feed_.chain);
     for (const auto& segment : path_) {
-        // A matching part, numbered as the Feed page lists it; the balun and line are neither
-        // numbered nor dragged here.
+        // Every part labelled as the Feed page lists it (L1, B2); the balun and the line's
+        // slices are not dragged here.
         const auto& match = feed_.chain->match;
         const auto part = segment.step.kind == analysis::ChainStep::Kind::Part
-            && segment.step.index < match.size()
-            && match[segment.step.index].kind != model::MatchKind::Balun;
-        const auto number = part ? 1 + std::ranges::count_if(match.begin(),
-            match.begin() + static_cast<std::ptrdiff_t>(segment.step.index),
-            [](const auto& element) { return element.kind != model::MatchKind::Balun; }) : 0;
-        parts.push_back({segment.impedances, part ? QString::number(number) : QString{}, part});
+            && segment.step.index < match.size();
+        const auto draggable = part && match[segment.step.index].kind != model::MatchKind::Balun;
+        const auto selected = part
+            ? selection_ == model::FeedSelection::part(match[segment.step.index].id)
+            : selection_.kind == model::FeedSelection::Kind::MainLine;
+        parts.push_back({segment.impedances,
+            part ? QString::fromStdString(labels[segment.step.index]) : QString{}, draggable,
+            selected});
     }
     chart_->setPath(std::move(parts));
 }

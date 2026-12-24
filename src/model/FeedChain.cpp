@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cctype>
 #include <sstream>
 
@@ -170,16 +171,42 @@ auto lengthText(double meters, bool feet) -> std::string
 
 }
 
-auto partWarnings(const FeedChain& chain) -> std::vector<PartWarning>
+auto partProblem(const MatchElement& element) -> std::optional<std::string>
+{
+    const auto above0 = [](double value) { return std::isfinite(value) && value > 0.0; };
+    if (isLineElement(element.kind)) {
+        const auto& line = element.line;
+        if (!std::isfinite(line.lengthMeters) || line.lengthMeters < 0.0)
+            return "its length must be 0 or more";
+        if (line.type == CustomLineType) {
+            if (!above0(line.characteristicImpedanceOhms)) return "its Z0 must be above 0 Ω";
+            if (!above0(line.velocityFactor) || line.velocityFactor > 1.0)
+                return "its VF must be above 0 and at most 1";
+        }
+        return std::nullopt;
+    }
+    const auto ratio = element.kind == MatchKind::Transformer || element.kind == MatchKind::Balun;
+    if (!above0(element.value)) return ratio ? "its ratio must be above 0" : "its value must be above 0";
+    if (element.q && !above0(*element.q)) return "its Q must be above 0, or left out for an ideal part";
+    if (element.kind == MatchKind::Balun && (!std::isfinite(element.lossDb) || element.lossDb < 0.0))
+        return "its loss must be 0 dB or more";
+    return std::nullopt;
+}
+
+auto partWarnings(const FeedChain& chain, std::optional<bool> inFeet) -> std::vector<PartWarning>
 {
     std::vector<PartWarning> warnings;
     const auto length = lineLength(chain);
-    const auto feet = chain.line && chain.line->lengthInFeet;
+    const auto feet = inFeet.value_or(chain.line && chain.line->lengthInFeet);
     for (std::size_t index = 0; index < chain.match.size(); ++index) {
         const auto& part = chain.match[index];
+        if (const auto problem = partProblem(part)) {
+            warnings.push_back({index, std::string(partKindName(part.kind)) + ": " + *problem
+                    + "; the feed system cannot be worked out until it is"});
+        }
         if (part.place != MatchPlace::Along) continue;
         const auto at = std::string(partKindName(part.kind)) + " at "
-            + lengthText(part.distanceMeters, part.distanceInFeet);
+            + lengthText(part.distanceMeters, inFeet.value_or(part.distanceInFeet));
         if (length <= 0.0) {
             if (part.distanceMeters > 0.0 || !chain.line) {
                 const auto why = chain.line ? " is on a line of length 0" : " has no line to sit on";

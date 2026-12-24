@@ -704,6 +704,7 @@ void SmithChartWidget::drawLivePoints(QPainter& painter)
 void SmithChartWidget::drawPath(QPainter& painter)
 {
     QVariantList handles;
+    QVariantList selected;
     auto parts = 0;
     const QColor accent(0xd9, 0x6c, 0x00);
     auto passive = palette().color(QPalette::Text);
@@ -718,13 +719,21 @@ void SmithChartWidget::drawPath(QPainter& painter)
         ++parts;
         const auto color = part.draggable ? accent : passive;
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(color, part.draggable ? 2.5 : 1.5, Qt::SolidLine, Qt::RoundCap));
+        // The selected part, or the main line's slices, heavier inside a ring in the base colour,
+        // so the emphasis does not rest on colour alone.
+        if (part.selected) {
+            selected.push_back(static_cast<int>(index));
+            painter.setPen(QPen(palette().color(QPalette::Base), 6.5, Qt::SolidLine, Qt::RoundCap));
+            painter.drawPolyline(line);
+        }
+        const auto width = (part.draggable ? 2.5 : 1.5) + (part.selected ? 1.5 : 0.0);
+        painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
         painter.drawPolyline(line);
         if (!part.label.isEmpty()) {
             painter.setFont(smallFont());
             painter.setPen(color);
             const auto middle = line[line.size() / 2];
-            painter.drawText(QRectF(middle + QPointF(4, -16), QSizeF(24, 14)),
+            painter.drawText(QRectF(middle + QPointF(4, -16), QSizeF(40, 14)),
                 Qt::AlignLeft | Qt::AlignVCenter, part.label);
             painter.setFont(font());
         }
@@ -736,6 +745,10 @@ void SmithChartWidget::drawPath(QPainter& painter)
     }
     setProperty("pathPartCount", parts);
     setProperty("pathHandlePositions", handles);
+    setProperty("pathSelectedParts", selected);
+    QStringList labels;
+    for (const auto& part : path_) labels.push_back(part.label);
+    setProperty("pathLabels", labels);
 }
 
 auto SmithChartWidget::pathHandleAt(QPointF position) -> std::optional<int>

@@ -508,9 +508,9 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     tree->setCurrentItem(feedRow);
     application.processEvents();
     auto* line = window->findChild<QComboBox*>(QStringLiteral("feedLine"));
-    auto* balun = window->findChild<QComboBox*>(QStringLiteral("feedBalun"));
+    auto* network = window->findChild<QListWidget*>(QStringLiteral("matchList"));
     auto* length = window->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
-    if (line == nullptr || balun == nullptr || length == nullptr)
+    if (line == nullptr || network == nullptr || length == nullptr)
         return NECWB_CHECK_FAILURE("feed page fields");
     const auto choose = [&application](QComboBox* box, const QString& text) {
         box->setCurrentIndex(box->findText(text));
@@ -575,9 +575,53 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
                 && fullView->isVisible() && chart->isVisible() && stale->isHidden();
         }
     }
+    // A value edited on the Feed page is written and read back with fresh part ids; selecting
+    // another part on the page still emphasises its path on the chart, as the page and the
+    // results keep one set of ids.
     tree->setCurrentItem(feedRow);
     application.processEvents();
-    if (auto* removePart = window->findChild<QToolButton*>(QStringLiteral("matchRemove"))) removePart->click();
+    auto* value = window->findChild<QDoubleSpinBox*>(QStringLiteral("matchValue"));
+    auto* addSeriesL = window->findChild<QAction*>(QStringLiteral("matchAdd0"));
+    const auto selectPart = [&](const QString& label) {
+        for (auto row = 0; network != nullptr && row < network->count(); ++row) {
+            if (network->item(row)->text().startsWith(label + QLatin1Char(' '))) {
+                network->setCurrentRow(row);
+                application.processEvents();
+                return true;
+            }
+        }
+        return false;
+    };
+    auto selectionFollows = false;
+    if (network != nullptr && value != nullptr && addSeriesL != nullptr && chart != nullptr) {
+        addSeriesL->trigger();
+        application.processEvents();
+        value->setValue(2.5);
+        Q_EMIT value->editingFinished();
+        application.processEvents();
+        const auto written = deck->toPlainText().contains(QStringLiteral("series-l 2.5uH"));
+        Q_EMIT views->itemClicked(smithItem);
+        application.processEvents();
+        tree->setCurrentItem(feedRow);
+        application.processEvents();
+        // The shunt C, then the series L, on the chart's path in that order.
+        const auto emphasised = [&](const QString& label, int path) {
+            if (!selectPart(label)) return false;
+            chart->grab();
+            return chart->property("pathSelectedParts").toList() == QVariantList{path};
+        };
+        selectionFollows = written && emphasised(QStringLiteral("C1"), 0) && emphasised(QStringLiteral("L2"), 1);
+        if (!selectionFollows) {
+            qWarning() << "selection after a value edit" << written
+                       << chart->property("pathSelectedParts") << chart->property("pathLabels");
+        }
+    }
+    if (auto* removePart = window->findChild<QToolButton*>(QStringLiteral("matchRemove"))) {
+        removePart->click();
+        application.processEvents();
+        selectPart(QStringLiteral("C1"));
+        removePart->click();
+    }
     application.processEvents();
     auto* swrThumbnail = window->findChild<QWidget*>(QStringLiteral("swrThumbnail"));
     if (swrThumbnail == nullptr) return NECWB_CHECK_FAILURE("SWR thumbnail");
@@ -604,10 +648,10 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
     choose(line, QStringLiteral("None"));
     const auto restored = deck->toPlainText() == QString::fromLatin1(bare) && stale->isHidden();
 
-    if (!blockAdded || !keptCurrent || !smithReady || !smithFits || !dragged || !swrFits
-        || !saveReady || !savedLength || !restored) {
+    if (!blockAdded || !keptCurrent || !smithReady || !smithFits || !dragged || !selectionFollows
+        || !swrFits || !saveReady || !savedLength || !restored) {
         qWarning() << "feed chain main window" << ran << blockAdded << keptCurrent << smithReady
-                   << smithFits << dragged << swrFits << saveReady << savedLength << restored
+                   << smithFits << dragged << selectionFollows << swrFits << saveReady << savedLength << restored
                    << deck->toPlainText() << savedText;
         return NECWB_CHECK_FAILURE("feed chain in the main window");
     }

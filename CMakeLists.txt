@@ -87,6 +87,8 @@ add_library(necwb_core
     src/model/ModelBounds.h
     src/model/FeedChain.cpp
     src/model/FeedChain.h
+    src/model/FeedChainEdit.cpp
+    src/model/FeedChainEdit.h
     src/model/ModelSetup.cpp
     src/model/ModelSummary.cpp
     src/model/ModelSummary.h
@@ -185,6 +187,8 @@ if(NECWB_BUILD_GUI)
         src/ui/FlowLayout.cpp
         src/ui/FlowLayout.h
         src/ui/FrequencyStepping.cpp
+        src/ui/WheelGuard.cpp
+        src/ui/WheelGuard.h
         src/ui/FrequencyStepping.h
         src/ui/FileIo.h
         src/ui/ParameterFieldStyle.cpp

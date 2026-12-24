@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/FeedChainEdit.h"
 #include "ui/analysis/ChainEdit.h"
 #include "ui/results/LiveSolve.h"
 #include "ui/results/ResultState.h"
@@ -65,11 +66,18 @@ public:
     // The deck's feed chain, as saved or while its page is being edited: worked out after the
     // solve, so it needs no new run.
     void setFeedChain(std::optional<model::FeedChain> chain);
+    // The chain as the Feed page has it, whose part ids the page's selection and the chart's
+    // drags go by: like setFeedChain, but a chain equal to the one shown hands over its ids, so
+    // a read of the deck that gave the same network fresh ids never splits them.
+    void previewFeedChain(std::optional<model::FeedChain> chain);
     // Called while a matching part is dragged on the Smith chart, with the chain as dragged,
     // and once more when the drag ends or is cancelled: the Feed page previews it, writes it
     // when done, and puts back what it had when cancelled.
     void setFeedChainEditedCallback(
         std::function<void(model::FeedChain chain, ChainEditStage stage)> callback);
+    // The part, or the main line, selected on the Feed page, by id: emphasised on the Smith
+    // chart.
+    void setFeedSelection(model::FeedSelection selection);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,
