@@ -59,6 +59,9 @@ public:
     // Called when the selected part or the main line changes, here or by a drag on the chart.
     void setSelectionCallback(std::function<void(model::FeedSelection)> callback);
     [[nodiscard]] auto selection() const -> model::FeedSelection;
+    // Selects a part or the main line, or nothing, as a click on the Smith chart does; calls
+    // nothing back.
+    void select(model::FeedSelection selection);
 
 private:
     [[nodiscard]] auto chain() const -> std::optional<model::FeedChain>;

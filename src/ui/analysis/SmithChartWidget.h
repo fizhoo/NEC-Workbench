@@ -11,6 +11,7 @@
 #include <QWidget>
 
 #include <complex>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -47,10 +48,18 @@ struct SmithPathPart {
     std::vector<std::complex<double>> impedances;
     // Its label as the Feed page lists it (L1, B2), for a part; empty for a slice of the line.
     QString label;
-    // A matching part: its end can be dragged to change its value.
+    // A matching part: its end can be dragged to change its value, once it is selected.
     bool draggable{};
-    // Selected on the Feed page: the part, or every slice of the main line. Drawn heavier.
+    // Selected on the Feed page or the chart: the part, or every slice of the main line. Drawn
+    // heavier; only the selected part shows its handles.
     bool selected{};
+    // A part along the main line that can be moved along it: its start can be dragged, once it
+    // is selected. The main line's name, for the tooltip.
+    bool positionDraggable{};
+    QString lineName;
+    // How far Γ moves over half a wavelength there: too little to see on screen, and the line
+    // is matched there, so its position is set on the Feed page instead.
+    double positionSpan{};
 };
 
 // Draws the Smith chart, its traces and the readout, and hit-tests hover and clicks. Only the
@@ -71,15 +80,24 @@ public:
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
     // The feed chain's path at At:, part by part; empty for none.
     void setPath(std::vector<SmithPathPart> path);
-    // Called while a matching part's end is dragged: its index in the path, the impedance the
-    // end is dragged to, and how far the drag has got. The end keeps the offset at which it was
-    // gripped; back within the drag distance of the press there is no impedance, for the part
-    // as it was. A press on a handle starts nothing until the pointer has moved the drag
-    // distance, so a click changes nothing. Escape cancels a drag under way, as does losing the
-    // mouse before the release: the window deactivated, the chart hidden, or a move with the
-    // button no longer held.
+    // Called while a handle of the selected part is dragged: the part's index in the path, the
+    // handle, the impedance the handle is dragged to, and how far the drag has got. The handle
+    // keeps the offset at which it was gripped; back within the drag distance of the press there
+    // is no impedance, for the part as it was. A press on a handle starts nothing until the
+    // pointer has moved the drag distance, so a click changes nothing. Escape cancels a drag
+    // under way, as does losing the mouse before the release: the window deactivated, the chart
+    // hidden, or a move with the button no longer held. Where the value and position handles
+    // overlap the value's wins a press, and Shift picks the position's.
     void setPathDraggedCallback(
-        std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> callback);
+        std::function<void(int, PathHandle, std::optional<std::complex<double>>, ChainEditStage)>
+            callback);
+    // Called with the part (by its index in the path) clicked on its path or label, which
+    // selects it; repeated clicks where parts overlap go through them in turn. Nothing when
+    // Escape clears the selection, with no drag under way. A click changes nothing else.
+    void setPathClickedCallback(std::function<void(std::optional<int>)> callback);
+    // Whether a part or the main line is selected: Escape then clears it rather than leave the
+    // view.
+    void setHasSelection(bool selected);
     // Frames the points in range, once they are known: at the next paint.
     void fitView();
     // Fit, or the whole chart when the view is already fitted.
@@ -98,6 +116,10 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    // Escape is taken from the view's Back shortcut while something is selected; the tooltip
+    // names the handle under the pointer.
+    auto event(QEvent* event) -> bool override;
     // While a handle is pressed, Escape is the drag's alone: it cancels it, and neither a
     // shortcut nor the focused field sees it.
     auto eventFilter(QObject* watched, QEvent* event) -> bool override;
@@ -108,9 +130,22 @@ private:
         SmithPoint point;
     };
 
+    // A handle of the selected part: which, and whether it can be dragged (a position on a line
+    // matched there cannot).
+    struct HandleHit {
+        int part{};
+        PathHandle handle{PathHandle::Value};
+        bool enabled{true};
+    };
+    struct PressedHandle {
+        int part{};
+        PathHandle handle{PathHandle::Value};
+        QPointF at;
+    };
+
     void filter();
     // Ends a press on a handle, and the drag if one started: what it reports is up to the caller.
-    auto endPress() -> std::optional<int>;
+    auto endPress() -> std::optional<PressedHandle>;
     // Ends a press on a handle, cancelling the drag if one started.
     void cancelPress();
     // Where a drag to a position takes the pressed part's end: nothing back at the press.
@@ -139,8 +174,22 @@ private:
     void drawSelectedMarkers(QPainter& painter);
     void drawLivePoints(QPainter& painter);
     void drawPath(QPainter& painter);
-    // The draggable part whose end is within reach of a position.
-    [[nodiscard]] auto pathHandleAt(QPointF position) -> std::optional<int>;
+    // The selected part's handles: where each is on screen, if shown.
+    [[nodiscard]] auto valueHandle(int part) const -> std::optional<QPointF>;
+    [[nodiscard]] auto positionHandle(int part) const -> std::optional<QPointF>;
+    [[nodiscard]] auto positionEnabled(int part) const -> bool;
+    // The selected part's handle within reach of a position: the value's where both are, the
+    // position's with Shift.
+    [[nodiscard]] auto handleAt(QPointF position, Qt::KeyboardModifiers modifiers)
+        -> std::optional<HandleHit>;
+    // What the cursor and tooltip say over a position: the handle under it, or nothing.
+    [[nodiscard]] auto handleTip(QPointF position) -> QString;
+    // The parts whose path or label is within reach of a position, nearest first.
+    [[nodiscard]] auto partsAt(QPointF position) -> std::vector<int>;
+    [[nodiscard]] auto pathPolygon(int part) const -> QPolygonF;
+    [[nodiscard]] auto labelRect(const QPolygonF& line) const -> QRectF;
+    // The selected part, if one is (not the main line).
+    [[nodiscard]] auto selectedPart() const -> std::optional<int>;
     [[nodiscard]] auto impedanceAt(QPointF position) const -> std::optional<std::complex<double>>;
     void drawHovered(QPainter& painter);
     void drawTitleAndLegend(QPainter& painter);
@@ -175,11 +224,17 @@ private:
     std::function<void(double)> activated_;
     std::vector<SmithPathPart> path_;
     // A handle pressed, and where, until the pointer moves far enough to drag it.
-    std::optional<std::pair<int, QPointF>> pressedHandle_;
+    std::optional<PressedHandle> pressedHandle_;
     // From the press to the handle's centre, kept while dragging.
     QPointF grip_;
-    std::optional<int> dragPart_;
-    std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> pathDragged_;
+    bool dragging_{};
+    std::function<void(int, PathHandle, std::optional<std::complex<double>>, ChainEditStage)>
+        pathDragged_;
+    // A press off the handles and the points, which pans if it moves and selects the parts
+    // under it if it does not.
+    std::optional<QPointF> clickFrom_;
+    std::function<void(std::optional<int>)> pathClicked_;
+    bool hasSelection_{};
 };
 
 }

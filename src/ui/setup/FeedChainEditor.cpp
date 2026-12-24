@@ -259,6 +259,11 @@ auto FeedChainEditor::selection() const -> model::FeedSelection
     return network_->selection();
 }
 
+void FeedChainEditor::select(model::FeedSelection selection)
+{
+    network_->select(selection);
+}
+
 auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
 {
     model::FeedChain chain;

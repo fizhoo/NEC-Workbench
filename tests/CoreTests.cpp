@@ -1806,6 +1806,161 @@ void testSingleStubMatch()
     }
 }
 
+// Dragging a part along the main line (PR C): its limits are its neighbours, a tie keeps the
+// electrical order by moving only the dragged part in the list, the track follows the real
+// lossy line, and projection follows its phase without jumping turns.
+void testPartPositionDrag()
+{
+    using namespace necwb::analysis;
+    using necwb::model::FeedChain;
+    using necwb::model::FeedLine;
+    using necwb::model::MatchElement;
+    using necwb::model::MatchKind;
+    using necwb::model::MatchPlace;
+    constexpr auto frequency = 14.2;
+    constexpr auto foot = 0.3048;
+    const auto along = [](MatchKind kind, double meters) {
+        MatchElement part;
+        part.kind = kind;
+        part.value = 100.0e-12;
+        part.place = MatchPlace::Along;
+        part.distanceMeters = meters;
+        part.distanceInFeet = true;
+        part.line.type = "RG-213";
+        part.line.lengthMeters = 0.5;
+        return part;
+    };
+    FeedLine coax;
+    coax.type = "RG-213";
+    coax.lengthInFeet = true;
+    coax.lengthMeters = 66.0 * foot;
+    // Listed: C at 25 ft, open stub at 10 ft, series L at the feedpoint, shunt C at 40 ft.
+    FeedChain chain;
+    chain.line = coax;
+    chain.match = {along(MatchKind::ShuntCapacitor, 25.0 * foot), along(MatchKind::OpenStub, 10.0 * foot),
+        along(MatchKind::SeriesInductor, 0.0), along(MatchKind::ShuntCapacitor, 40.0 * foot)};
+    chain.match[2].place = MatchPlace::Feedpoint;
+    chain.match[2].value = 1.0e-6;
+    const auto c25 = chain.match[0].id;
+    const auto stub = chain.match[1].id;
+    const auto c40 = chain.match[3].id;
+    const auto limits = necwb::model::positionLimits(chain, c25);
+    expect(limits && std::abs(limits->first - 10.0 * foot) < 1e-12
+            && std::abs(limits->second - 40.0 * foot) < 1e-12,
+        "Position drag: limits are the neighbours along the line");
+    const auto stubLimits = necwb::model::positionLimits(chain, stub);
+    const auto lastLimits = necwb::model::positionLimits(chain, c40);
+    expect(stubLimits && stubLimits->first == 0.0 && std::abs(stubLimits->second - 25.0 * foot) < 1e-12
+            && lastLimits && std::abs(lastLimits->second - 66.0 * foot) < 1e-12,
+        "Position drag: 0 and the line's end bound the first and last parts");
+    expect(!necwb::model::positionLimits(chain, chain.match[2].id),
+        "Position drag: a part at an end has no position to drag");
+    auto noLine = chain;
+    noLine.line.reset();
+    expect(!necwb::model::positionLimits(noLine, c25), "Position drag: no line, no position drag");
+
+    // C25 (listed first) dragged down onto the stub at 10 ft: list order alone would put it
+    // ahead of the stub, so it moves in the list right after the stub; nothing else moves.
+    auto tied = chain;
+    necwb::model::setPartDistance(tied, c25, 10.0 * foot);
+    const auto ids = [](const FeedChain& c) {
+        std::vector<std::uint64_t> order;
+        for (const auto index : necwb::model::electricalOrder(c)) order.push_back(c.match[index].id);
+        return order;
+    };
+    expect(ids(tied) == ids(chain) && tied.match[0].id == stub && tied.match[1].id == c25
+            && tied.match[2].id == chain.match[2].id && tied.match[3].id == c40,
+        "Position drag: a tie with the neighbour keeps the electrical order, only the dragged part moved");
+    // The stub dragged up onto C25: already listed after it, so it would cross; it moves before it.
+    auto tiedUp = chain;
+    necwb::model::setPartDistance(tiedUp, stub, 25.0 * foot);
+    expect(ids(tiedUp) == ids(chain) && tiedUp.match[0].id == stub && tiedUp.match[1].id == c25,
+        "Position drag: a tie toward the radio keeps the order too");
+    // C40 onto C25: listed after it already, so the tie is in order and the list stays.
+    auto inOrder = chain;
+    necwb::model::setPartDistance(inOrder, c40, 25.0 * foot);
+    expect(ids(inOrder) == ids(chain) && inOrder.match[3].id == c40,
+        "Position drag: a tie already in order moves nothing in the list");
+    auto plain = chain;
+    necwb::model::setPartDistance(plain, c25, 30.0 * foot);
+    expect(plain.match[0].id == c25 && plain.match[0].distanceInFeet
+            && plain.match[0].distanceMeters == 30.0 * foot,
+        "Position drag: a distance keeps its unit and its list place");
+
+    // The track is the impedance before the part as the chain works it out at that distance.
+    const std::complex<double> feedpoint{72.0, 31.0};
+    const auto track = positionTrack(chain, c25, frequency, 50.0, feedpoint);
+    auto trackMatches = track.has_value() && track->distances.size() > 64;
+    for (const auto meters : {10.0 * foot, 17.5 * foot, 40.0 * foot}) {
+        auto moved = chain;
+        necwb::model::setPartDistance(moved, c25, meters);
+        const auto path = chainPath(moved, frequency, 50.0, feedpoint);
+        const auto index = *necwb::model::partIndex(moved, c25);
+        const auto segment = std::ranges::find_if(path, [&](const auto& s) {
+            return s.step.kind == ChainStep::Kind::Part && s.step.index == index;
+        });
+        const auto reflection = track ? trackReflection(*track, meters) : std::nullopt;
+        const auto expected = segment != path.end()
+            ? reflectionCoefficient(segment->impedances.front(), 50.0) : std::nullopt;
+        trackMatches = trackMatches && reflection && expected
+            && std::abs(*reflection - *expected) < 1.0e-9;
+    }
+    expect(trackMatches, "Position drag: the track is the real chain's impedance before the part");
+
+    // A 10-wavelength lossy line: a pointer walked along the track in small steps is followed
+    // without a jump to another turn of the spiral, and walked back.
+    FeedChain longLine;
+    longLine.line = coax;
+    const auto halfWave = 0.5 * 0.66 * 299'792'458.0 / (frequency * 1.0e6);
+    longLine.line->lengthMeters = 20.0 * halfWave;
+    longLine.match = {along(MatchKind::ShuntCapacitor, 0.0)};
+    const auto id = longLine.match[0].id;
+    const auto spiral = positionTrack(longLine, id, frequency, 50.0, {150.0, -40.0});
+    auto continuous = spiral.has_value();
+    auto x = 0.0;
+    auto step = 0.0;
+    if (spiral) {
+        step = spiral->distances[1] - spiral->distances[0];
+        for (auto meters = 0.0; continuous && meters <= spiral->toMeters; meters += step / 3.0) {
+            const auto next = projectPosition(*spiral, x, *trackReflection(*spiral, meters));
+            continuous = std::abs(next - x) <= step && std::abs(next - meters) < step;
+            x = next;
+        }
+        for (auto meters = spiral->toMeters; continuous && meters >= 0.0; meters -= step / 3.0) {
+            const auto next = projectPosition(*spiral, x, *trackReflection(*spiral, meters));
+            continuous = std::abs(next - x) <= step && std::abs(next - meters) < step;
+            x = next;
+        }
+    }
+    expect(continuous, "Position drag: projection on a 10-wavelength lossy line never jumps a turn");
+    // A pointer at the point half a wavelength on (nearly the same Γ) does not take the part there.
+    if (spiral) {
+        const auto start = 8.0 * halfWave;
+        const auto far = projectPosition(*spiral, start, *trackReflection(*spiral, start + halfWave));
+        expect(std::abs(far - start) < 0.5 * halfWave + step,
+            "Position drag: the search stays within a quarter wavelength each way");
+        expect(projectPosition(*spiral, 0.0, {0.9, 0.9}) >= 0.0
+                && projectPosition(*spiral, spiral->toMeters, {0.9, 0.9}) <= spiral->toMeters,
+            "Position drag: projection stays within the limits");
+    }
+
+    // A line matched to the chart: Γ hardly moves along it, so dragging is off there.
+    FeedLine matchedLine;
+    matchedLine.type = necwb::model::CustomLineType;
+    matchedLine.characteristicImpedanceOhms = 50.0;
+    matchedLine.velocityFactor = 0.66;
+    matchedLine.loss = {10.0, 0.0};
+    matchedLine.lengthMeters = 20.0;
+    FeedChain matchedChain;
+    matchedChain.line = matchedLine;
+    matchedChain.match = {along(MatchKind::ShuntCapacitor, 5.0)};
+    const auto flat = positionTrack(matchedChain, matchedChain.match[0].id, frequency, 50.0, 50.2);
+    const auto round = positionTrack(matchedChain, matchedChain.match[0].id, frequency, 50.0, 100.0);
+    expect(flat && positionSpan(*flat, 5.0) < 0.01 && round
+            && std::abs(positionSpan(*round, 5.0) - 2.0 / 3.0) < 0.01,
+        "Position drag: the span over half a wavelength tells a matched line from a mismatched one");
+}
+
 // A matched pad terminated off its own impedance dissipates more than its nominal loss, and not
 // a little: a 6 dB pad matched to 50 Ω, into 500 Ω (or 5 Ω), takes 10.6198314 dB (worked out by
 // hand from the pad's chain matrix). The balun's pad is matched by its place, not its load.
@@ -7124,6 +7279,7 @@ auto main() -> int
     testFeedChainBadValues();
     testFeedChainPositions();
     testSingleStubMatch();
+    testPartPositionDrag();
     testBalunMismatch();
     testFeedChainSlices();
 

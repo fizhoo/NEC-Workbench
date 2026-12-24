@@ -3,6 +3,8 @@
 // measured .s1p file on it, the solve selector, status messages.
 #include "PlotSmokeSupport.h"
 
+#include "analysis/MatchNetwork.h"
+#include "model/FeedChainEdit.h"
 #include "nec/FeedChainComment.h"
 #include "ui/setup/FeedChainEditor.h"
 
@@ -2524,8 +2526,8 @@ auto feedSystemPage(QApplication& application) -> int
 }
 
 // The matching network on the Smith chart: the chain's path at At: part by part, a handle at
-// each matching part's end, and a drag that changes that part's value live and once more when
-// it ends.
+// the selected matching part's end only, and a drag that changes that part's value live and
+// once more when it ends.
 auto matchingPathAndDrag(QApplication& application) -> int
 {
     QWidget host;
@@ -2547,7 +2549,7 @@ auto matchingPathAndDrag(QApplication& application) -> int
         QPainter painter(&image);
         chart->render(&painter);
     };
-    const auto handles = [chart] { return chart->property("pathHandlePositions").toList(); };
+    const auto handles = [chart] { return chart->property("pathEnds").toList(); };
 
     // 50 Ω through a 4:1 transformer is 12.5 Ω; an L network takes it back to 50 Ω.
     using necwb::model::MatchKind;
@@ -2578,6 +2580,12 @@ auto matchingPathAndDrag(QApplication& application) -> int
     const auto drawn = chart->property("pathPartCount").toInt() == 3 && handles().size() == 3
         && near(handles().value(2).toPointF(), centre)
         && swr->text().contains(QStringLiteral("radio 1.00"));
+    // No handle until a part is selected; then only its own.
+    const auto noHandles = !chart->property("valueHandle").isValid();
+    results.setFeedSelection(necwb::model::FeedSelection::part(chain.match[2].id));
+    paint();
+    const auto ownHandle = chart->property("valueHandle").toPointF() == handles().value(2).toPointF()
+        && !chart->property("positionHandle").isValid();
 
     // Drag the shunt C's end a little: each move changes its value, and the release once more.
     const auto start = handles().value(2).toPointF().toPoint();
@@ -2599,7 +2607,8 @@ auto matchingPathAndDrag(QApplication& application) -> int
     paint();
     const auto cleared = chart->property("pathPartCount").toInt() == 0 && handles().isEmpty();
 
-    const std::array checks{std::pair{"drawn", drawn}, std::pair{"moved", moved},
+    const std::array checks{std::pair{"drawn", drawn}, std::pair{"no handles", noHandles},
+        std::pair{"own handle", ownHandle}, std::pair{"moved", moved},
         std::pair{"handle follows", handleFollows}, std::pair{"released", released},
         std::pair{"cleared", cleared}};
     for (const auto& [name, passed] : checks) {
@@ -2641,7 +2650,19 @@ auto matchingDragSafety(QApplication& application) -> int
     };
     const auto handle = [&] {
         paint();
-        return chart->property("pathHandlePositions").toList().value(2).toPointF();
+        return chart->property("pathEnds").toList().value(2).toPointF();
+    };
+    // Selects a part by clicking its label on the chart, as often as it takes where labels are
+    // stacked; a part already selected is left so, as another click would go on to the next.
+    const auto selectOnChart = [&](int index) {
+        for (auto click = 0; click < 5; ++click) {
+            paint();
+            if (chart->property("pathSelectedParts").toList() == QVariantList{index}) return true;
+            const auto at = chart->property("pathLabelPositions").toList().value(index).toPointF().toPoint();
+            QTest::mouseClick(chart, Qt::LeftButton, {}, at);
+            application.processEvents();
+        }
+        return false;
     };
     const auto near = [](QPointF first, QPointF second) {
         return std::hypot(first.x() - second.x(), first.y() - second.y()) < 1.0;
@@ -2687,6 +2708,7 @@ auto matchingDragSafety(QApplication& application) -> int
     editor.setSelectionCallback([&](necwb::model::FeedSelection selection) {
         results.setFeedSelection(selection);
     });
+    results.setFeedSelectedCallback([&](necwb::model::FeedSelection selection) { editor.select(selection); });
     editor.setData(setup);
     results.setFeedChain(chain);
     deck.setModified(false);
@@ -2695,6 +2717,7 @@ auto matchingDragSafety(QApplication& application) -> int
     const auto matched = swr->text();
     const auto threshold = QApplication::startDragDistance();
     const auto drag = [&](QPoint by) {
+        selectOnChart(2);
         const auto start = handle().toPoint();
         QTest::mousePress(chart, Qt::LeftButton, {}, start);
         QTest::mouseMove(chart, start + by / 2);
@@ -2703,16 +2726,28 @@ auto matchingDragSafety(QApplication& application) -> int
         return start + by;
     };
 
-    // A click a little off the handle, and a press that moves less than the drag distance.
+    // A click a little off the shunt C's end, with nothing selected, shows no handle to press;
+    // a click on its label selects it, here and on the Feed page, and changes nothing; then a
+    // press on its handle that moves less than the drag distance.
     const auto click = origin.toPoint() + QPoint(4, 3);
     QTest::mousePress(chart, Qt::LeftButton, {}, click);
     QTest::mouseRelease(chart, Qt::LeftButton, {}, click);
+    application.processEvents();
+    paint();
+    const auto noHandle = !chart->property("valueHandle").isValid();
+    QTest::mouseClick(chart, Qt::LeftButton, {},
+        chart->property("pathLabelPositions").toList().value(2).toPointF().toPoint());
+    application.processEvents();
+    paint();
+    const auto clickSelected = noHandle && chart->property("pathSelectedParts").toList() == QVariantList{2}
+        && editor.selection().kind == necwb::model::FeedSelection::Kind::Part
+        && chart->property("valueHandle").toPointF() == origin;
     QTest::mousePress(chart, Qt::LeftButton, {}, origin.toPoint());
     QTest::mouseMove(chart, origin.toPoint() + QPoint(threshold / 2, 0));
     QTest::mouseRelease(chart, Qt::LeftButton, {}, origin.toPoint() + QPoint(threshold / 2, 0));
     application.processEvents();
-    const auto clickUnchanged = commits == 0 && !deck.isModified() && near(handle(), origin)
-        && swr->text() == matched;
+    const auto clickUnchanged = clickSelected && commits == 0 && !deck.isModified()
+        && near(handle(), origin) && swr->text() == matched;
 
     // A drag, then Escape: back as it was, nothing written, and the release that follows does
     // nothing either.
@@ -2732,7 +2767,7 @@ auto matchingDragSafety(QApplication& application) -> int
     paint();
     const auto labelled = chart->property("pathLabels").toStringList()
             == QStringList{QStringLiteral("T1"), QStringLiteral("L2"), QStringLiteral("C3"), QStringLiteral("B4")}
-        && chart->property("pathHandlePositions").toList().size() == 3
+        && chart->property("valueHandle").isValid()
         && chart->property("pathSelectedParts").toList() == QVariantList{2};
     QTest::mouseRelease(chart, Qt::LeftButton, {}, drag(QPoint(0, -25)));
     application.processEvents();
@@ -2804,9 +2839,9 @@ auto matchingDragSafety(QApplication& application) -> int
     // Pressed off the handle's centre, dragged away and back to the very press point, then
     // released: the part is as it was, exactly, and nothing is written; with lossy parts too.
     const auto roundTrip = [&](int index) {
+        selectOnChart(index);
         paint();
-        const auto at = chart->property("pathHandlePositions").toList().value(index).toPointF()
-            .toPoint() + QPoint(5, 4);
+        const auto at = chart->property("valueHandle").toPointF().toPoint() + QPoint(5, 4);
         QTest::mousePress(chart, Qt::LeftButton, {}, at);
         QTest::mouseMove(chart, at + QPoint(0, -15));
         QTest::mouseMove(chart, at + QPoint(-10, -30));
@@ -2827,6 +2862,7 @@ auto matchingDragSafety(QApplication& application) -> int
     // Just pressing the handle off its centre and moving a few pixels moves the part a few
     // pixels' worth, not to the pointer.
     reset(chain);
+    selectOnChart(2);
     const auto offCentre = handle().toPoint() + QPoint(5, 4);
     QTest::mousePress(chart, Qt::LeftButton, {}, offCentre);
     QTest::mouseMove(chart, offCentre + QPoint(0, -2 * threshold));
@@ -2997,6 +3033,382 @@ auto matchingDragSafety(QApplication& application) -> int
         failed = true;
     }
     return failed ? NECWB_SMOKE_FAILURE("matching drag safety") : 0;
+}
+
+// Selection first on the Smith chart (PR C): a click on a part's label selects it here and on
+// the Feed page and changes nothing; only the selected part shows its handles; its position
+// handle moves it along the real lossy line, following the line's phase, clamped between its
+// neighbours (a tie keeps the order, the dragged part's line alone moving in the deck), and
+// unmoved by a live solve mid-drag; overlapping handles go to the value, Shift to the position;
+// a matched line turns position dragging off; Escape clears the selection from either side;
+// pan, zoom, Fit and point selection still work with a part selected.
+auto feedChartInteraction(QApplication& application) -> int
+{
+    using necwb::model::MatchKind;
+    using necwb::ui::ChainEditStage;
+    constexpr auto Foot = 0.3048;
+    QWidget host;
+    necwb::ui::ResultsController results(&host);
+    auto* layout = new QHBoxLayout(&host);
+    layout->addWidget(results.fullView(), 1);
+    layout->addWidget(results.column());
+    host.resize(1100, 800);
+    host.show();
+    results.setResults(necwb::ui::ResultData::make(sampleResult()), QStringLiteral("match"), {});
+    results.setFrequency(14.1);
+    results.showView(necwb::ui::ResultView::SmithChart);
+    application.processEvents();
+    auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
+    if (chart == nullptr) return NECWB_SMOKE_FAILURE("feed chart interaction chart");
+    const auto paint = [&chart] {
+        QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        chart->render(&painter);
+    };
+    const auto property = [&](const char* name) {
+        paint();
+        return chart->property(name);
+    };
+
+    // T1 at the feedpoint makes 50 Ω into 12.5 Ω; OS2 (no length yet) at 10 ft, C3 at 25 ft
+    // (listed first), C4 at 40 ft, on 66 ft of RG-213.
+    const std::string original = "CM interaction\n"
+                                 "CM NECWB feed line RG-213 length=66ft\n"
+                                 "CM NECWB match feedpoint transformer 4:1\n"
+                                 "CM NECWB match 25ft shunt-c 120pF\n"
+                                 "CM NECWB match 10ft open-stub RG-213 length=0ft\n"
+                                 "CM NECWB match 40ft shunt-c 47pF\n"
+                                 "CE\nEN\n";
+    auto deckText = original;
+    QTextDocument deck;
+    necwb::ui::FeedChainEditor editor(&deck);
+    editor.setLengthUnit(necwb::model::LengthUnit::Foot);
+    necwb::model::ModelSetup setup;
+    const auto reread = [&] {
+        setup.feedChain = necwb::nec::readFeedChain(necwb::nec::NecParser{}.parse(deckText)).chain;
+    };
+    auto commits = 0;
+    std::optional<necwb::model::FeedChain> previewed;
+    editor.setPreviewCallback([&](std::optional<necwb::model::FeedChain> shown) {
+        previewed = shown;
+        results.previewFeedChain(std::move(shown));
+    });
+    editor.setCommitCallback([&](std::optional<necwb::model::FeedChain> written) {
+        ++commits;
+        deckText = necwb::nec::withFeedChain(deckText, written);
+        deck.setModified(true);
+        reread();
+        editor.setData(setup);
+    });
+    results.setFeedChainEditedCallback([&](const necwb::model::FeedChain& edited, ChainEditStage stage) {
+        editor.setEditedChain(edited, stage);
+    });
+    editor.setSelectionCallback([&](necwb::model::FeedSelection selection) { results.setFeedSelection(selection); });
+    results.setFeedSelectedCallback([&](necwb::model::FeedSelection selection) { editor.select(selection); });
+    const auto load = [&](const std::string& text) {
+        deckText = text;
+        reread();
+        editor.setData(setup);
+        deck.setModified(false);
+        application.processEvents();
+        commits = 0;
+    };
+    load(original);
+    editor.show();
+    application.processEvents();
+    auto* list = editor.findChild<QListWidget*>(QStringLiteral("matchList"));
+    if (list == nullptr || !setup.feedChain) return NECWB_SMOKE_FAILURE("feed chart interaction setup");
+
+    // Γ on screen: the whole chart, its centre where T1 starts (50 Ω at the feedpoint).
+    const auto centre = property("pathStarts").toList().value(0).toPointF();
+    const auto radius = property("chartRadius").toDouble();
+    const auto screen = [&](std::complex<double> reflection) {
+        return QPointF(centre.x() + radius * reflection.real(), centre.y() - radius * reflection.imag())
+            .toPoint();
+    };
+    const auto byValue = [](const necwb::model::FeedChain& chain, MatchKind kind, double value)
+        -> const necwb::model::MatchElement* {
+        const auto found = std::ranges::find_if(chain.match, [&](const auto& part) {
+            return part.kind == kind && std::abs(part.value - value) < 1.0e-18;
+        });
+        return found == chain.match.end() ? nullptr : &*found;
+    };
+    const auto c3Distance = [&]() -> double {
+        const auto* part = previewed ? byValue(*previewed, MatchKind::ShuntCapacitor, 120.0e-12) : nullptr;
+        return part ? part->distanceMeters / Foot : -1.0;
+    };
+    // The parts' labels in path order: a slice of no length between two parts drops out.
+    const auto labels = [&] {
+        auto shown = property("pathLabels").toStringList();
+        shown.removeAll(QString{});
+        return shown;
+    };
+    const QStringList startLabels{QStringLiteral("T1"), QStringLiteral("OS2"), QStringLiteral("C3"),
+        QStringLiteral("C4")};
+    const auto pathIndex = [&](const QString& label) {
+        return static_cast<int>(property("pathLabels").toStringList().indexOf(label));
+    };
+    const auto clickLabel = [&](int index) {
+        QTest::mouseClick(chart, Qt::LeftButton, {},
+            property("pathLabelPositions").toList().value(index).toPointF().toPoint());
+        application.processEvents();
+    };
+    const auto selectedOnPage = [&](MatchKind kind, double value) {
+        const auto selection = editor.selection();
+        const auto index = selection.kind == necwb::model::FeedSelection::Kind::Part && setup.feedChain
+            ? necwb::model::partIndex(*setup.feedChain, selection.id) : std::nullopt;
+        return index && setup.feedChain->match[*index].kind == kind
+            && std::abs(setup.feedChain->match[*index].value - value) < 1.0e-18;
+    };
+    const auto hoverTip = [&](QPointF at) {
+        QTest::mouseMove(chart, at.toPoint());
+        application.processEvents();
+        return chart->property("pathHandleTip").toString();
+    };
+
+    // Nothing selected: no handles. A click on C3's label selects it on both sides, nothing else.
+    const auto noHandles = !property("valueHandle").isValid() && !property("positionHandle").isValid()
+        && labels() == startLabels;
+    clickLabel(4);
+    const auto selected = property("pathSelectedParts").toList() == QVariantList{4}
+        && selectedOnPage(MatchKind::ShuntCapacitor, 120.0e-12) && commits == 0
+        && !deck.isModified() && deckText == original;
+    const auto bothHandles = property("valueHandle").isValid() && property("positionHandle").isValid()
+        && property("positionHandleEnabled").toBool()
+        && property("positionHandle").toPointF() == property("pathStarts").toList().value(4).toPointF()
+        && property("valueHandle").toPointF() == property("pathEnds").toList().value(4).toPointF();
+    const auto tips = hoverTip(property("positionHandle").toPointF())
+            == QStringLiteral("Drag: C3 position along RG-213")
+        && hoverTip(property("valueHandle").toPointF()) == QStringLiteral("Drag: C3 value");
+
+    // The track C3 moves along, worked out from the deck's chain as the chart works it out.
+    const auto c3Id = byValue(*setup.feedChain, MatchKind::ShuntCapacitor, 120.0e-12)->id;
+    auto track = necwb::analysis::positionTrack(*setup.feedChain, c3Id, 14.1, 50.0, {50.0, 0.0});
+    if (!track) return NECWB_SMOKE_FAILURE("feed chart interaction track");
+    const auto walk = [&](const necwb::analysis::PositionTrack& on, double fromFeet, double toFeet,
+                          std::vector<double>* seen) {
+        const auto steps = static_cast<int>(std::ceil(std::abs(toFeet - fromFeet) / 0.25));
+        for (auto step = 1; step <= steps; ++step) {
+            const auto feet = fromFeet + (toFeet - fromFeet) * step / steps;
+            QTest::mouseMove(chart, screen(*necwb::analysis::trackReflection(on, feet * Foot)));
+            application.processEvents();
+            if (seen) seen->push_back(c3Distance());
+        }
+    };
+    const auto pressPosition = [&](Qt::KeyboardModifiers modifiers = {}) {
+        const auto at = property("positionHandle").toPointF().toPoint();
+        QTest::mousePress(chart, Qt::LeftButton, modifiers, at);
+        return at;
+    };
+
+    // Dragged along the track from 25 to 35 ft: the distance follows the pointer step by step;
+    // a live solve arriving half way (another feedpoint impedance) does not move the drag.
+    pressPosition();
+    std::vector<double> seen;
+    walk(*track, 25.0, 30.0, &seen);
+    auto live = sampleResult();
+    std::erase_if(live.feedpoints, [](const auto& point) { return point.frequencyMHz != 14.1; });
+    for (auto& point : live.feedpoints) point.impedance = {80.0, 30.0};
+    results.setLivePoint(live, 14.1);
+    application.processEvents();
+    walk(*track, 30.0, 35.0, &seen);
+    auto follows = seen.size() > 30;
+    for (std::size_t index = 1; index < seen.size(); ++index)
+        follows = follows && seen[index] >= seen[index - 1] - 1.0e-9 && seen[index] - seen[index - 1] < 0.5;
+    const auto liveIgnored = std::abs(c3Distance() - 35.0) < 0.1 && labels() == startLabels;
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, screen(*necwb::analysis::trackReflection(*track, 35.0 * Foot)));
+    application.processEvents();
+    results.clearLivePoints();
+    application.processEvents();
+    // One Undo step, writing only C3's line, where it stands.
+    const auto lines = [](const std::string& text) {
+        std::vector<std::string> split;
+        std::istringstream input(text);
+        for (std::string line; std::getline(input, line);) split.push_back(line);
+        return split;
+    };
+    const auto changed = [&](const std::string& before) {
+        const auto first = lines(before);
+        const auto second = lines(deckText);
+        auto count = first.size() == second.size() ? 0 : 99;
+        for (std::size_t index = 0; index < std::min(first.size(), second.size()); ++index)
+            count += first[index] != second[index] ? 1 : 0;
+        return count;
+    };
+    const auto oneStep = commits == 1 && changed(original) == 1
+        && lines(deckText)[3].starts_with("CM NECWB match 35") && lines(deckText)[3].ends_with("ft shunt-c 120pF")
+        && setup.feedChain && setup.feedChain->match[1].distanceInFeet;
+    const auto afterFirst = deckText;
+
+    // Past C4 at 40 ft: it stops there, nothing crosses; Escape puts back 35 ft and writes nothing.
+    // Read back from the deck, its parts have new ids.
+    track = necwb::analysis::positionTrack(*setup.feedChain,
+        byValue(*setup.feedChain, MatchKind::ShuntCapacitor, 120.0e-12)->id, 14.1, 50.0, {50.0, 0.0});
+    auto clamped = track.has_value() && std::abs(track->toMeters / Foot - 40.0) < 1.0e-9;
+    if (track) {
+        pressPosition();
+        seen.clear();
+        walk(*track, 35.0, 46.0, &seen);
+        for (const auto feet : seen) clamped = clamped && feet <= 40.0 + 1.0e-9;
+        clamped = clamped && std::abs(c3Distance() - 40.0) < 1.0e-9 && labels() == startLabels;
+        QTest::keyClick(chart, Qt::Key_Escape);
+        QTest::mouseRelease(chart, Qt::LeftButton, {}, chart->rect().center());
+        application.processEvents();
+        clamped = clamped && commits == 1 && deckText == afterFirst && std::abs(c3Distance() - 35.0) < 0.1;
+    }
+
+    // Down past OS2 at 10 ft, more than a half wavelength away: it follows all the way and stops
+    // at 10 ft, still after OS2. Listed ahead of OS2 in the deck, its line alone moves after it.
+    auto tie = track.has_value();
+    if (track) {
+        pressPosition();
+        seen.clear();
+        walk(*track, 35.0, 6.0, &seen);
+        for (std::size_t index = 1; index < seen.size(); ++index)
+            tie = tie && seen[index] <= seen[index - 1] + 1.0e-9 && seen[index] >= 10.0 - 1.0e-9;
+        tie = tie && std::abs(c3Distance() - 10.0) < 1.0e-9 && labels() == startLabels;
+        QTest::mouseRelease(chart, Qt::LeftButton, {}, screen(*necwb::analysis::trackReflection(*track, 6.0 * Foot)));
+        application.processEvents();
+        const auto text = lines(deckText);
+        tie = tie && commits == 2 && labels() == startLabels && text.size() == lines(original).size()
+            && text[3] == "CM NECWB match 10ft open-stub RG-213 length=0ft"
+            && text[4] == "CM NECWB match 10ft shunt-c 120pF"
+            && text[5] == "CM NECWB match 40ft shunt-c 47pF";
+        if (!tie) std::fprintf(stderr, "tie deck:\n%s\n", deckText.c_str());
+    }
+
+    // OS2 has no length, so its handles overlap: the value wins a press, Shift the position.
+    clickLabel(2);
+    const auto stubSelected = property("pathSelectedParts").toList() == QVariantList{2}
+        && selectedOnPage(MatchKind::OpenStub, 0.0);
+    const auto stubAt = property("valueHandle").toPointF();
+    const auto overlapTip = stubSelected && property("positionHandle").toPointF() == stubAt
+        && hoverTip(stubAt) == QStringLiteral("Drag: OS2 value · Shift+drag: position");
+    const auto stub = [&]() -> const necwb::model::MatchElement* {
+        if (!previewed) return nullptr;
+        const auto found = std::ranges::find(previewed->match, MatchKind::OpenStub, &necwb::model::MatchElement::kind);
+        return found == previewed->match.end() ? nullptr : &*found;
+    };
+    QTest::mousePress(chart, Qt::LeftButton, {}, stubAt.toPoint());
+    QTest::mouseMove(chart, stubAt.toPoint() + QPoint(0, 12));
+    QTest::mouseMove(chart, stubAt.toPoint() + QPoint(0, 25));
+    application.processEvents();
+    const auto valueDragged = stub() && stub()->line.lengthMeters > 0.0
+        && std::abs(stub()->distanceMeters / Foot - 10.0) < 1.0e-9;
+    QTest::keyClick(chart, Qt::Key_Escape);
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, stubAt.toPoint() + QPoint(0, 25));
+    application.processEvents();
+    const auto osId = std::ranges::find(setup.feedChain->match, MatchKind::OpenStub, &necwb::model::MatchElement::kind)->id;
+    const auto stubTrack = necwb::analysis::positionTrack(*setup.feedChain, osId, 14.1, 50.0, {50.0, 0.0});
+    auto positionDragged = stubTrack.has_value();
+    if (stubTrack) {
+        QTest::mousePress(chart, Qt::LeftButton, Qt::ShiftModifier, stubAt.toPoint());
+        for (auto feet = 9.75; feet >= 7.9; feet -= 0.25) {
+            QTest::mouseMove(chart, screen(*necwb::analysis::trackReflection(*stubTrack, feet * Foot)));
+            application.processEvents();
+        }
+        positionDragged = stub() && stub()->line.lengthMeters == 0.0
+            && std::abs(stub()->distanceMeters / Foot - 8.0) < 0.1;
+        QTest::keyClick(chart, Qt::Key_Escape);
+        QTest::mouseRelease(chart, Qt::LeftButton, {}, chart->rect().center());
+        application.processEvents();
+    }
+    const auto overlapUntouched = commits == 2 && previewed == setup.feedChain;
+
+    // Escape with no drag clears the selection, on the chart and on the page; then from the page.
+    QTest::keyClick(chart, Qt::Key_Escape);
+    application.processEvents();
+    const auto chartEscape = property("pathSelectedParts").toList().isEmpty()
+        && editor.selection().kind == necwb::model::FeedSelection::Kind::None
+        && !property("valueHandle").isValid();
+    QKeyEvent free(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+    free.ignore();
+    QApplication::sendEvent(chart, &free);
+    const auto escapeFreeWhenNothing = !free.isAccepted();
+    selectPart(list, QStringLiteral("C4"));
+    const auto pageSelected = property("pathSelectedParts").toList() == QVariantList{pathIndex(QStringLiteral("C4"))};
+    QTest::keyClick(list, Qt::Key_Escape);
+    application.processEvents();
+    const auto pageEscape = pageSelected && property("pathSelectedParts").toList().isEmpty()
+        && editor.selection().kind == necwb::model::FeedSelection::Kind::None && commits == 2;
+
+    // With a part selected, a drag from empty chart pans, the wheel zooms, a double-click fits
+    // and a click on a point selects its frequency; none of them changes the selection or chain.
+    clickLabel(pathIndex(QStringLiteral("C3")));
+    const auto corner = QPoint(chart->width() - 30, chart->height() - 30);
+    const auto scaleBefore = property("zoomScale").toDouble();
+    QWheelEvent wheel(QPointF(corner), chart->mapToGlobal(QPointF(corner)), {}, QPoint(0, 240),
+        Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(chart, &wheel);
+    const auto zoomed = property("zoomScale").toDouble() != scaleBefore;
+    // Zoomed in, there is room to pan.
+    const auto viewBefore = property("viewCenter").toPointF();
+    QTest::mousePress(chart, Qt::LeftButton, {}, corner);
+    QTest::mouseMove(chart, corner + QPoint(-20, -10));
+    QTest::mouseMove(chart, corner + QPoint(-40, -20));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, corner + QPoint(-40, -20));
+    application.processEvents();
+    const auto panned = property("viewCenter").toPointF() != viewBefore;
+    QTest::mouseDClick(chart, Qt::LeftButton, {}, corner);
+    application.processEvents();
+    const auto fitted = property("viewFitted").toBool() || property("zoomScale").toDouble() == 1.0;
+    QTest::mouseDClick(chart, Qt::LeftButton, {}, corner);
+    application.processEvents();
+    if (property("zoomScale").toDouble() != 1.0) QTest::mouseDClick(chart, Qt::LeftButton, {}, corner);
+    application.processEvents();
+    const auto point = property("pointPositions").toList().value(0).toPointF().toPoint();
+    QTest::mouseClick(chart, Qt::LeftButton, {}, point);
+    application.processEvents();
+    const auto pointPicked = std::abs(property("selectedFrequencyMHz").toDouble() - 14.0) < 1.0e-9;
+    const auto viewKept = panned && zoomed && fitted && pointPicked
+        && property("pathSelectedParts").toList().isEmpty() == false && commits == 2
+        && selectedOnPage(MatchKind::ShuntCapacitor, 120.0e-12);
+    results.setFrequency(14.1);
+    application.processEvents();
+
+    // A line matched where the part is: no transformer, so the line starts at 50 Ω and Γ stays at
+    // the centre. OS1's position handle is hollow, says why, and a press on it does nothing.
+    load("CM matched\n"
+         "CM NECWB feed line RG-213 length=66ft\n"
+         "CM NECWB match 10ft open-stub RG-213 length=0ft\n"
+         "CE\nEN\n");
+    clickLabel(1);
+    const auto matchedAt = property("positionHandle").toPointF();
+    const auto matchedOff = property("pathSelectedParts").toList() == QVariantList{1}
+        && property("positionHandle").isValid() && !property("positionHandleEnabled").toBool()
+        && hoverTip(matchedAt) == QStringLiteral("Drag: OS1 value · Line is matched here: set the "
+                                                 "position on the Feed page");
+    const auto matchedView = property("viewCenter").toPointF();
+    const auto matchedChain = previewed;
+    QTest::mousePress(chart, Qt::LeftButton, Qt::ShiftModifier, matchedAt.toPoint());
+    QTest::mouseMove(chart, matchedAt.toPoint() + QPoint(20, 0));
+    QTest::mouseMove(chart, matchedAt.toPoint() + QPoint(40, 0));
+    QTest::mouseRelease(chart, Qt::LeftButton, {}, matchedAt.toPoint() + QPoint(40, 0));
+    application.processEvents();
+    const auto matchedNothing = matchedOff && previewed == matchedChain && commits == 0
+        && !deck.isModified() && property("viewCenter").toPointF() == matchedView;
+
+    const std::array checks{std::pair{"no handles unselected", noHandles},
+        std::pair{"click selects", selected}, std::pair{"both handles", bothHandles},
+        std::pair{"handle tooltips", tips}, std::pair{"follows the track", follows},
+        std::pair{"live solve ignored mid-drag", liveIgnored}, std::pair{"one Undo step", oneStep},
+        std::pair{"clamped at the neighbour", clamped}, std::pair{"tie keeps the order", tie},
+        std::pair{"overlap tooltip", overlapTip}, std::pair{"value wins the press", valueDragged},
+        std::pair{"Shift picks the position", positionDragged},
+        std::pair{"overlap drags cancelled", overlapUntouched},
+        std::pair{"Escape clears on the chart", chartEscape},
+        std::pair{"Escape free with nothing selected", escapeFreeWhenNothing},
+        std::pair{"Escape clears on the page", pageEscape},
+        std::pair{"pan, zoom, Fit and points", viewKept},
+        std::pair{"matched line", matchedNothing}};
+    auto failed = false;
+    for (const auto& [name, passed] : checks) {
+        if (passed) continue;
+        std::fprintf(stderr, "feed chart interaction %s failed (c3 %.4f ft, commits %d)\n", name,
+            c3Distance(), commits);
+        failed = true;
+    }
+    return failed ? NECWB_SMOKE_FAILURE("feed chart interaction") : 0;
 }
 
 // The Feed page's matching network: + adds a part after the selected one and writes it, its
@@ -3844,6 +4256,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"feed system page", &feedSystemPage},
         {"matching path and drag", &matchingPathAndDrag},
         {"matching drag safety", &matchingDragSafety},
+        {"feed chart interaction", &feedChartInteraction},
         {"feed positions", &feedPositions},
         {"feed distance units", &feedDistanceUnits},
         {"feed network list", &feedNetworkList},

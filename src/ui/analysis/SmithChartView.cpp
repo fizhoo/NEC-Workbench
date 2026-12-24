@@ -167,8 +167,10 @@ SmithChartView::SmithChartView(QWidget* parent)
     controls->addWidget(exportButton);
     chart_ = new SmithChartWidget(this);
     chart_->setObjectName(QStringLiteral("smithChart"));
-    chart_->setToolTip(tr("Click a point to select its frequency. Drag a match part's handle to "
-                          "change its value. Wheel to zoom, drag to pan, double-click to fit."));
+    chart_->setToolTip(tr("Click a point to select its frequency. Click a feed part to select it, "
+                          "then drag its circle to change its value or its square to move it "
+                          "along the line; Esc clears the selection. Wheel to zoom, drag to pan, "
+                          "double-click to fit."));
     layout->addWidget(controlRow);
     layout->addWidget(chart_, 1);
 
@@ -191,10 +193,12 @@ SmithChartView::SmithChartView(QWidget* parent)
     connect(atGroup, &QActionGroup::triggered, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
-    chart_->setPathDraggedCallback(
-        [this](int part, std::optional<std::complex<double>> target, ChainEditStage stage) {
-            pathDragged(part, target, stage);
-        });
+    chart_->setPathDraggedCallback([this](int part, PathHandle handle,
+                                        std::optional<std::complex<double>> target,
+                                        ChainEditStage stage) {
+        pathDragged(part, handle, target, stage);
+    });
+    chart_->setPathClickedCallback([this](std::optional<int> part) { pathClicked(part); });
     connect(load, &QAction::triggered, this, [this] { if (loadMeasured_) loadMeasured_(); });
     connect(removeMeasured_, &QAction::triggered, this,
         [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
@@ -273,7 +277,13 @@ void SmithChartView::setFeedSelection(model::FeedSelection selection)
 {
     if (selection == selection_) return;
     selection_ = selection;
+    chart_->setHasSelection(selection_.kind != model::FeedSelection::Kind::None);
     refreshPath();
+}
+
+void SmithChartView::setFeedSelectedCallback(std::function<void(model::FeedSelection)> callback)
+{
+    feedSelected_ = std::move(callback);
 }
 
 void SmithChartView::setChainEditedCallback(
@@ -545,78 +555,155 @@ void SmithChartView::refreshChart()
     refreshPath();
 }
 
-void SmithChartView::refreshPath()
+auto SmithChartView::pathFeedpoint() const -> std::optional<std::complex<double>>
 {
-    path_.clear();
     const auto fed = fedSource();
     const auto picked = source_->currentData();
     const auto pickedOther = !feed_.atRadio() && picked.isValid() && fed
         && picked.toPoint() != QPoint(fed->first, fed->second);
-    std::optional<std::complex<double>> feedpoint;
-    if (feed_.hasChain() && fed && !pickedOther) {
-        // The live point there, else the run's.
-        const auto at = [this, &fed](const analysis::FeedpointResult& point) {
-            return std::pair{point.wireTag, point.segment} == *fed
-                && nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_);
-        };
-        const auto live = std::ranges::find_if(livePoints_, at);
-        const auto& run = data_->result().feedpoints;
-        const auto solved = std::ranges::find_if(run, at);
-        if (live != livePoints_.end()) feedpoint = live->impedance;
-        else if (solved != run.end()) feedpoint = solved->impedance;
-    }
+    if (!feed_.hasChain() || !fed || pickedOther) return std::nullopt;
+    // The live point there, else the run's.
+    const auto at = [this, &fed](const analysis::FeedpointResult& point) {
+        return std::pair{point.wireTag, point.segment} == *fed
+            && nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_);
+    };
+    const auto live = std::ranges::find_if(livePoints_, at);
+    const auto& run = data_->result().feedpoints;
+    const auto solved = std::ranges::find_if(run, at);
+    if (live != livePoints_.end()) return live->impedance;
+    if (solved != run.end()) return solved->impedance;
+    return std::nullopt;
+}
+
+void SmithChartView::refreshPath()
+{
+    path_.clear();
+    const auto feedpoint = pathFeedpoint();
     if (feedpoint) {
         path_ = analysis::chainPath(*feed_.chain, selectedFrequencyMHz_, referenceImpedanceOhms_,
             *feedpoint);
     }
     std::vector<SmithPathPart> parts;
     const auto labels = path_.empty() ? std::vector<std::string>{} : model::partLabels(*feed_.chain);
+    const auto lineName = feed_.chain && feed_.chain->line
+            && feed_.chain->line->type != model::CustomLineType
+        ? QString::fromStdString(feed_.chain->line->type) : tr("the line");
     for (const auto& segment : path_) {
-        // Every part labelled as the Feed page lists it (L1, B2); the balun and the line's
-        // slices are not dragged here.
+        // Every part labelled as the Feed page lists it (L1, B2); the balun's value and the
+        // line's slices are not dragged here.
         const auto& match = feed_.chain->match;
         const auto part = segment.step.kind == analysis::ChainStep::Kind::Part
             && segment.step.index < match.size();
-        const auto draggable = part && match[segment.step.index].kind != model::MatchKind::Balun;
-        const auto selected = part
+        SmithPathPart shown;
+        shown.impedances = segment.impedances;
+        shown.label = part ? QString::fromStdString(labels[segment.step.index]) : QString{};
+        shown.draggable = part && match[segment.step.index].kind != model::MatchKind::Balun;
+        shown.selected = part
             ? selection_ == model::FeedSelection::part(match[segment.step.index].id)
             : selection_.kind == model::FeedSelection::Kind::MainLine;
-        parts.push_back({segment.impedances,
-            part ? QString::fromStdString(labels[segment.step.index]) : QString{}, draggable,
-            selected});
+        shown.lineName = lineName;
+        // The selected part along the line moves along it, where its track can be worked out.
+        if (part && shown.selected && match[segment.step.index].place == model::MatchPlace::Along) {
+            const auto& element = match[segment.step.index];
+            if (const auto track = analysis::positionTrack(*feed_.chain, element.id,
+                    selectedFrequencyMHz_, referenceImpedanceOhms_, *feedpoint)) {
+                shown.positionDraggable = true;
+                shown.positionSpan = analysis::positionSpan(*track,
+                    std::clamp(model::effectiveDistance(*feed_.chain, element), track->fromMeters,
+                        track->toMeters));
+            }
+        }
+        parts.push_back(std::move(shown));
     }
     chart_->setPath(std::move(parts));
 }
 
-void SmithChartView::pathDragged(int part, std::optional<std::complex<double>> target,
-    ChainEditStage stage)
+auto SmithChartView::startDrag(int part, PathHandle handle) const -> std::optional<Drag>
+{
+    if (!feed_.chain || part < 0 || static_cast<std::size_t>(part) >= path_.size()) return std::nullopt;
+    const auto& segment = path_[static_cast<std::size_t>(part)];
+    if (segment.step.kind != analysis::ChainStep::Kind::Part
+        || segment.step.index >= feed_.chain->match.size() || segment.impedances.empty())
+        return std::nullopt;
+    const auto& element = feed_.chain->match[segment.step.index];
+    Drag drag{element.id, handle, *feed_.chain, *feed_.chain, selectedFrequencyMHz_,
+        referenceImpedanceOhms_, segment.impedances.front(), std::nullopt, 0.0, 0.0};
+    if (handle == PathHandle::Position) {
+        const auto feedpoint = pathFeedpoint();
+        if (feedpoint) {
+            drag.track = analysis::positionTrack(*feed_.chain, element.id, selectedFrequencyMHz_,
+                referenceImpedanceOhms_, *feedpoint);
+        }
+        if (!drag.track) return std::nullopt;
+        drag.startMeters = std::clamp(model::effectiveDistance(*feed_.chain, element),
+            drag.track->fromMeters, drag.track->toMeters);
+        drag.meters = drag.startMeters;
+    }
+    return drag;
+}
+
+void SmithChartView::pathDragged(int part, PathHandle handle,
+    std::optional<std::complex<double>> target, ChainEditStage stage)
 {
     if (!feed_.chain || !chainEdited_) {
-        dragStart_.reset();
+        drag_.reset();
         return;
     }
     // Whoever started the edit puts back what it had; the chain shown is passed on as it is.
     if (stage == ChainEditStage::Cancelled) {
-        dragStart_.reset();
+        drag_.reset();
         chainEdited_(*feed_.chain, stage);
         return;
     }
-    if (!dragStart_) dragStart_ = feed_.chain;
+    // What the drag began with, kept until it ends: live solves and re-reads of the deck
+    // arriving meanwhile do not move it.
+    if (!drag_) drag_ = startDrag(part, handle);
+    if (!drag_) return;
     // Back at the press, the chain is exactly as the drag found it.
-    auto chain = target ? *feed_.chain : *dragStart_;
-    if (stage == ChainEditStage::Done) dragStart_.reset();
-    const auto* segment = part >= 0 && static_cast<std::size_t>(part) < path_.size()
-        ? &path_[static_cast<std::size_t>(part)] : nullptr;
-    if (target && segment && segment->step.kind == analysis::ChainStep::Kind::Part
-        && segment->step.index < chain.match.size()) {
-        auto& element = chain.match[segment->step.index];
-        if (const auto moved = analysis::elementForImpedance(element, selectedFrequencyMHz_,
-                segment->impedances.front(), *target))
-            element = *moved;
+    auto chain = drag_->start;
+    if (!target && drag_->handle == PathHandle::Position && drag_->track
+        && std::abs(drag_->meters - drag_->startMeters) > drag_->track->halfWaveMeters / 2.0) {
+        // The pointer back on the press point after a turn of the line or more: the part is
+        // far from where it began, and stays where it is.
+        chain = drag_->last;
+    } else if (!target) {
+        drag_->meters = drag_->startMeters;
+    } else if (drag_->handle == PathHandle::Value) {
+        // A step the part cannot reach keeps its last value.
+        chain = drag_->last;
+        if (const auto index = model::partIndex(chain, drag_->id)) {
+            auto& element = chain.match[*index];
+            if (const auto moved = analysis::elementForImpedance(element, drag_->frequencyMHz,
+                    drag_->before, *target))
+                element = *moved;
+        }
+    } else if (const auto pointer
+               = analysis::reflectionCoefficient(*target, drag_->referenceImpedanceOhms)) {
+        // Along the line's own trajectory, from where the part is now: never across a
+        // neighbour, never a turn of the spiral away.
+        drag_->meters = analysis::projectPosition(*drag_->track, drag_->meters, *pointer);
+        model::setPartDistance(chain, drag_->id, drag_->meters);
     }
-    // A drag that ends where the part cannot go keeps its last value; its end is always passed
-    // on, so whoever started it can finish it, and finds the chain it began with unchanged.
-    if (chain != *feed_.chain || stage == ChainEditStage::Done) chainEdited_(std::move(chain), stage);
+    drag_->last = chain;
+    const auto done = stage == ChainEditStage::Done;
+    if (done) drag_.reset();
+    // Its end is always passed on, so whoever started it can finish it, and finds the chain it
+    // began with unchanged.
+    if (chain != *feed_.chain || done) chainEdited_(std::move(chain), stage);
+}
+
+void SmithChartView::pathClicked(std::optional<int> part)
+{
+    model::FeedSelection selection;
+    if (part && *part >= 0 && static_cast<std::size_t>(*part) < path_.size() && feed_.chain) {
+        const auto& step = path_[static_cast<std::size_t>(*part)].step;
+        if (step.kind == analysis::ChainStep::Kind::Slice) selection = model::FeedSelection::mainLine();
+        else if (step.index < feed_.chain->match.size())
+            selection = model::FeedSelection::part(feed_.chain->match[step.index].id);
+    }
+    if (selection == selection_) return;
+    setFeedSelection(selection);
+    if (feedSelected_) feedSelected_(selection);
 }
 
 void SmithChartView::exportImage()

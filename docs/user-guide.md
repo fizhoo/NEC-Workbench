@@ -702,17 +702,33 @@ before the balun and one just after it are different circuits.
   stub does nothing and a shorted one shorts the line: the radio then sees 0 Ω, and the strip
   shows its SWR as ∞. Changing **At** moves the part next to the line at its new end; along
   the line it keeps the distance it had, or starts at 0.
-- The part selected on the page is drawn heavier on the Smith chart; dragging a part's handle
-  on the chart selects that part on the page.
+- The part selected on the page is drawn heavier on the Smith chart with its handles; a part
+  clicked on the chart, or dragged there, is selected on the page. **Esc** in the list (or on
+  the chart, with no drag under way) clears the selection on both.
 
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
 drawn part by part from the feedpoint impedance to the radio's: the line and the balun in
-grey, each other part in orange with a handle at its end, every part with its label from the
-Feed page. Drag a handle to change
-that part's value: a series part slides along its constant-resistance circle, a shunt part
-along its constant-conductance circle, a line or stub changes length (keeping the half-wave
-turns it has), a transformer its ratio. The drag starts only once the pointer has moved a
-few pixels, so a click on a handle changes nothing.
+grey, each other part in orange, every part with its label from the Feed page. Click a part's
+path or label to select it (here and on the Feed page; clicking again where parts overlap
+goes to the next one); a click selects and changes nothing. Only the selected part shows its
+handles, and the tooltip says which one is under the pointer:
+
+- a **circle** at its radio-side end, for its value: a series part slides along its
+  constant-resistance circle, a shunt part along its constant-conductance circle, a line or
+  stub changes length (keeping the half-wave turns it has), a transformer its ratio;
+- a **square** at its antenna-side end, for a part along the line: dragging it moves the part
+  along the main line, following the line's real, lossy path from where the part is (it never
+  jumps a half wavelength to another turn of the spiral). It stops at the next part along the
+  line, or at either end of the line, so parts never pass each other; reorder them on the Feed
+  page. Where the line is matched at the part, moving it hardly changes anything on the chart:
+  the square is hollow, cannot be dragged, and the tooltip says to set the position on the
+  Feed page.
+
+Where the two handles sit on top of each other (an open stub of no length, for one), a press
+takes the value and **Shift**+press the position, as the tooltip says. The drag starts only
+once the pointer has moved a few pixels, so a click on a handle changes nothing. Clicks on
+the trace's points, panning, the wheel, double-click Fit and the Measured menu work as
+before.
 The handle keeps the spot where you gripped it, and bringing the pointer back to where you
 pressed puts the part back exactly as it was. The readout, the SWR plots, the strip
 and the Feed page follow while you drag, with no new run, and releasing writes the deck as
@@ -721,7 +737,8 @@ dragging puts the network back as it was, writes nothing, and leaves the deck sa
 unsaved as it was before the drag, an edit still waiting on the Feed page included; a drag
 cut short, as when another window takes the focus, is cancelled the same way. Saving during
 a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
-lossy stub the handle lands slightly off it.
+lossy stub the handle lands slightly off it. A drag works from what it began with: a live
+solve arriving during it does not move the part.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
 antenna toward the radio; a place is `feedpoint`, `radio`, or a distance such as `10ft` or
@@ -1044,8 +1061,8 @@ the SWR thumbnail follows it. At the radio:
 - **Export ▾ → CSV…** exports the values at the plane shown (at the radio, for the fed source only),
   with a `plane` column and the chain loss.
 
-At either plane, the feed system's path at **At:** is drawn part by part, and a match
-part's handle can be dragged; see [Matching Network](#matching-network).
+At either plane, the feed system's path at **At:** is drawn part by part; click a part to
+select it and drag its handles; see [Matching Network](#matching-network).
 
 ### Currents
 

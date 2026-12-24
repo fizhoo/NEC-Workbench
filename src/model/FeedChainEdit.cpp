@@ -94,6 +94,54 @@ auto setPartPlace(FeedChain& chain, std::uint64_t id, MatchPlace place) -> bool
     return true;
 }
 
+auto positionLimits(const FeedChain& chain, std::uint64_t id)
+    -> std::optional<std::pair<double, double>>
+{
+    const auto index = partIndex(chain, id);
+    const auto length = lineLength(chain);
+    if (!index || chain.match[*index].place != MatchPlace::Along || !(length > 0.0))
+        return std::nullopt;
+    const auto order = electricalOrder(chain);
+    const auto at = std::ranges::find(order, *index) - order.begin();
+    auto lower = 0.0;
+    auto upper = length;
+    for (auto other = order.begin(); other != order.end(); ++other) {
+        const auto& part = chain.match[*other];
+        if (part.place != MatchPlace::Along || *other == *index) continue;
+        if (other - order.begin() < at) lower = std::max(lower, part.distanceMeters);
+        else upper = std::min(upper, part.distanceMeters);
+    }
+    // The parts before it are past the end: it cannot be put among them on the line.
+    if (lower > length) return std::nullopt;
+    return std::pair{lower, std::max(lower, upper)};
+}
+
+auto setPartDistance(FeedChain& chain, std::uint64_t id, double meters) -> bool
+{
+    const auto index = partIndex(chain, id);
+    if (!index || chain.match[*index].place != MatchPlace::Along) return false;
+    const auto order = electricalOrder(chain);
+    const auto at = static_cast<std::size_t>(std::ranges::find(order, *index) - order.begin());
+    chain.match[*index].distanceMeters = meters;
+    // A neighbour now at the same distance whose list order would put the part on its other
+    // side: the part goes next to it in the list, on its own side.
+    const auto tied = [&](std::size_t neighbour) {
+        const auto& other = chain.match[neighbour];
+        return other.place == MatchPlace::Along && other.distanceMeters == meters;
+    };
+    const auto moveNextTo = [&](std::size_t neighbour, bool after) {
+        const auto neighbourId = chain.match[neighbour].id;
+        auto part = std::move(chain.match[*index]);
+        chain.match.erase(chain.match.begin() + static_cast<std::ptrdiff_t>(*index));
+        const auto to = *partIndex(chain, neighbourId) + (after ? 1 : 0);
+        chain.match.insert(chain.match.begin() + static_cast<std::ptrdiff_t>(to), std::move(part));
+    };
+    if (at > 0 && tied(order[at - 1]) && order[at - 1] > *index) moveNextTo(order[at - 1], true);
+    else if (at + 1 < order.size() && tied(order[at + 1]) && order[at + 1] < *index)
+        moveNextTo(order[at + 1], false);
+    return true;
+}
+
 auto canAddBalun(const FeedChain& chain) -> bool
 {
     return !balunIndex(chain);

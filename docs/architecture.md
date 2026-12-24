@@ -182,11 +182,24 @@ state while another is shown. The collapsible results column is on the right. Th
   which takes the ids of an equal chain (`model::adoptPartIds`), so the chart's paths carry
   them through any re-read of the deck. The page's `FeedSelection` goes to `ResultsController::
   setFeedSelection`, which has the Smith chart draw that part's path, or every slice, heavier;
-  a drag on the chart selects the part it changed (`model::changedPart`). The page previews
-  each change and commits one source edit when a field is left, a choice is made or editing
-  pauses. The Smith chart draws `chainPath` at At: and turns a dragged handle
-  into a new chain (`elementForImpedance`); `ResultsController::setFeedChainEditedCallback`
-  hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
+  a click on a path or label selects it on the chart and goes back through `ResultsController::
+  setFeedSelectedCallback` to `FeedChainEditor::select`, and Escape with no drag clears it from
+  either side (the chart takes Escape from the view's Back shortcut only while something is
+  selected); a drag on the chart selects the part it changed (`model::changedPart`). The page
+  previews each change and commits one source edit when a field is left, a choice is made or
+  editing pauses. The Smith chart draws `chainPath` at At:; only the selected part shows its
+  handles, a value circle at its end and, along the line, a position square at its start (the
+  value's wins where they overlap, Shift the position's). `SmithChartView` snapshots the chain,
+  the impedance before the part, the frequency and, for a position, the part's track when a
+  drag begins, and works every step from that snapshot, so a live solve mid-drag does not move
+  it. A value step goes through `elementForImpedance`. A position step projects the pointer's Γ
+  onto the part's track (`analysis::positionTrack`: the real chain up to its lower limit, then
+  the main line, as nothing else lies between its limits) within a quarter wavelength of where
+  it is (`projectPosition`), so it follows the line's phase; `model::positionLimits` holds it
+  between its neighbours, and `model::setPartDistance` moves only the dragged part in the list
+  where a tie would otherwise cross. A track that moves Γ less than 12 px over half a wavelength
+  (`positionSpan`) is a matched line: the square is hollow and does not drag. Each step's chain
+  goes through `ResultsController::setFeedChainEditedCallback`, which hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
   (`ui/analysis/ChainEdit`). `SmithChartWidget` starts a drag only once the pointer has
   moved `QApplication::startDragDistance()` from a pressed handle, so a click changes
   nothing. It keeps the offset between the press and the handle's centre, and within the

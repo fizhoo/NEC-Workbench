@@ -770,6 +770,8 @@ void MainWindow::createResultsColumn()
         [this](const auto& chain, auto stage) { feedChainEditor_->setEditedChain(chain, stage); });
     feedChainEditor_->setSelectionCallback(
         [this](auto selection) { resultsController_->setFeedSelection(selection); });
+    resultsController_->setFeedSelectedCallback(
+        [this](auto selection) { feedChainEditor_->select(selection); });
     resultsController_->setColumnChangedCallback([this](const ResultState& state, bool stale) {
         geometryWorkspace_->setResults(state, stale);
     });

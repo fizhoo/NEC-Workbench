@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -22,6 +23,10 @@ namespace necwb::ui {
 namespace {
 
 constexpr auto HitRadius = 12.0;
+// How near a handle, a part's path or its label a press must be.
+constexpr auto HandleReach = 8.0;
+// Γ moving less than this over half a wavelength, on screen, is a line matched there.
+constexpr auto MatchedSpanPixels = 12.0;
 // The zoom of one wheel notch.
 constexpr auto WheelZoom = 1.25;
 constexpr std::array GridResistances{0.2, 0.5, 1.0, 2.0, 5.0};
@@ -49,6 +54,8 @@ SmithChartWidget::SmithChartWidget(QWidget* parent)
 {
     setMinimumSize(240, 240);
     setMouseTracking(true);
+    // A click gives it the keyboard, so Escape clears the selection made there.
+    setFocusPolicy(Qt::ClickFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
@@ -112,9 +119,20 @@ void SmithChartWidget::setPath(std::vector<SmithPathPart> path)
 }
 
 void SmithChartWidget::setPathDraggedCallback(
-    std::function<void(int, std::optional<std::complex<double>>, ChainEditStage)> callback)
+    std::function<void(int, PathHandle, std::optional<std::complex<double>>, ChainEditStage)>
+        callback)
 {
     pathDragged_ = std::move(callback);
+}
+
+void SmithChartWidget::setPathClickedCallback(std::function<void(std::optional<int>)> callback)
+{
+    pathClicked_ = std::move(callback);
+}
+
+void SmithChartWidget::setHasSelection(bool selected)
+{
+    hasSelection_ = selected;
 }
 
 void SmithChartWidget::fitView()
@@ -199,18 +217,25 @@ void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
         cancelPress();
         return;
     }
-    if (pressedHandle_ && !dragPart_) {
-        const auto moved = event->position() - pressedHandle_->second;
+    if (pressedHandle_ && !dragging_) {
+        const auto moved = event->position() - pressedHandle_->at;
         if (moved.manhattanLength() < QApplication::startDragDistance()) return;
         // Far enough: the drag starts.
-        dragPart_ = pressedHandle_->first;
+        dragging_ = true;
     }
-    if (dragPart_) {
-        if (pathDragged_) pathDragged_(*dragPart_, dragTarget(event->position()), ChainEditStage::Moving);
+    if (dragging_) {
+        if (pathDragged_) {
+            pathDragged_(pressedHandle_->part, pressedHandle_->handle,
+                dragTarget(event->position()), ChainEditStage::Moving);
+        }
         return;
     }
-    if (pathHandleAt(event->position())) setCursor(Qt::OpenHandCursor);
-    else if (!panFrom_) unsetCursor();
+    if (!panFrom_) {
+        const auto hit = handleAt(event->position(), event->modifiers());
+        if (!hit) unsetCursor();
+        else setCursor(hit->enabled ? Qt::OpenHandCursor : Qt::ForbiddenCursor);
+        setProperty("pathHandleTip", handleTip(event->position()));
+    }
     if (panFrom_) {
         layoutChart();
         const auto moved = event->position() - *panFrom_;
@@ -242,13 +267,16 @@ void SmithChartWidget::leaveEvent(QEvent*)
 void SmithChartWidget::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton) return;
-    // A matching part's end is pressed, and dragged once the pointer moves far enough; a point
-    // within reach selects its frequency; anywhere else starts a pan.
-    if (const auto part = pathHandleAt(event->position())) {
-        pressedHandle_ = std::pair{*part, event->position()};
-        const auto& impedances = path_[static_cast<std::size_t>(*part)].impedances;
-        grip_ = place({0.0, impedances.back(), std::nullopt}).value_or(event->position())
-            - event->position();
+    // The selected part's handle is pressed, and dragged once the pointer moves far enough; a
+    // point within reach selects its frequency; anywhere else starts a pan, and selects the part
+    // under the pointer if it is released without moving.
+    if (const auto hit = handleAt(event->position(), event->modifiers())) {
+        // A position that cannot be dragged here: its tooltip says where to set it.
+        if (!hit->enabled) return;
+        pressedHandle_ = PressedHandle{hit->part, hit->handle, event->position()};
+        const auto centre = hit->handle == PathHandle::Value ? valueHandle(hit->part)
+                                                             : positionHandle(hit->part);
+        grip_ = centre.value_or(event->position()) - event->position();
         setCursor(Qt::ClosedHandCursor);
         qApp->installEventFilter(this);
         return;
@@ -258,6 +286,7 @@ void SmithChartWidget::mousePressEvent(QMouseEvent* event)
         return;
     }
     panFrom_ = event->position();
+    clickFrom_ = event->position();
     setCursor(Qt::ClosedHandCursor);
 }
 
@@ -266,35 +295,47 @@ void SmithChartWidget::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton && pressedHandle_) {
         // A click without a drag leaves the part as it is.
         const auto target = dragTarget(event->position());
-        const auto part = endPress();
-        if (!part) return;
-        if (pathDragged_) pathDragged_(*part, target, ChainEditStage::Done);
+        const auto pressed = endPress();
+        if (!pressed) return;
+        if (pathDragged_) pathDragged_(pressed->part, pressed->handle, target, ChainEditStage::Done);
         return;
     }
     if (event->button() != Qt::LeftButton || !panFrom_) return;
     panFrom_.reset();
     unsetCursor();
+    const auto from = std::exchange(clickFrom_, std::nullopt);
+    if (!from || (event->position() - *from).manhattanLength() >= QApplication::startDragDistance())
+        return;
+    // A click on parts selects the nearest; again, where they overlap, the next one.
+    const auto parts = partsAt(*from);
+    if (parts.empty() || !pathClicked_) return;
+    auto picked = parts.front();
+    const auto selected = std::ranges::find_if(parts,
+        [this](int part) { return path_[static_cast<std::size_t>(part)].selected; });
+    if (selected != parts.end()) picked = std::next(selected) == parts.end() ? parts.front() : *std::next(selected);
+    pathClicked_(picked);
 }
 
-auto SmithChartWidget::endPress() -> std::optional<int>
+auto SmithChartWidget::endPress() -> std::optional<PressedHandle>
 {
     qApp->removeEventFilter(this);
-    pressedHandle_.reset();
+    const auto pressed = std::exchange(pressedHandle_, std::nullopt);
     unsetCursor();
-    return std::exchange(dragPart_, std::nullopt);
+    if (!std::exchange(dragging_, false)) return std::nullopt;
+    return pressed;
 }
 
 void SmithChartWidget::cancelPress()
 {
-    if (const auto part = endPress(); part && pathDragged_)
-        pathDragged_(*part, std::nullopt, ChainEditStage::Cancelled);
+    if (const auto pressed = endPress(); pressed && pathDragged_)
+        pathDragged_(pressed->part, pressed->handle, std::nullopt, ChainEditStage::Cancelled);
 }
 
 auto SmithChartWidget::dragTarget(QPointF position) const -> std::optional<std::complex<double>>
 {
     if (!pressedHandle_) return std::nullopt;
     // Back at the press, the part is as it was, whatever the inverse of its value would give.
-    if ((position - pressedHandle_->second).manhattanLength() < QApplication::startDragDistance())
+    if ((position - pressedHandle_->at).manhattanLength() < QApplication::startDragDistance())
         return std::nullopt;
     return impedanceAt(position + grip_);
 }
@@ -320,6 +361,36 @@ auto SmithChartWidget::eventFilter(QObject* watched, QEvent* event) -> bool
     // Escape puts the chain back as it was before the drag.
     if (type == QEvent::KeyPress) cancelPress();
     return true;
+}
+
+void SmithChartWidget::keyPressEvent(QKeyEvent* event)
+{
+    // With no drag under way, Escape clears the selection, here and on the Feed page.
+    if (event->key() == Qt::Key_Escape && hasSelection_ && !pressedHandle_ && pathClicked_) {
+        pathClicked_(std::nullopt);
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+auto SmithChartWidget::event(QEvent* event) -> bool
+{
+    if (event->type() == QEvent::ShortcutOverride && hasSelection_ && pathClicked_
+        && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape
+        && static_cast<QKeyEvent*>(event)->modifiers() == Qt::NoModifier) {
+        event->accept();
+        return true;
+    }
+    if (event->type() == QEvent::ToolTip) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const auto tip = handleTip(help->pos());
+        if (!tip.isEmpty()) {
+            QToolTip::showText(help->globalPos(), tip, this);
+            return true;
+        }
+    }
+    return QWidget::event(event);
 }
 
 void SmithChartWidget::mouseDoubleClickEvent(QMouseEvent* event)
@@ -699,11 +770,15 @@ void SmithChartWidget::drawLivePoints(QPainter& painter)
     setProperty("liveMarkerCount", count);
 }
 
-// The chain at At:, part by part, the matching parts in an accent colour with their number
-// and a handle at their end.
+// The chain at At:, part by part: the matching parts in an accent colour, each part with its
+// label; the selected part heavier, with its handles: a circle at its end for its value, a
+// square at its start for its position along the main line (hollow where the line is matched
+// and it cannot be dragged).
 void SmithChartWidget::drawPath(QPainter& painter)
 {
-    QVariantList handles;
+    QVariantList starts;
+    QVariantList ends;
+    QVariantList labelsAt;
     QVariantList selected;
     auto parts = 0;
     const QColor accent(0xd9, 0x6c, 0x00);
@@ -711,10 +786,11 @@ void SmithChartWidget::drawPath(QPainter& painter)
     passive.setAlpha(150);
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto& part = path_[index];
-        QPolygonF line;
-        for (const auto impedance : part.impedances) {
-            if (const auto at = place({0.0, impedance, std::nullopt})) line.push_back(*at);
-        }
+        const auto line = pathPolygon(static_cast<int>(index));
+        starts.push_back(line.isEmpty() ? QVariant{} : QVariant(line.front()));
+        ends.push_back(line.isEmpty() ? QVariant{} : QVariant(line.back()));
+        labelsAt.push_back(line.size() < 2 || part.label.isEmpty()
+                ? QVariant{} : QVariant(labelRect(line).center()));
         if (line.size() < 2) continue;
         ++parts;
         const auto color = part.draggable ? accent : passive;
@@ -732,42 +808,168 @@ void SmithChartWidget::drawPath(QPainter& painter)
         if (!part.label.isEmpty()) {
             painter.setFont(smallFont());
             painter.setPen(color);
-            const auto middle = line[line.size() / 2];
-            painter.drawText(QRectF(middle + QPointF(4, -16), QSizeF(40, 14)),
-                Qt::AlignLeft | Qt::AlignVCenter, part.label);
+            painter.drawText(labelRect(line), Qt::AlignLeft | Qt::AlignVCenter, part.label);
             painter.setFont(font());
         }
-        if (!part.draggable) continue;
-        painter.setPen(QPen(accent, 2));
-        painter.setBrush(palette().color(QPalette::Base));
-        painter.drawEllipse(line.back(), 5.0, 5.0);
-        handles.push_back(line.back());
+    }
+    // The selected part's handles, over every path.
+    QVariant valueAt;
+    QVariant positionAt;
+    auto positionOn = false;
+    if (const auto part = selectedPart()) {
+        const QColor ring(Qt::white);
+        if (const auto at = positionHandle(*part)) {
+            positionOn = positionEnabled(*part);
+            auto line = palette().color(QPalette::Text);
+            painter.setPen(QPen(ring, 3.0));
+            painter.setBrush(Qt::NoBrush);
+            const QRectF square(*at - QPointF(3.5, 3.5), QSizeF(7.0, 7.0));
+            painter.drawRect(square);
+            painter.setPen(QPen(line, 1.5));
+            painter.setBrush(positionOn ? QBrush(line) : QBrush(Qt::NoBrush));
+            painter.drawRect(square);
+            positionAt = *at;
+        }
+        if (const auto at = valueHandle(*part)) {
+            painter.setPen(QPen(ring, 1.5));
+            painter.setBrush(accent);
+            painter.drawEllipse(*at, 5.0, 5.0);
+            valueAt = *at;
+        }
     }
     setProperty("pathPartCount", parts);
-    setProperty("pathHandlePositions", handles);
+    setProperty("pathStarts", starts);
+    setProperty("pathEnds", ends);
+    setProperty("pathLabelPositions", labelsAt);
     setProperty("pathSelectedParts", selected);
+    setProperty("valueHandle", valueAt);
+    setProperty("positionHandle", positionAt);
+    setProperty("positionHandleEnabled", positionOn);
     QStringList labels;
     for (const auto& part : path_) labels.push_back(part.label);
     setProperty("pathLabels", labels);
 }
 
-auto SmithChartWidget::pathHandleAt(QPointF position) -> std::optional<int>
+auto SmithChartWidget::pathPolygon(int part) const -> QPolygonF
 {
-    if (!pathDragged_) return std::nullopt;
-    layoutChart();
-    std::optional<int> found;
-    auto best = HitRadius * HitRadius;
+    QPolygonF line;
+    for (const auto impedance : path_[static_cast<std::size_t>(part)].impedances) {
+        if (const auto at = place({0.0, impedance, std::nullopt})) line.push_back(*at);
+    }
+    return line;
+}
+
+auto SmithChartWidget::labelRect(const QPolygonF& line) const -> QRectF
+{
+    const auto middle = line[line.size() / 2];
+    return {middle + QPointF(4, -16), QSizeF(40, 14)};
+}
+
+auto SmithChartWidget::selectedPart() const -> std::optional<int>
+{
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto& part = path_[index];
-        if (!part.draggable || part.impedances.empty()) continue;
-        const auto at = place({0.0, part.impedances.back(), std::nullopt});
-        if (!at) continue;
-        const auto offset = *at - position;
-        const auto distance = offset.x() * offset.x() + offset.y() * offset.y();
-        if (distance > best) continue;
-        best = distance;
-        found = static_cast<int>(index);
+        if (part.selected && !part.label.isEmpty()) return static_cast<int>(index);
     }
+    return std::nullopt;
+}
+
+auto SmithChartWidget::valueHandle(int part) const -> std::optional<QPointF>
+{
+    const auto& shown = path_[static_cast<std::size_t>(part)];
+    if (!shown.draggable || !shown.selected || shown.impedances.empty() || !pathDragged_)
+        return std::nullopt;
+    return place({0.0, shown.impedances.back(), std::nullopt});
+}
+
+auto SmithChartWidget::positionHandle(int part) const -> std::optional<QPointF>
+{
+    const auto& shown = path_[static_cast<std::size_t>(part)];
+    if (!shown.positionDraggable || !shown.selected || shown.impedances.empty() || !pathDragged_)
+        return std::nullopt;
+    return place({0.0, shown.impedances.front(), std::nullopt});
+}
+
+auto SmithChartWidget::positionEnabled(int part) const -> bool
+{
+    // Γ must move far enough over half a wavelength to be dragged by eye.
+    return path_[static_cast<std::size_t>(part)].positionSpan * pixelsPerUnit() >= MatchedSpanPixels;
+}
+
+auto SmithChartWidget::handleAt(QPointF position, Qt::KeyboardModifiers modifiers)
+    -> std::optional<HandleHit>
+{
+    layoutChart();
+    const auto part = selectedPart();
+    if (!part) return std::nullopt;
+    const auto within = [&position](const std::optional<QPointF>& at) {
+        return at && std::hypot(at->x() - position.x(), at->y() - position.y()) <= HandleReach;
+    };
+    const auto value = within(valueHandle(*part));
+    const auto along = within(positionHandle(*part));
+    if (along && (!value || (modifiers & Qt::ShiftModifier)))
+        return HandleHit{*part, PathHandle::Position, positionEnabled(*part)};
+    if (value) return HandleHit{*part, PathHandle::Value, true};
+    return std::nullopt;
+}
+
+auto SmithChartWidget::handleTip(QPointF position) -> QString
+{
+    layoutChart();
+    const auto part = selectedPart();
+    if (!part) return {};
+    const auto within = [&position](const std::optional<QPointF>& at) {
+        return at && std::hypot(at->x() - position.x(), at->y() - position.y()) <= HandleReach;
+    };
+    const auto& shown = path_[static_cast<std::size_t>(*part)];
+    const auto value = within(valueHandle(*part));
+    const auto along = within(positionHandle(*part));
+    const auto matched = tr("Line is matched here: set the position on the Feed page");
+    if (value && along) {
+        return positionEnabled(*part)
+            ? tr("Drag: %1 value · Shift+drag: position").arg(shown.label)
+            : tr("Drag: %1 value · %2").arg(shown.label, matched);
+    }
+    if (value) return tr("Drag: %1 value").arg(shown.label);
+    if (along) {
+        return positionEnabled(*part)
+            ? tr("Drag: %1 position along %2").arg(shown.label, shown.lineName)
+            : matched;
+    }
+    return {};
+}
+
+auto SmithChartWidget::partsAt(QPointF position) -> std::vector<int>
+{
+    layoutChart();
+    // Each part by how near its path or label comes; a slice of the main line only where no
+    // part is in reach.
+    std::vector<std::pair<double, int>> parts;
+    std::vector<std::pair<double, int>> slices;
+    for (std::size_t index = 0; index < path_.size(); ++index) {
+        const auto line = pathPolygon(static_cast<int>(index));
+        if (line.isEmpty()) continue;
+        auto nearest = std::numeric_limits<double>::infinity();
+        for (qsizetype point = 0; point < line.size(); ++point) {
+            const auto a = line[point];
+            const auto b = point + 1 < line.size() ? line[point + 1] : a;
+            const auto along = b - a;
+            const auto length = QPointF::dotProduct(along, along);
+            const auto t = length > 0.0
+                ? std::clamp(QPointF::dotProduct(position - a, along) / length, 0.0, 1.0) : 0.0;
+            const auto offset = a + t * along - position;
+            nearest = std::min(nearest, std::hypot(offset.x(), offset.y()));
+        }
+        const auto& part = path_[index];
+        if (!part.label.isEmpty() && line.size() >= 2 && labelRect(line).contains(position))
+            nearest = 0.0;
+        if (nearest > HandleReach) continue;
+        (part.label.isEmpty() ? slices : parts).emplace_back(nearest, static_cast<int>(index));
+    }
+    if (parts.empty()) parts = std::move(slices);
+    std::ranges::stable_sort(parts, {}, &std::pair<double, int>::first);
+    std::vector<int> found;
+    for (const auto& [distance, index] : parts) found.push_back(index);
     return found;
 }
 

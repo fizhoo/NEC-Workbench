@@ -6,6 +6,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -246,6 +247,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     layout->addLayout(form_);
 
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) { rowPicked(row); });
+    list_->installEventFilter(this);
     connect(remove_, &QToolButton::clicked, this, [this] { remove(); });
     connect(up_, &QToolButton::clicked, this, [this] { move(-1); });
     connect(down_, &QToolButton::clicked, this, [this] { move(1); });
@@ -351,6 +353,18 @@ void MatchNetworkEditor::setChangedCallback(std::function<void(bool)> callback)
 void MatchNetworkEditor::setSelectionCallback(std::function<void(model::FeedSelection)> callback)
 {
     selectionChanged_ = std::move(callback);
+}
+
+auto MatchNetworkEditor::eventFilter(QObject* watched, QEvent* event) -> bool
+{
+    // Escape in the list clears the selection, here and on the Smith chart.
+    if (watched == list_ && event->type() == QEvent::KeyPress
+        && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape
+        && selection_.kind != model::FeedSelection::Kind::None) {
+        setSelection({}, true);
+        return true;
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void MatchNetworkEditor::select(model::FeedSelection selection)
