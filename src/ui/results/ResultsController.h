@@ -81,6 +81,11 @@ public:
     // Called when a click on the Smith chart selects a part or the main line, or Escape there
     // clears the selection: the Feed page follows.
     void setFeedSelectedCallback(std::function<void(model::FeedSelection)> callback);
+    // The part, or the main line, under the pointer on the Feed page, lit on the Smith chart and
+    // its strip; and called with what the pointer comes over there, for the Feed page. Hover
+    // selects nothing and edits nothing.
+    void setFeedHighlight(model::FeedSelection selection);
+    void setFeedHoveredCallback(std::function<void(model::FeedSelection)> callback);
 
     // Solves the deck at one frequency and shows the result as a live point.
     void solveLive(const std::string& generatedDeck, double frequencyMHz,

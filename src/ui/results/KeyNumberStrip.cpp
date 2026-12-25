@@ -70,20 +70,40 @@ KeyNumberStrip::KeyNumberStrip(QWidget* parent) : QWidget(parent)
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setHorizontalSpacing(4);
     grid->setVerticalSpacing(0);
-    const auto place = [grid](int row, int column, const QString& name, ElidedLabel* value,
+    const auto place = [grid](int row, int column, const QString& name, QWidget* value,
                            int span = 1) {
-        grid->addWidget(new QLabel(name, value->parentWidget()), row, column);
+        auto* label = new QLabel(name, value->parentWidget());
+        grid->addWidget(label, row, column);
         grid->addWidget(value, row, column + 1, 1, span);
+        return label;
     };
     resistance_ = addValue(QStringLiteral("resultsResistance"), ResultView::Swr);
     reactance_ = addValue(QStringLiteral("resultsReactance"), ResultView::Swr);
     swr_ = addValue(QStringLiteral("resultsSwr"), ResultView::Swr);
+    swrOther_ = addValue(QStringLiteral("resultsSwrOther"), ResultView::Swr);
+    {
+        auto small = swrOther_->font();
+        small.setPointSizeF(small.pointSizeF() * 0.9);
+        swrOther_->setFont(small);
+        swrOther_->setForegroundRole(QPalette::PlaceholderText);
+    }
+    // The SWR at its own width, the other end's beside it taking what is left.
+    swr_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    auto* swrRow = new QWidget(values_);
+    auto* swrLayout = new QHBoxLayout(swrRow);
+    swrLayout->setContentsMargins(0, 0, 0, 0);
+    swrLayout->setSpacing(6);
+    swrLayout->addWidget(swr_);
+    swrLayout->addWidget(swrOther_, 1);
     gain_ = addValue(QStringLiteral("resultsGain"), ResultView::Azimuth);
     frontToBack_ = addValue(QStringLiteral("resultsFrontToBack"), ResultView::Azimuth);
     frontToRear_ = addValue(QStringLiteral("resultsFrontToRear"), ResultView::Azimuth);
-    place(0, 0, tr("R"), resistance_);
-    place(0, 2, tr("X"), reactance_);
-    place(1, 0, tr("SWR"), swr_, 3);
+    resistanceName_ = place(0, 0, tr("R"), resistance_);
+    reactanceName_ = place(0, 2, tr("X"), reactance_);
+    swrName_ = place(1, 0, tr("SWR"), swrRow, 3);
+    resistanceName_->setObjectName(QStringLiteral("resultsResistanceName"));
+    reactanceName_->setObjectName(QStringLiteral("resultsReactanceName"));
+    swrName_->setObjectName(QStringLiteral("resultsSwrName"));
     place(2, 0, tr("Gain"), gain_, 3);
     place(3, 0, tr("F/B"), frontToBack_);
     place(3, 2, tr("F/R"), frontToRear_);
@@ -136,17 +156,9 @@ void KeyNumberStrip::setFrequencies(const std::vector<double>& frequenciesMHz,
 void KeyNumberStrip::setSummary(const analysis::ResultSummary& summary,
     double referenceImpedanceOhms)
 {
-    const auto& feedpoint = summary.selectedFeedpoint;
-    resistance_->setText(valueText(feedpoint
-        ? std::optional{feedpoint->impedance.real()} : std::nullopt, tr(" Ω")));
-    reactance_->setText(valueText(feedpoint
-        ? std::optional{feedpoint->impedance.imag()} : std::nullopt, tr(" Ω")));
-    const auto referenceImpedance = formatReferenceImpedance(referenceImpedanceOhms);
-    swrText_ = feedpoint ? tr("%1 (Z0 %2)").arg(formatDecimal(feedpoint->swr), referenceImpedance)
-                         : QString::fromUtf8("—");
-    swrToolTip_ = tr("SWR at the feedpoint against the Z0 %1 reference impedance, set in the "
-                     "model tree's Z0 row.").arg(referenceImpedance);
-    setRadio(std::nullopt);
+    summary_ = summary;
+    referenceImpedanceOhms_ = referenceImpedanceOhms;
+    setFeedEnds(std::nullopt);
 
     const auto selectedGain = summary.selectedGain
         ? std::optional{gainText(*summary.selectedGain)} : std::nullopt;
@@ -178,12 +190,27 @@ void KeyNumberStrip::setSummary(const analysis::ResultSummary& summary,
                  "there is no azimuth data to read F/R from. Add an azimuth cut or a full "
                  "pattern in Analysis › Requests.\n%1").arg(frontToRearDefinition));
 
+    showExtrema(std::nullopt);
+}
+
+void KeyNumberStrip::showExtrema(const std::optional<FeedEnds>& ends)
+{
+    const auto& summary = summary_;
+    const auto referenceImpedance = formatReferenceImpedance(referenceImpedanceOhms_);
     QStringList extrema;
     QStringList extremaToolTips;
-    if (summary.minimumSwr) {
-        extrema.append(tr("Min SWR %1 @ %2 MHz").arg(formatDecimal(summary.minimumSwr->swr),
-            formatDecimal(summary.minimumSwr->frequencyMHz)));
-        extremaToolTips.append(tr("Lowest SWR in the band against Z0 %1.").arg(referenceImpedance));
+    const auto minimum = ends ? ends->minimumSwr : summary.minimumSwr;
+    if (minimum) {
+        extrema.append((ends ? (ends->atRadio ? tr("Min SWR at radio %1 @ %2 MHz")
+                                              : tr("Min SWR at antenna %1 @ %2 MHz"))
+                             : tr("Min SWR %1 @ %2 MHz"))
+                .arg(formatDecimal(minimum->swr), formatDecimal(minimum->frequencyMHz)));
+        extremaToolTips.append(ends
+            ? (ends->atRadio ? tr("Lowest SWR in the band at the radio, through the feed system, "
+                                  "against Z0 %1.")
+                             : tr("Lowest SWR in the band at the antenna's feedpoint against Z0 %1."))
+                  .arg(referenceImpedance)
+            : tr("Lowest SWR in the band against Z0 %1.").arg(referenceImpedance));
     }
     if (summary.peakGain) {
         const auto peak = gainText(*summary.peakGain);
@@ -197,24 +224,67 @@ void KeyNumberStrip::setSummary(const analysis::ResultSummary& summary,
     extrema_->setVisible(!extrema.isEmpty());
 }
 
-void KeyNumberStrip::setRadio(const std::optional<RadioValues>& radio)
+void KeyNumberStrip::setFeedEnds(const std::optional<FeedEnds>& ends)
 {
-    if (!radio) {
-        swr_->setText(swrText_);
-        swr_->setToolTip(swrToolTip_);
+    const auto referenceImpedance = formatReferenceImpedance(referenceImpedanceOhms_);
+    // A feed system that shorts the line (a shorted stub of length 0) reflects everything.
+    const auto swrText = [](double swr) {
+        return std::isfinite(swr) ? formatDecimal(swr) : QString::fromUtf8("∞");
+    };
+    auto bold = swr_->font();
+    bold.setBold(ends.has_value());
+    swr_->setFont(bold);
+    if (!ends) {
+        const auto& feedpoint = summary_.selectedFeedpoint;
+        resistanceName_->setText(tr("R"));
+        reactanceName_->setText(tr("X"));
+        swrName_->setText(tr("SWR"));
+        resistance_->setText(valueText(feedpoint
+            ? std::optional{feedpoint->impedance.real()} : std::nullopt, tr(" Ω")));
+        reactance_->setText(valueText(feedpoint
+            ? std::optional{feedpoint->impedance.imag()} : std::nullopt, tr(" Ω")));
+        swr_->setText(feedpoint ? tr("%1 (Z0 %2)").arg(formatDecimal(feedpoint->swr), referenceImpedance)
+                                : QString::fromUtf8("—"));
+        const auto tip = tr("SWR at the feedpoint against the Z0 %1 reference impedance, set in "
+                            "the model tree's Z0 row.").arg(referenceImpedance);
+        swr_->setToolTip(tip);
+        swrOther_->clear();
+        swrOther_->setToolTip({});
+        swrOther_->hide();
+        showExtrema(std::nullopt);
         return;
     }
-    // A feed system that shorts the line (a shorted stub of length 0) reflects everything.
-    const auto full = !std::isfinite(radio->swr);
-    const auto swr = full ? QString::fromUtf8("∞") : formatDecimal(radio->swr);
-    swr_->setText(tr("%1 · radio %2").arg(swrText_, swr));
-    swr_->setToolTip(swrToolTip_ + QLatin1Char('\n')
-        + (full ? tr("The feed system reflects all power back to the radio: a part shorts or "
-                     "opens the line (a shorted stub of length 0 is a short).") + QLatin1Char('\n')
-                : QString())
-        + tr("At the radio, through the feed system in the model tree's Feed row: SWR %1, "
-             "chain loss %2.").arg(swr, radio->chainLossDb
-                 ? tr("%1 dB").arg(formatDecimal(*radio->chainLossDb)) : QString::fromUtf8("—")));
+    const auto end = ends->atRadio ? tr("at radio") : tr("at antenna");
+    resistanceName_->setText(tr("R %1").arg(end));
+    reactanceName_->setText(tr("X %1").arg(end));
+    swrName_->setText(tr("SWR %1").arg(end));
+    resistance_->setText(valueText(ends->shownImpedance.real(), tr(" Ω")));
+    reactance_->setText(valueText(ends->shownImpedance.imag(), tr(" Ω")));
+    swr_->setText(tr("%1 (Z0 %2)").arg(swrText(ends->shownSwr), referenceImpedance));
+    QStringList other{(ends->atRadio ? tr("antenna %1") : tr("radio %1")).arg(swrText(ends->otherSwr))};
+    // A low SWR bought with loss shows at a glance.
+    if (ends->chainLossDb && *ends->chainLossDb >= 1.0)
+        other.push_back(tr("chain loss %1 dB").arg(formatDecimal(*ends->chainLossDb)));
+    swrOther_->setText(other.join(QStringLiteral(" · ")));
+    swrOther_->show();
+    const auto full = !std::isfinite(ends->atRadio ? ends->shownSwr : ends->otherSwr);
+    const auto tip = tr("%1 against Z0 %2. Show at on the Smith chart or the SWR plots picks the "
+                        "end: the antenna's own feedpoint, or the radio, through the feed system "
+                        "in the model tree's Feed row.\nAt the antenna: SWR %3. At the radio: SWR "
+                        "%4. Chain loss %5.")
+                         .arg(ends->atRadio ? tr("SWR at the radio") : tr("SWR at the antenna"),
+                             referenceImpedance,
+                             swrText(ends->atRadio ? ends->otherSwr : ends->shownSwr),
+                             swrText(ends->atRadio ? ends->shownSwr : ends->otherSwr),
+                             ends->chainLossDb ? tr("%1 dB").arg(formatDecimal(*ends->chainLossDb))
+                                               : QString::fromUtf8("—"))
+        + (full ? QLatin1Char('\n')
+                + tr("The feed system reflects all power back to the radio: a part shorts or "
+                     "opens the line (a shorted stub of length 0 is a short).")
+                : QString{});
+    swr_->setToolTip(tip);
+    swrOther_->setToolTip(tip);
+    showExtrema(ends);
 }
 
 void KeyNumberStrip::setStale(bool stale)

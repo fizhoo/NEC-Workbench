@@ -59,9 +59,11 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const QRectF box = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
-        if (isChecked() || underMouse()) {
+        // Lit under the pointer, or where the chart or the Feed page points at it.
+        const auto lit = underMouse() || property("lit").toBool();
+        if (isChecked() || lit) {
             auto fill = palette().color(QPalette::Highlight);
-            fill.setAlpha(isChecked() ? 45 : 25);
+            fill.setAlpha(isChecked() ? 45 : 40);
             painter.setPen(isChecked() ? QPen(palette().color(QPalette::Text), 1.5) : Qt::NoPen);
             painter.setBrush(fill);
             painter.drawRoundedRect(box, 3, 3);
@@ -126,6 +128,9 @@ NetworkStrip::NetworkStrip(QWidget* parent)
     row_->setContentsMargins(2, 0, 2, 0);
     row_->setSpacing(4);
     scroll_->setWidget(content_);
+    // The content keeps its own width (widgetResizable off), so it follows its layout itself:
+    // every change of an item (shown, hidden, bold, new text) sizes it again.
+    content_->installEventFilter(this);
     layout->addWidget(left_);
     layout->addWidget(scroll_, 1);
     layout->addWidget(right_);
@@ -153,6 +158,34 @@ void NetworkStrip::setSelection(model::FeedSelection selection)
     if (selection == selection_) return;
     selection_ = selection;
     showChecks();
+}
+
+void NetworkStrip::setHighlighted(model::FeedSelection selection)
+{
+    if (selection == highlighted_) return;
+    highlighted_ = selection;
+    showHighlight();
+}
+
+void NetworkStrip::showHighlight()
+{
+    for (const auto& item : items_) {
+        const auto lit = highlighted_.kind != model::FeedSelection::Kind::None
+            && item.selection == highlighted_;
+        if (item.widget->property("lit").toBool() == lit) continue;
+        item.widget->setProperty("lit", lit);
+        // A slice lit shows in the text colour; a chip draws its own.
+        if (item.selection.kind == model::FeedSelection::Kind::MainLine && item.selection != selection_)
+            item.widget->setForegroundRole(lit ? QPalette::Text : QPalette::PlaceholderText);
+        item.widget->update();
+    }
+    // The lit chip in view, as the selected one is.
+    for (const auto& item : items_) {
+        if (item.widget->property("lit").toBool()) {
+            scroll_->ensureWidgetVisible(item.widget, 16, 0);
+            break;
+        }
+    }
 }
 
 void NetworkStrip::setSelectedCallback(std::function<void(model::FeedSelection)> callback)
@@ -245,6 +278,7 @@ void NetworkStrip::rebuild()
         auto* arrow = new QLabel(QStringLiteral("→"), content_);
         arrow->setForegroundRole(QPalette::PlaceholderText);
         row_->addWidget(arrow);
+        arrow->show();
     };
     const auto swatchSize = fontMetrics().height() - 4;
     for (std::size_t index = 0; index < entries.size(); ++index) {
@@ -280,6 +314,9 @@ void NetworkStrip::rebuild()
         widget->setProperty("selectionId", QVariant::fromValue<qulonglong>(entry.selection.id));
         widget->installEventFilter(this);
         row_->addWidget(widget);
+        // Shown now: a child made while the strip is on screen stays hidden until a queued show,
+        // and the layout would size the content without it (the strip went blank after a run).
+        widget->show();
         items_.push_back({widget, entry.text, entry.selection});
     }
     // One line high: what a chip needs, or a label's line where there is none.
@@ -290,6 +327,7 @@ void NetworkStrip::rebuild()
     setFixedHeight(lineHeight);
     scroll_->setFixedHeight(lineHeight);
     showChecks();
+    showHighlight();
     showScrollButtons();
 }
 
@@ -362,6 +400,10 @@ void NetworkStrip::step(int direction)
 
 auto NetworkStrip::eventFilter(QObject* watched, QEvent* event) -> bool
 {
+    if (watched == content_ && event->type() == QEvent::LayoutRequest) {
+        content_->adjustSize();
+        return QWidget::eventFilter(watched, event);
+    }
     if (watched == scroll_->viewport() && event->type() == QEvent::Wheel) {
         // The wheel scrolls sideways: there is nothing up or down.
         const auto* wheel = static_cast<QWheelEvent*>(event);

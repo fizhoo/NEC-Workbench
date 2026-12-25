@@ -772,6 +772,9 @@ void MainWindow::createResultsColumn()
         [this](auto selection) { resultsController_->setFeedSelection(selection); });
     resultsController_->setFeedSelectedCallback(
         [this](auto selection) { feedChainEditor_->select(selection); });
+    // Hover both ways; it selects nothing.
+    feedChainEditor_->setHoverCallback([this](auto hovered) { resultsController_->setFeedHighlight(hovered); });
+    resultsController_->setFeedHoveredCallback([this](auto hovered) { feedChainEditor_->setHighlighted(hovered); });
     resultsController_->setColumnChangedCallback([this](const ResultState& state, bool stale) {
         geometryWorkspace_->setResults(state, stale);
     });
@@ -1317,24 +1320,7 @@ void MainWindow::applyWorkspaceDensity()
     applicationFont.setPointSize(workspaceDensityFontSize(workspaceDensity_));
     QApplication::setFont(applicationFont);
 
-    const auto controlHeight = workspaceDensity_ == WorkspaceDensity::Compact ? 20
-        : workspaceDensity_ == WorkspaceDensity::Standard ? 24 : 28;
-    const auto horizontalPadding = workspaceDensity_ == WorkspaceDensity::Compact ? 4
-        : workspaceDensity_ == WorkspaceDensity::Standard ? 6 : 8;
-    const auto tabPadding = workspaceDensity_ == WorkspaceDensity::Compact ? 3
-        : workspaceDensity_ == WorkspaceDensity::Standard ? 5 : 7;
-    const auto toolbarHeight = workspaceDensity_ == WorkspaceDensity::Compact ? 24
-        : workspaceDensity_ == WorkspaceDensity::Standard ? 29 : 34;
-    qApp->setStyleSheet(QStringLiteral(
-        "QToolBar { spacing: 2px; padding: 0px 2px; min-height: %1px; }"
-        "QToolButton { padding: 1px %2px; }"
-        "QPushButton, QComboBox, QLineEdit, QAbstractSpinBox { min-height: %3px; padding: 1px %2px; }"
-        "QPushButton[pendingChanges=\"true\"] { background-color: #d98218; color: white; font-weight: 600; }"
-        "QTabBar::tab { padding: %4px %5px; }"
-        "QHeaderView::section { padding: 2px %2px; }"
-        "QTableView::item, QTreeView::item, QListView::item { padding: 1px %2px; }"
-        "QStatusBar { min-height: %3px; }"
-    ).arg(toolbarHeight).arg(horizontalPadding).arg(controlHeight).arg(tabPadding).arg(tabPadding + 4));
+    qApp->setStyleSheet(workspaceStyleSheet(workspaceDensity_));
     // A new style sheet puts back the fonts the widgets had before it, so the sizes go on after.
     for (auto* root : roots) applyWorkspaceDensityFont(root, workspaceDensity_);
 }

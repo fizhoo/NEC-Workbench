@@ -168,9 +168,10 @@ state while another is shown. The collapsible results column is on the right. Th
   and back between the planes, chain loss, and the fed source). `FeedPlanes`
   carries the chain, the plane shown and where a measured file was measured; it is
   `ResultState::feed`, which `ResultsController` owns (`setFeedChain` from the deck or the
-  Feed page's live preview, `setPlanes` from the views' Plane combos and the Smith chart's Measured ▾ menu, the
+  Feed page's live preview, `setPlanes` from the views' Show at combos (`addShowAtItems`) and the Smith chart's Measured ▾ menu, the
   latter remembered per model by `measuredFiles`). The Smith chart and `SweepPlotsView`
-  move every trace through it, and the strip adds the SWR at the radio. The Feed row's page
+  move every trace through it, and `KeyNumberStrip::setFeedEnds` shows R, X and SWR at the end
+  Show at picks, the other end's SWR and a chain loss of 1 dB or more beside it. The Feed row's page
   is `ui/setup/FeedChainEditor`: the source and the one main line on top, and below it
   `MatchNetworkEditor`, the physical network from ANTENNA to RADIO in electrical order
   (`analysis::networkRows`: the parts, the balun among them, and the main line's slices as
@@ -190,10 +191,17 @@ state while another is shown. The collapsible results column is on the right. Th
   editing pauses. The Smith chart draws `chainPath` at At:, each part in its family's colour
   (`ui/analysis/FeedPartStyle`: a light and a dark set, chosen by the chart's own Base, which
   the colours follow as it changes) with its label, an arrowhead at its radio end, and ANT and
-  RADIO at the path's ends. Under it, `NetworkStrip` shows the network in one line from
+  RADIO at the path's ends (on opposite sides where they meet). `layoutChart` reserves the
+  readout's room beside or above the plot, from template lines so selection never moves the
+  chart, and clips the chart's contents to the plot; a legend sits in a free corner, each path
+  piece has a tooltip, and a one-time hint (`results/smithPathHintShown`) explains the path.
+  Hover goes both ways without touching the selection: the chart's hovered piece goes through
+  `ResultsController::setFeedHoveredCallback` to the strip and the Feed page's rows, and a
+  hovered row comes back through `setFeedHighlight`. Under it, `NetworkStrip` shows the network in one line from
   `networkRows`, a chip per part. Hovering a chip lights its path; clicking one selects it by
   id, as a click on the chart does. The strip never takes a second line, scrolling sideways
-  instead, and its toggle collapses it to nothing. Image export adds the strip's text as a
+  instead, and its **Parts** toggle collapses it to nothing. Its chips are shown as they are
+  added: a child added to a visible parent stays hidden, and the layout ignores it. Image export adds the strip's text as a
   caption, and the readout a line for the selected part (Z in, Z out, its loss). Only the
   selected part shows its
   handles, a value circle at its end and, along the line, a position square at its start (the

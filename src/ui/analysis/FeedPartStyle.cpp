@@ -1,5 +1,8 @@
 #include "ui/analysis/FeedPartStyle.h"
 
+#include "analysis/FeedChain.h"
+
+#include <QComboBox>
 #include <QPainter>
 #include <QPixmap>
 
@@ -33,17 +36,37 @@ auto isDarkBackground(const QPalette& palette) -> bool
 
 auto familyColor(PartFamily family, bool darkBackground) -> QColor
 {
-    // Chosen against the trace colours (design §9): the proposed purple #6B3FA0 sat on the
-    // trace purple, so the balun and transformer are plum; the inductor is olive and the
-    // capacitor ochre, away from the trace green and orange.
+    // Bold, clearly different hues from the Okabe-Ito colour-blind-safe set (design §9): the
+    // originals, a little lighter, on a dark background; darker shades of the same hues on a
+    // light one, for 4:1 contrast. The main line is a neutral grey, its slices unlabelled.
     switch (family) {
     case PartFamily::MainLine:
-    case PartFamily::SeriesLine: return darkBackground ? QColor(0x9D, 0xB2, 0xBF) : QColor(0x5F, 0x7A, 0x8A);
-    case PartFamily::Transformer: return darkBackground ? QColor(0xC7, 0x9A, 0xC9) : QColor(0x7A, 0x3A, 0x7A);
-    case PartFamily::Inductor: return darkBackground ? QColor(0xA6, 0xC4, 0x6A) : QColor(0x5E, 0x7F, 0x12);
-    case PartFamily::Capacitor: return darkBackground ? QColor(0xE0, 0xB5, 0x4F) : QColor(0x96, 0x68, 0x00);
-    case PartFamily::Resistor: return darkBackground ? QColor(0xC4, 0x9A, 0x7C) : QColor(0x8A, 0x5A, 0x3C);
-    case PartFamily::Stub: return darkBackground ? QColor(0x5C, 0xC8, 0xC0) : QColor(0x00, 0x7A, 0x80);
+    case PartFamily::SeriesLine: return darkBackground ? QColor(0xA3, 0xA3, 0xA3) : QColor(0x73, 0x73, 0x73);
+    // Reddish purple.
+    case PartFamily::Transformer: return darkBackground ? QColor(0xE0, 0x8F, 0xBE) : QColor(0xA8, 0x48, 0x7F);
+    // Bluish green.
+    case PartFamily::Inductor: return darkBackground ? QColor(0x19, 0xC4, 0x96) : QColor(0x00, 0x7A, 0x5A);
+    // Orange.
+    case PartFamily::Capacitor: return darkBackground ? QColor(0xE6, 0x9F, 0x00) : QColor(0xB4, 0x6B, 0x00);
+    // Vermillion, darker than the orange on a light background so the two stay apart for
+    // red-green colour blindness too.
+    case PartFamily::Resistor: return darkBackground ? QColor(0xFF, 0x7F, 0x4D) : QColor(0x8C, 0x2D, 0x00);
+    // Blue.
+    case PartFamily::Stub: return darkBackground ? QColor(0x4F, 0xB0, 0xF0) : QColor(0x00, 0x68, 0xA8);
+    }
+    return {};
+}
+
+auto chartTraceColor(ChartTrace trace, bool darkBackground) -> QColor
+{
+    switch (trace) {
+    // Neutral, so no part's hue is taken and the theme's accent (any colour on Windows) cannot
+    // fall on one.
+    case ChartTrace::Model: return darkBackground ? QColor(0xF2, 0xF2, 0xF2) : QColor(0x1E, 0x1E, 0x1E);
+    // The Okabe-Ito yellow, dash-dot; a dark gold on a light background.
+    case ChartTrace::Measured: return darkBackground ? QColor(0xF0, 0xE4, 0x42) : QColor(0x6E, 0x62, 0x00);
+    // A quiet guide, lighter (or darker) than the main line, so the two stay apart.
+    case ChartTrace::SwrCircle: return darkBackground ? QColor(0x66, 0x66, 0x66) : QColor(0xB4, 0xB4, 0xB4);
     }
     return {};
 }
@@ -51,6 +74,19 @@ auto familyColor(PartFamily family, bool darkBackground) -> QColor
 auto familyColor(PartFamily family, const QPalette& palette) -> QColor
 {
     return familyColor(family, isDarkBackground(palette));
+}
+
+void addShowAtItems(QComboBox* box)
+{
+    box->addItem(QObject::tr("Show at: Antenna"), static_cast<int>(analysis::ReferencePlane::Feedpoint));
+    box->addItem(QObject::tr("Show at: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
+    box->setToolTip(showAtToolTip());
+}
+
+auto showAtToolTip() -> QString
+{
+    return QObject::tr("Antenna: the antenna's own impedance at its feedpoint. Radio: what the "
+                       "radio sees after the feed system (balun, feed line and matching parts).");
 }
 
 auto familyPenStyle(PartFamily family) -> Qt::PenStyle
@@ -76,29 +112,6 @@ auto familySwatch(PartFamily family, const QPalette& palette, int size) -> QIcon
         painter.setBrush(color);
         const auto inset = size * 0.12;
         painter.drawRoundedRect(QRectF(inset, inset, size - 2 * inset, size - 2 * inset), 2, 2);
-    }
-    painter.end();
-    return QIcon(pixmap);
-}
-
-auto networkStripIcon(const QPalette& palette, int height) -> QIcon
-{
-    const auto side = std::max(4, height * 5 / 8);
-    const auto gap = std::max(2, side / 2);
-    const auto width = 3 * side + 2 * gap;
-    QPixmap pixmap(width, height);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const auto y = (height - side) / 2.0;
-    painter.setPen(QPen(familyColor(PartFamily::MainLine, palette), 1.5));
-    painter.drawLine(QPointF(0, height / 2.0), QPointF(width, height / 2.0));
-    painter.setPen(Qt::NoPen);
-    auto x = 0.0;
-    for (const auto family : {PartFamily::Transformer, PartFamily::Stub, PartFamily::Capacitor}) {
-        painter.setBrush(familyColor(family, palette));
-        painter.drawRoundedRect(QRectF(x, y, side, side), 1.5, 1.5);
-        x += side + gap;
     }
     painter.end();
     return QIcon(pixmap);

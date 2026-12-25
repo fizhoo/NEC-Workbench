@@ -51,6 +51,12 @@ public:
     // The part, or the main line, selected on the Feed page: its path is drawn heavier, and a
     // part's handles are shown.
     void setFeedSelection(model::FeedSelection selection);
+    // The part, or the main line, under the pointer on the Feed page: its path is lit on the
+    // chart and its chip on the strip. It selects nothing.
+    void setFeedHighlight(model::FeedSelection selection);
+    // Called with the part, or the main line, the pointer comes over on the chart or the strip,
+    // and with none when it leaves; for the Feed page's row.
+    void setFeedHoveredCallback(std::function<void(model::FeedSelection)> callback);
     // Called when a click on the chart selects a part or the main line, or Escape clears the
     // selection; not for setFeedSelection.
     void setFeedSelectedCallback(std::function<void(model::FeedSelection)> callback);
@@ -136,8 +142,12 @@ private:
     // The chain's path as drawn: the parts, and where each one starts.
     std::vector<analysis::ChainPathSegment> path_;
     model::FeedSelection selection_;
-    // What the pointer is over on the network strip.
+    // What the pointer is over on the network strip, and on the Feed page.
     model::FeedSelection stripHovered_;
+    model::FeedSelection pageHovered_;
+    std::function<void(model::FeedSelection)> feedHovered_;
+    // The part, or the main line, a piece of the path stands for.
+    [[nodiscard]] auto selectionOf(int part) const -> model::FeedSelection;
     // A drag under way: the part, its handle, and what it began with.
     struct Drag {
         std::uint64_t id{};

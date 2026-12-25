@@ -62,6 +62,10 @@ public:
     // Selects a part or the main line, or nothing, as a click on the Smith chart does; calls
     // nothing back.
     void select(model::FeedSelection selection);
+    // Hover with the Smith chart: the row lit for what the pointer is over there, and called
+    // with the row the pointer comes over here. It selects nothing.
+    void setHighlighted(model::FeedSelection selection);
+    void setHoverCallback(std::function<void(model::FeedSelection)> callback);
 
 private:
     [[nodiscard]] auto chain() const -> std::optional<model::FeedChain>;
