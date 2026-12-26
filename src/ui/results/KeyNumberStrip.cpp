@@ -255,6 +255,8 @@ void KeyNumberStrip::setFeedEnds(const std::optional<FeedEnds>& ends)
         return;
     }
     const auto end = ends->atRadio ? tr("at radio") : tr("at antenna");
+    // Two decimals, as the chart's readout; a loss that rounds to zero has no sign.
+    const auto lossText = [](double db) { return QString::number(std::round(db * 100.0) / 100.0 + 0.0, 'f', 2); };
     resistanceName_->setText(tr("R %1").arg(end));
     reactanceName_->setText(tr("X %1").arg(end));
     swrName_->setText(tr("SWR %1").arg(end));
@@ -262,10 +264,11 @@ void KeyNumberStrip::setFeedEnds(const std::optional<FeedEnds>& ends)
     reactance_->setText(valueText(ends->shownImpedance.imag(), tr(" Ω")));
     swr_->setText(tr("%1 (Z0 %2)").arg(swrText(ends->shownSwr), referenceImpedance));
     QStringList other{(ends->atRadio ? tr("antenna %1") : tr("radio %1")).arg(swrText(ends->otherSwr))};
-    // A low SWR bought with loss shows at a glance.
+    // A low SWR bought with loss shows at a glance: with too little room the other end's SWR
+    // goes first, whole, and the chain loss last; neither is ever cut inside its number.
     if (ends->chainLossDb && *ends->chainLossDb >= 1.0)
-        other.push_back(tr("chain loss %1 dB").arg(formatDecimal(*ends->chainLossDb)));
-    swrOther_->setText(other.join(QStringLiteral(" · ")));
+        other.push_back(tr("chain loss %1 dB").arg(lossText(*ends->chainLossDb)));
+    swrOther_->setItems(other, QStringLiteral(" · "));
     swrOther_->show();
     const auto full = !std::isfinite(ends->atRadio ? ends->shownSwr : ends->otherSwr);
     const auto tip = tr("%1 against Z0 %2. Show at on the Smith chart or the SWR plots picks the "
@@ -276,7 +279,7 @@ void KeyNumberStrip::setFeedEnds(const std::optional<FeedEnds>& ends)
                              referenceImpedance,
                              swrText(ends->atRadio ? ends->otherSwr : ends->shownSwr),
                              swrText(ends->atRadio ? ends->shownSwr : ends->otherSwr),
-                             ends->chainLossDb ? tr("%1 dB").arg(formatDecimal(*ends->chainLossDb))
+                             ends->chainLossDb ? tr("%1 dB").arg(lossText(*ends->chainLossDb))
                                                : QString::fromUtf8("—"))
         + (full ? QLatin1Char('\n')
                 + tr("The feed system reflects all power back to the radio: a part shorts or "

@@ -958,7 +958,7 @@ windows open. From top to bottom it shows:
   at the selected frequency. With a [feed system](#feed-system) set, R, X and SWR are those
   at the end chosen by **Show at** on the Smith chart or SWR plots, and say so ("SWR at
   radio 1.08"); beside the SWR, in small text, is the other end's ("antenna 32.8") and, when
-  it is 1 dB or more, the chain loss ("chain loss 15.5 dB"), so a low SWR bought with loss
+  it is 1 dB or more, the chain loss ("chain loss 15.50 dB"), so a low SWR bought with loss
   shows at a glance. The minimum SWR is searched over the same end. Then the band's minimum
   SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more

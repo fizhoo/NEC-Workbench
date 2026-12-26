@@ -1642,24 +1642,51 @@ auto SmithChartWidget::readoutLines(bool hovering) const -> QStringList
 auto SmithChartWidget::wrapLines(const QStringList& lines, const QFontMetricsF& metrics,
     double width) -> QStringList
 {
+    const auto indent = QStringLiteral("  ");
+    // Cut with …; where not even one character and … fit (a very narrow width), nothing.
+    const auto fitted = [&](const QString& text) {
+        const auto elided = metrics.elidedText(text, Qt::ElideRight, width);
+        return metrics.horizontalAdvance(elided) <= width ? elided : QString{};
+    };
     QStringList wrapped;
     for (const auto& line : lines) {
         auto rest = line;
+        // Where the text proper starts: after the indent on a continuation. Split points are
+        // only looked for after it, and every pass takes at least one character from after
+        // it, so the loop ends.
+        qsizetype start = 0;
         while (metrics.horizontalAdvance(rest) > width) {
-            // The last space that leaves a fitting start; a word too long alone is cut with ….
-            auto cut = -1;
-            for (auto at = rest.lastIndexOf(QLatin1Char(' ')); at > 0;
+            // The last space after the indent that leaves a fitting start.
+            qsizetype cut = -1;
+            for (auto at = rest.lastIndexOf(QLatin1Char(' ')); at > start;
                  at = rest.lastIndexOf(QLatin1Char(' '), at - 1)) {
                 if (metrics.horizontalAdvance(rest.left(at)) <= width) {
                     cut = at;
                     break;
                 }
             }
-            if (cut <= 0) break;
-            wrapped.push_back(rest.left(cut));
-            rest = QStringLiteral("  ") + rest.mid(cut + 1);
+            if (cut < 0) {
+                // No space fits: the first word alone is too wide, so it is cut with ….
+                const auto space = rest.indexOf(QLatin1Char(' '), start);
+                const auto word = space < 0 ? rest : rest.left(space);
+                wrapped.push_back(fitted(word));
+                if (space < 0) {
+                    rest.clear();
+                    break;
+                }
+                cut = space;
+            } else {
+                wrapped.push_back(rest.left(cut));
+            }
+            // The next line starts at the next word: the spaces between are dropped.
+            auto next = cut + 1;
+            while (next < rest.size() && rest[next] == QLatin1Char(' ')) ++next;
+            rest = indent + rest.mid(next);
+            start = indent.size();
         }
-        wrapped.push_back(metrics.elidedText(rest, Qt::ElideRight, width));
+        // A continuation of nothing but spaces adds no line.
+        if (start == 0 || !rest.trimmed().isEmpty())
+            wrapped.push_back(fitted(rest));
     }
     return wrapped;
 }

@@ -82,6 +82,11 @@ struct SmithPartReadout {
 // wheel zooms about the pointer, a drag from empty chart pans, and a double-click fits.
 class SmithChartWidget final : public QWidget {
 public:
+    // Lines broken at spaces to fit a width, continuations indented by two spaces. A word
+    // too long for the width alone is cut with …; every line returned fits the width.
+    [[nodiscard]] static auto wrapLines(const QStringList& lines, const QFontMetricsF& metrics,
+        double width) -> QStringList;
+
     explicit SmithChartWidget(QWidget* parent = nullptr);
 
     // The plane names where the impedances are read, in the title; empty for the feedpoint.
@@ -190,9 +195,6 @@ private:
     void layoutChart();
     // The readout's lines: the point under the pointer, else At:, and the selected part's.
     [[nodiscard]] auto readoutLines(bool hovering) const -> QStringList;
-    // Lines broken at spaces to fit a width.
-    [[nodiscard]] static auto wrapLines(const QStringList& lines, const QFontMetricsF& metrics,
-        double width) -> QStringList;
     // Every marker drawn, on screen: ANT, RADIO, the At: rings, the sweep's start and end, the
     // measured diamond, the live points; what the legend and the hint keep clear of.
     [[nodiscard]] auto markerPoints() const -> std::vector<QPointF>;

@@ -6,10 +6,12 @@
 #include "PlotSmokeSupport.h"
 
 #include "nec/FeedChainComment.h"
+#include "ui/ElidedLabel.h"
 #include "ui/WorkspaceDensity.h"
 #include "ui/analysis/FeedPartStyle.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/NetworkStrip.h"
+#include "ui/analysis/SmithChartWidget.h"
 #include "ui/setup/FeedChainEditor.h"
 
 #include <QHelpEvent>
@@ -597,6 +599,31 @@ auto summaryBothEnds(QApplication& application) -> int
         if (std::abs(number(text("resultsSwr")) - readoutSwr()) >= 0.006)
             qWarning() << "summary" << text("resultsSwr") << feed.property("readout").toString();
     }
+    // The chain loss in two decimals with its unit; short of room, the other end's SWR goes
+    // first and the chain loss last, each whole, never cut inside its number.
+    {
+        static const QRegularExpression lossFormat(QStringLiteral("· chain loss [0-9]+\\.[0-9]{2} dB$"));
+        auto* other = dynamic_cast<necwb::ui::ElidedLabel*>(feed.results.column()->findChild<QLabel*>(QStringLiteral("resultsSwrOther")));
+        check("chain loss format", other != nullptr && lossFormat.match(other->text()).hasMatch());
+        if (other != nullptr) {
+            const auto parts = other->text().split(QStringLiteral(" · "));
+            const auto widthBefore = other->width();
+            auto whole = true;
+            auto sawLossAlone = false;
+            for (auto width = 1; width <= 400; width += 7) {
+                other->resize(width, other->height());
+                const auto shown = other->shownText();
+                whole = whole && !shown.contains(QChar(0x2026))
+                    && (shown.isEmpty() || shown == other->text() || shown == parts.last())
+                    && other->fontMetrics().horizontalAdvance(shown) <= other->contentsRect().width();
+                sawLossAlone = sawLossAlone || shown == parts.last();
+            }
+            other->resize(widthBefore, other->height());
+            check("dropped whole, chain loss last", whole && sawLossAlone && parts.size() == 2);
+            check("full text in the tooltip", other->toolTip().contains(QStringLiteral("Chain loss "))
+                    && other->toolTip().contains(parts.first().section(QLatin1Char(' '), 1)));
+        }
+    }
     // Below 1 dB, no chain loss.
     auto lossless = *feed.setup.feedChain;
     lossless.match[0].lossDb = 0.0;
@@ -704,6 +731,33 @@ auto stripWithoutResults(QApplication& application) -> int
 
 }
 
+// Codex P1 on #47: wrapping the readout always ends, and every line fits, for an overlong
+// word, a line of spaces and an overlong word after a continuation's indent.
+auto readoutWrapEnds(QApplication&) -> int
+{
+    Checks check("readout wrapping");
+    const QFontMetricsF metrics(QApplication::font());
+    const auto longWord = QStringLiteral("measurement %1.s1p").arg(QString(80, QLatin1Char('a')));
+    const QStringList lines{
+        QString(120, QLatin1Char('a')),
+        QString(60, QLatin1Char(' ')),
+        QStringLiteral("Measured ") + longWord,
+        QStringLiteral("Z 45.6 − j71.6 Ω ") + longWord + QStringLiteral(" and more words after it"),
+        QStringLiteral("a   b    ") + QString(70, QLatin1Char('x')),
+        QString{},
+    };
+    for (const auto width : {0.0, 1.0, 5.0, 12.0, 30.0, 60.0, 120.0, 400.0}) {
+        for (const auto& line : lines) {
+            const auto wrapped = necwb::ui::SmithChartWidget::wrapLines({line}, metrics, width);
+            auto fits = !wrapped.isEmpty() && wrapped.size() <= line.size() + 1;
+            for (const auto& out : wrapped) fits = fits && metrics.horizontalAdvance(out) <= width + 0.01;
+            check("every line fits", fits);
+            if (!fits) qWarning() << "wrap" << width << line << wrapped;
+        }
+    }
+    return check.result(__FILE__, __LINE__);
+}
+
 auto feedSteps() -> std::vector<SmokeStep>
 {
     return {
@@ -715,5 +769,6 @@ auto feedSteps() -> std::vector<SmokeStep>
         {"summary at both ends", &summaryBothEnds},
         {"words, colours and the Parts toggle", &wordsAndToggle},
         {"strip without results", &stripWithoutResults},
+        {"readout wrapping ends", &readoutWrapEnds},
     };
 }
