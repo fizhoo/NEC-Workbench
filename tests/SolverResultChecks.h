@@ -35,6 +35,9 @@ void setFakeSolverMode(const QByteArray& mode, const QString& startedPath = {});
 // it was; a match part dragged on the Smith chart is written when the drag ends, the chart
 // staying in the center; a length saved at once is written.
 [[nodiscard]] auto feedChainInMainWindow(QApplication& application) -> int;
+// The network strip keeps its chips through runs, a Feed page edit, Undo, Redo and a frequency
+// change (#44 left it blank after a second run).
+[[nodiscard]] auto stripAfterRuns(QApplication& application) -> int;
 
 // Run and the AGT: a run that cannot be prepared leaves nothing behind; through the main
 // window, the record, its files, the Runs row and the status for a completed, failed,

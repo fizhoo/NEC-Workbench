@@ -661,6 +661,121 @@ auto checkFeedChainMainWindow(QApplication& application) -> int
 
 }
 
+// The network strip under the Smith chart, in the main window: its chips are there and on
+// screen after a run, after another run, after a Feed page edit and the run after it, after Undo
+// and Redo, and after the frequency changes (the strip went blank after a second run, #44).
+auto checkStripAfterRuns(QApplication& application) -> int
+{
+    const QByteArray model = "CM strip\n"
+                             "CM NECWB feed line RG-213 length=66ft\n"
+                             "CM NECWB match feedpoint balun 4:1\n"
+                             "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                             "CM NECWB match 25ft shunt-c 120pF\n"
+                             "CE\n"
+                             "GW 1 11 0 -5 0 0 5 0 0.001\nGE 0\nEX 0 1 6 0 1 0\n"
+                             "FR 0 3 0 0 14 0.1\nXQ 0\nEN\n";
+    FakeSolverWindow fixture(application, model, false);
+    if (!fixture.opened) return NECWB_CHECK_FAILURE("strip model opened");
+    auto& window = fixture.window;
+    auto* runMenu = window->findChild<QMenu*>(QStringLiteral("runMenu"));
+    auto* run = runMenu != nullptr && !runMenu->actions().isEmpty() ? runMenu->actions().front() : nullptr;
+    auto* runs = window->findChild<QAbstractItemView*>(QStringLiteral("analysisRunsTable"));
+    auto* tree = window->findChild<QTreeWidget*>(QStringLiteral("modelTree"));
+    auto* views = window->findChild<QListWidget*>(QStringLiteral("resultsMoreViews"));
+    if (run == nullptr || runs == nullptr || tree == nullptr || views == nullptr)
+        return NECWB_CHECK_FAILURE("strip main window controls");
+    const auto runOnce = [&](int count) {
+        waitFor(application, 5000, [run] { return run->isEnabled(); });
+        run->trigger();
+        return waitFor(application, 10000, [&] {
+            return runs->model()->rowCount() == count
+                && rowText(*runs->model(), 0).join(u' ').contains(QStringLiteral("Completed"));
+        });
+    };
+    const auto showSmith = [&] {
+        auto* item = views->findItems(QStringLiteral("Smith chart"), Qt::MatchExactly).value(0);
+        if (item != nullptr) Q_EMIT views->itemClicked(item);
+        application.processEvents();
+    };
+    // Every chip shown, inside the strip's viewport where it is not scrolled away, and the
+    // first one fully on screen.
+    const auto chipsShown = [&](int expected) {
+        QTest::qWait(30);
+        auto* strip = window->findChild<QWidget*>(QStringLiteral("smithNetworkStrip"));
+        auto* scroll = strip != nullptr ? strip->findChild<QScrollArea*>(QStringLiteral("smithNetworkScroll")) : nullptr;
+        if (strip == nullptr || scroll == nullptr || !strip->isVisible()) return false;
+        auto chips = strip->findChildren<QAbstractButton*>(QStringLiteral("smithNetworkChip"));
+        chips.removeIf([](QAbstractButton* chip) { return chip->parentWidget() == nullptr || chip->isHidden(); });
+        if (chips.size() != expected) {
+            qWarning() << "strip chips" << chips.size();
+            return false;
+        }
+        std::ranges::sort(chips, {}, [](QAbstractButton* chip) { return chip->x(); });
+        const QRect first(chips.front()->mapTo(scroll->viewport(), QPoint{}), chips.front()->size());
+        const auto ok = std::ranges::all_of(chips, [](QAbstractButton* chip) {
+            return chip->isVisible() && chip->width() >= chip->sizeHint().width();
+        }) && scroll->widget()->width() >= chips.back()->geometry().right()
+            && scroll->viewport()->rect().contains(first);
+        if (!ok) qWarning() << "strip content" << scroll->widget()->size() << first << scroll->viewport()->rect();
+        return ok;
+    };
+    const auto first = runOnce(1);
+    showSmith();
+    const auto afterFirst = chipsShown(3);
+    const auto second = runOnce(2);
+    showSmith();
+    const auto afterSecond = chipsShown(3);
+    // A Feed page edit, while the chart is shown, then a run.
+    auto* feedRow = tree->findItems(QStringLiteral("Feed"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+    if (feedRow == nullptr) return NECWB_CHECK_FAILURE("strip feed row");
+    tree->setCurrentItem(feedRow);
+    application.processEvents();
+    auto* length = window->findChild<QDoubleSpinBox*>(QStringLiteral("feedLineLength"));
+    if (length == nullptr) return NECWB_CHECK_FAILURE("strip feed line length");
+    length->setValue(70.0);
+    Q_EMIT length->editingFinished();
+    QTest::qWait(300);
+    showSmith();
+    const auto afterEdit = chipsShown(3);
+    const auto third = runOnce(3);
+    showSmith();
+    const auto afterThird = chipsShown(3);
+    // Undo and Redo of the edit.
+    auto* deck = window->findChild<QPlainTextEdit*>(QStringLiteral("necSourceEditor"));
+    QAction* undo = nullptr;
+    QAction* redo = nullptr;
+    for (auto* action : window->findChildren<QAction*>()) {
+        if (action->objectName() == QStringLiteral("undoAction")) undo = action;
+        if (action->objectName() == QStringLiteral("redoAction")) redo = action;
+    }
+    auto undone = false;
+    auto redone = false;
+    if (undo != nullptr && redo != nullptr && deck != nullptr) {
+        undo->trigger();
+        QTest::qWait(100);
+        undone = !deck->toPlainText().contains(QStringLiteral("length=70m")) && chipsShown(3);
+        redo->trigger();
+        QTest::qWait(100);
+        redone = deck->toPlainText().contains(QStringLiteral("length=70m")) && chipsShown(3);
+    }
+    // Another frequency.
+    auto* frequency = window->findChild<QComboBox*>(QStringLiteral("resultsFrequency"));
+    auto frequencyOk = false;
+    if (frequency != nullptr && frequency->count() > 1) {
+        frequency->setCurrentIndex((frequency->currentIndex() + 1) % frequency->count());
+        application.processEvents();
+        frequencyOk = chipsShown(3);
+    }
+    if (!first || !second || !third || !afterFirst || !afterSecond || !afterEdit || !afterThird
+        || !undone || !redone || !frequencyOk) {
+        qWarning() << "strip after runs" << first << second << third << afterFirst << afterSecond
+                   << afterEdit << afterThird << (undo != nullptr) << undone << redone
+                   << (frequency != nullptr) << frequencyOk;
+        return NECWB_CHECK_FAILURE("network strip after runs");
+    }
+    return 0;
+}
+
 auto fakeSolverAnswer(const QString& outputPath) -> std::optional<int>
 {
     const auto mode = qgetenv("NECWB_FAKE_SOLVER_MODE");
@@ -712,4 +827,9 @@ auto checkLiveShutdownAndEmptyResults(QApplication& application) -> int
 auto feedChainInMainWindow(QApplication& application) -> int
 {
     return checkFeedChainMainWindow(application);
+}
+
+auto stripAfterRuns(QApplication& application) -> int
+{
+    return checkStripAfterRuns(application);
 }

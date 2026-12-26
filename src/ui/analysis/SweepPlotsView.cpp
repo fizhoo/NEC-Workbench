@@ -4,6 +4,7 @@
 #include "analysis/HistoricalOverlayCompatibility.h"
 #include "ui/DisplayFormat.h"
 #include "ui/ElidedLabel.h"
+#include "ui/analysis/FeedPartStyle.h"
 
 #include <QComboBox>
 #include <QCheckBox>
@@ -921,12 +922,7 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     heading->addSpacing(12);
     planeControl_ = new QComboBox(this);
     planeControl_->setObjectName(QStringLiteral("sweepPlane"));
-    planeControl_->setToolTip(tr("Plot the impedance and SWR at the antenna's feedpoint, or at "
-                                 "the radio end of the feed system set in the model tree's Feed "
-                                 "row"));
-    planeControl_->addItem(tr("Plane: Feedpoint"),
-        static_cast<int>(analysis::ReferencePlane::Feedpoint));
-    planeControl_->addItem(tr("Plane: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
+    addShowAtItems(planeControl_);
     planeControl_->setVisible(false);
     heading->addWidget(planeControl_);
     heading->addWidget(new QLabel(tr("SWR scale:"), this));

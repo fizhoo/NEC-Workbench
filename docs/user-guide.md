@@ -710,11 +710,29 @@ On the [Smith chart](#smith-chart), with a feed system set, the chain's path at 
 drawn part by part from the feedpoint impedance (marked **ANT**) to the radio's (**RADIO**),
 each part with its label from the Feed page and a small arrowhead at its radio end. Each
 family has its own colour, the same on the chart, the network strip and the Feed page's
-rows: the main line blue-grey, a balun or transformer plum, an inductor olive, a capacitor
-ochre, a resistor brown, a stub teal, and a series line blue-grey and dashed. A dark theme
+rows: the main line grey, a balun or transformer reddish purple, an inductor green, a
+capacitor orange, a resistor vermillion (red-orange), a stub blue, and a series line grey and
+dashed. They are bold, colour-blind-friendly hues (from the Okabe-Ito set), and a dark theme
 uses lighter shades of the same. The labels carry the meaning, so the colours are never the
-only cue. Pointing at a part lights its path; pointing at any slice of the main line lights
-them all. Click a part's
+only cue. Pointing at a part lights its path, its chip in the strip and its row on the Feed
+page, and its tooltip names it and its direction ("Feed line RG-213, 0–10 ft from the antenna
+(antenna → radio)", "SS2 Shorted stub RG-213 4 ft, at 10 ft (antenna → radio)"); pointing at
+any slice of the main line lights them all. Pointing at a row on the Feed page or a chip in
+the strip lights its path on the chart the same way. Pointing never selects anything and
+never makes an Undo step. If ANT and RADIO fall on the same spot (a matched or very short
+system), their labels go on opposite sides of it.
+
+The first time a feed system's path is drawn, a small note at the bottom of the chart
+explains it: "The path shows how your feed system moves the antenna's impedance to the
+radio: ANT is the antenna, RADIO is what your radio sees. Select a part to drag it." Close
+it with its ×; it is not shown again.
+
+A small legend in a free corner of the chart, clear of the readout and the markers, tells
+the curves apart: the whole sweep ("whole sweep at radio" or "at antenna"), the measured
+file when one is shown, and the path ("feed system at 14.000 MHz", the **At:** frequency).
+The readout keeps its own room beside or above the chart, whichever leaves the chart
+larger, so it never covers a marker or a path, and a line too long for a narrow pane wraps.
+Click a part's
 path or label to select it (here and on the Feed page; clicking again where parts overlap
 goes to the next one); a click selects and changes nothing. The selected part is drawn
 heavier inside a white outline, and the readout adds a line for it: the impedance going in
@@ -750,7 +768,9 @@ lossy stub the handle lands slightly off it. A drag works from what it began wit
 solve arriving during it does not move the part. What a drag writes is rounded: a distance or
 a line's length to 0.01 ft (or 0.001 m, in the unit it is written in), a value to 4
 significant digits, and the chart works with that rounded value too. A value typed on the
-Feed page is kept exactly as typed.
+Feed page is kept exactly as typed. On the Feed page the arrows and the **↑**/**↓** keys
+step a length or distance by 0.1 ft or 0.01 m, a part's value or Q by one in its
+second-largest digit (100 pF by 10 pF, 4.7 µH by 0.1 µH), and a loss by 0.01 dB.
 
 Under the chart, the **network strip** shows the feed system in one line, from the antenna to
 the radio: `ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO`. Each
@@ -760,9 +780,10 @@ the chart and on the Feed page. That reaches parts whose paths sit on top of eac
 have no length to click, such as a stub of length 0. With a chip focused, **←** and **→**
 select the part before or after it, and **Esc** clears the selection. A long network or a
 narrow window scrolls the strip sideways (the wheel, or **‹** **›** at its ends), keeping the
-selected chip in view; it never takes a second line. The strip's button in the chart's
-controls (three small squares) hides or shows it, remembered between sessions; with no feed
-system there is neither strip nor button. **Export ▾ Image…** adds the same line as a
+selected chip in view; it never takes a second line. It follows every run, sweep, live
+re-run, Feed page edit, Undo and Redo; before the first run it already lists the parts. The
+**Parts** button in the chart's controls hides or shows it, remembered between sessions;
+with no feed system there is neither strip nor button. **Export ▾ Image…** adds the same line as a
 caption under the chart, cut short with … where it is wider than the image.
 
 The network is saved as `CM NECWB match` lines, each place's parts in order from the
@@ -934,9 +955,12 @@ windows open. From top to bottom it shows:
   removing the `FR` would solve both. Run with explicit pattern frequencies runs such a
   deck as written.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
-  at the selected frequency; with a [feed system](#feed-system) set, the SWR at the radio
-  follows the feedpoint's ("1.42 (Z0 50 Ω) · radio 1.31") and its tooltip gives the chain
-  loss. Then the band's minimum SWR and peak gain. Gain and F/B
+  at the selected frequency. With a [feed system](#feed-system) set, R, X and SWR are those
+  at the end chosen by **Show at** on the Smith chart or SWR plots, and say so ("SWR at
+  radio 1.08"); beside the SWR, in small text, is the other end's ("antenna 32.8") and, when
+  it is 1 dB or more, the chain loss ("chain loss 15.50 dB"), so a low SWR bought with loss
+  shows at a glance. The minimum SWR is searched over the same end. Then the band's minimum
+  SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more
   than 90° behind that peak at the same elevation; it reads **—** when the run has no
   azimuth samples behind the peak, and its tooltip says why. Click a number to open
@@ -1054,11 +1078,12 @@ angle).
   note in the status bar. An unsaved model or an example keeps it until it closes, and
   saving the model remembers it.
 
-With a [feed system](#feed-system) set, **Measured at feedpoint / Measured at radio** in the
-**Measured ▾** menu says where the file was measured, and Workbench remembers it with the file. The model
-and the file are always compared at the same plane: with **Plane: Feedpoint**, a file
+With a [feed system](#feed-system) set, **Measured at the antenna (feedpoint)** / **Measured
+at the radio (through the feed line)** in the **Measured ▾** menu says where the analyzer was
+connected, and Workbench remembers it with the file. The model
+and the file are always compared at the same plane: with **Show at: Antenna**, a file
 measured at the radio is moved back through the feed system to the feedpoint
-(de-embedded); with **Plane: Radio**, the model is moved forward to the radio and a file
+(de-embedded); with **Show at: Radio**, the model is moved forward to the radio and a file
 measured at the feedpoint goes with it. Without a feed system, both are shown as they
 are.
 
@@ -1071,12 +1096,13 @@ it at the radio plane, where it is exactly as measured. The historical overlay i
 antenna: at the feedpoint it is shown as solved, and at the radio it goes through the
 current feed system too, so it compares antennas, not feed systems.
 
-#### Feedpoint or Radio
+#### Show at: Antenna or Radio
 
-With a [feed system](#feed-system) set, the Smith chart and the SWR plots get a **Plane**
-combo: **Feedpoint** shows the antenna's own impedance, **Radio** the impedance at the
-radio end of the feed system, against the chart's Z0. Both views share the choice, and
-the SWR thumbnail follows it. At the radio:
+With a [feed system](#feed-system) set, the Smith chart and the SWR plots get a **Show at**
+combo. **Show at: Antenna** is the antenna's own impedance at its feedpoint; **Show at:
+Radio** is what the radio sees after the feed system (balun, feed line and matching parts),
+against the chart's Z0. Both views share the choice, and the SWR thumbnail and the results
+column's R, X and SWR follow it. At the radio:
 
 - The title says "at radio", and only the source the feed system feeds is drawn.
 - The historical overlay goes through the current feed system too, so it compares the

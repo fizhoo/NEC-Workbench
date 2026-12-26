@@ -2,8 +2,13 @@
 
 #include "analysis/FrequencyComparison.h"
 #include "ui/DisplayFormat.h"
+#include "ui/analysis/FeedPartStyle.h"
 
 #include <QApplication>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QToolButton>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -134,7 +139,9 @@ void SmithChartWidget::setPath(std::vector<SmithPathPart> path, bool complete)
     pathComplete_ = complete;
     std::erase_if(highlighted_, [this](int part) { return part >= static_cast<int>(path_.size()); });
     hoverHighlighted_.clear();
+    if (hoveredPart_ && *hoveredPart_ >= static_cast<int>(path_.size())) setHoveredPart(std::nullopt);
     update();
+    placeHint();
 }
 
 void SmithChartWidget::setHighlightedParts(std::vector<int> parts)
@@ -148,6 +155,89 @@ void SmithChartWidget::setPartReadout(std::optional<SmithPartReadout> readout)
 {
     partReadout_ = std::move(readout);
     update();
+}
+
+void SmithChartWidget::setPathLegend(const QString& text)
+{
+    if (text == pathLegend_) return;
+    pathLegend_ = text;
+    update();
+}
+
+void SmithChartWidget::setPathHoveredCallback(std::function<void(std::optional<int>)> callback)
+{
+    pathHovered_ = std::move(callback);
+}
+
+void SmithChartWidget::setHint(const QString& text)
+{
+    if (text.isEmpty()) {
+        if (hint_) hint_->hide();
+        setProperty("hintShown", false);
+        return;
+    }
+    if (!hint_) {
+        auto* frame = new QFrame(this);
+        frame->setObjectName(QStringLiteral("smithHint"));
+        frame->setFrameShape(QFrame::StyledPanel);
+        // In the chart's own colours, as the readout is.
+        frame->setBackgroundRole(QPalette::Base);
+        frame->setForegroundRole(QPalette::Text);
+        frame->setAutoFillBackground(true);
+        auto* layout = new QHBoxLayout(frame);
+        layout->setContentsMargins(6, 3, 2, 3);
+        layout->setSpacing(4);
+        auto* label = new QLabel(frame);
+        label->setObjectName(QStringLiteral("smithHintText"));
+        label->setWordWrap(true);
+        label->setForegroundRole(QPalette::Text);
+        auto small = smallFont();
+        label->setFont(small);
+        layout->addWidget(label, 1);
+        auto* close = new QToolButton(frame);
+        close->setObjectName(QStringLiteral("smithHintClose"));
+        close->setText(QStringLiteral("×"));
+        close->setAutoRaise(true);
+        close->setToolTip(tr("Close this hint; it is not shown again"));
+        close->setAccessibleName(tr("Close hint"));
+        layout->addWidget(close, 0, Qt::AlignTop);
+        connect(close, &QToolButton::clicked, this, [this] {
+            hint_->hide();
+            setProperty("hintShown", false);
+            if (hintClosed_) hintClosed_();
+        });
+        hint_ = frame;
+    }
+    hint_->findChild<QLabel*>(QStringLiteral("smithHintText"))->setText(text);
+    hint_->show();
+    setProperty("hintShown", true);
+    placeHint();
+}
+
+void SmithChartWidget::setHintClosedCallback(std::function<void()> callback)
+{
+    hintClosed_ = std::move(callback);
+}
+
+// At the foot of the chart, or another corner, clear of the markers, the legend and the ANT and
+// RADIO words; never over the readout, which has its own room.
+void SmithChartWidget::placeHint()
+{
+    if (!hint_ || hint_->isHidden()) return;
+    layoutChart();
+    const auto width = std::min(plotRect_.width() - 12.0, 340.0);
+    auto* layout = hint_->layout();
+    const auto height = layout->hasHeightForWidth()
+        ? layout->totalHeightForWidth(static_cast<int>(width)) : hint_->sizeHint().height();
+    std::vector<QRectF> avoid;
+    if (const auto legend = legendRect(); !legend.isEmpty()) avoid.push_back(legend);
+    const auto ends = endLabels();
+    for (const auto& box : {ends.antBox, ends.radioBox}) {
+        if (!box.isEmpty()) avoid.push_back(box);
+    }
+    const auto box = freeCorner(QSizeF(width, height), avoid).toAlignedRect();
+    if (hint_->geometry() != box) hint_->setGeometry(box);
+    setProperty("hintRect", QRectF(box));
 }
 
 void SmithChartWidget::setPathDraggedCallback(
@@ -200,7 +290,11 @@ auto SmithChartWidget::exportImage() -> QPixmap
     auto fitted = std::exchange(fitted_, std::nullopt);
     auto highlighted = std::exchange(highlighted_, {});
     auto hoverHighlighted = std::exchange(hoverHighlighted_, {});
+    // The hint is for the screen, not the image.
+    const auto hinted = hint_ && !hint_->isHidden();
+    if (hinted) hint_->hide();
     const auto image = grab();
+    if (hinted) hint_->show();
     live_ = std::move(live);
     shownLive_ = std::move(shownLive);
     hovered_ = hovered;
@@ -211,6 +305,12 @@ auto SmithChartWidget::exportImage() -> QPixmap
     return image;
 }
 
+void SmithChartWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    placeHint();
+}
+
 void SmithChartWidget::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
@@ -219,6 +319,9 @@ void SmithChartWidget::paintEvent(QPaintEvent*)
     setProperties();
     endLabels_.clear();
     endLabelPositions_.clear();
+    // The chart in its own area: nothing of it reaches the readout's.
+    painter.save();
+    painter.setClipRect(plotRect_);
     drawGrid(painter);
     if (swrCircle_ > 1.0) drawSwrCircle(painter);
     auto clipped = 0;
@@ -240,10 +343,13 @@ void SmithChartWidget::paintEvent(QPaintEvent*)
     drawMeasuredMarker(painter);
     drawLivePoints(painter);
     drawHovered(painter);
+    painter.restore();
     drawTitleAndLegend(painter);
     drawReadout(painter);
     drawNote(painter, clipped);
     setProperty("rimClippedCount", clipped);
+    // The markers may have moved (a zoom, a pan, another path): the hint keeps clear of them.
+    placeHint();
 }
 
 void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
@@ -296,6 +402,7 @@ void SmithChartWidget::mouseMoveEvent(QMouseEvent* event)
 
 void SmithChartWidget::leaveEvent(QEvent*)
 {
+    setHoveredPart(std::nullopt);
     if (!hoverHighlighted_.empty()) {
         hoverHighlighted_.clear();
         update();
@@ -425,7 +532,13 @@ auto SmithChartWidget::event(QEvent* event) -> bool
     }
     if (event->type() == QEvent::ToolTip) {
         const auto* help = static_cast<QHelpEvent*>(event);
-        const auto tip = handleTip(help->pos());
+        auto tip = handleTip(help->pos());
+        // Over the path: what the piece is, where, and which way it goes.
+        if (tip.isEmpty() && !path_.empty()) {
+            if (const auto parts = partsAt(help->pos()); !parts.empty())
+                tip = path_[static_cast<std::size_t>(parts.front())].tip;
+        }
+        setProperty("lastToolTip", tip);
         if (!tip.isEmpty()) {
             QToolTip::showText(help->globalPos(), tip, this);
             return true;
@@ -454,10 +567,73 @@ void SmithChartWidget::wheelEvent(QWheelEvent* event)
 
 void SmithChartWidget::layoutChart()
 {
+    // The readout gets room of its own, beside the chart on a wide widget and above it on a
+    // narrow one, whichever leaves the chart bigger; the chart is drawn only in the rest, so the
+    // readout never covers a trace, a path or a marker. The room is worked out from what the
+    // readout can hold, not what it holds now: a point's lines for each trace at their widest,
+    // and the selected part's line whenever there is a path. So hovering, selecting a part or
+    // another frequency never moves the chart.
+    const QRectF all(rect());
+    const QFontMetricsF metrics(smallFont());
+    readoutRect_ = {};
+    readoutRows_ = 0;
+    plotRect_ = all;
+    QStringList lines;
+    const auto several = std::ranges::count_if(traces_,
+        [](const auto& trace) { return !trace.reference && !trace.measured; }) > 1;
+    for (const auto& trace : traces_) {
+        const auto named = several || trace.reference || trace.measured;
+        lines.push_back((named ? trace.name + QStringLiteral(" · ") : QString{})
+            + (live_.empty() ? QString{} : tr("live") + QStringLiteral(" · ")) + tr("999.999 MHz")
+            + (range_ ? tr(" · outside range") : QString{}));
+        lines.push_back(QStringLiteral("−9999.9 − j9999.9 Ω"));
+        lines.push_back(tr("|Γ| 0.000 ∠ −180.0°"));
+        lines.push_back(tr("SWR 99.99 · RL 99.9 dB"));
+        if (std::ranges::any_of(trace.points, [](const auto& point) { return point.chainLossDb.has_value(); }))
+            lines.push_back(tr("Chain loss 99.99 dB"));
+    }
+    // The selected part's line is wrapped to the width; it does not set it.
+    const auto partLine = tr("C10 · −999.9 − j999.9 Ω → −999.9 − j999.9 Ω · loss 99.99 dB");
+    if (!lines.isEmpty() || !path_.empty()) {
+        auto natural = metrics.horizontalAdvance(QStringLiteral("SWR 99.99 · RL 99.9 dB"));
+        for (const auto& line : lines) natural = std::max(natural, metrics.horizontalAdvance(line));
+        natural += 10.0;
+        if (!path_.empty()) lines.push_back(partLine);
+        const auto rows = [&](double width) {
+            return std::max(static_cast<int>(wrapLines(lines, metrics, width - 10.0).size()), 5);
+        };
+        const auto gap = 6.0;
+        // Beside: a column on the right.
+        const auto sideWidth = std::min(natural, std::max(110.0, all.width() * 0.42));
+        const auto sideRows = rows(sideWidth);
+        const auto sideHeight = sideRows * metrics.height() + 6.0;
+        const QRectF sidePlot = all.adjusted(0, 0, -(sideWidth + gap), 0);
+        // Above: a band across the top, under the title where both do not fit on one line.
+        const auto topWidth = std::min(natural, all.width() - 8.0);
+        const auto topRows = rows(topWidth);
+        QFont bold = font();
+        bold.setBold(true);
+        const QFontMetricsF titleMetrics(bold);
+        const auto titleWidth = titleMetrics.horizontalAdvance(title_) + 12.0;
+        const auto topY = titleWidth + topWidth + 8.0 > all.width() ? 4.0 + titleMetrics.height() + 2.0 : 4.0;
+        const auto topHeight = topRows * metrics.height() + 6.0;
+        const QRectF topPlot = all.adjusted(0, topY + topHeight + gap, 0, 0);
+        const auto side = std::min(sidePlot.width(), sidePlot.height())
+            >= std::min(topPlot.width(), topPlot.height());
+        if (side) {
+            readoutRect_ = QRectF(all.right() - sideWidth - 4.0, 4.0, sideWidth, sideHeight);
+            readoutRows_ = static_cast<int>((all.height() - 8.0) / metrics.height());
+            plotRect_ = sidePlot;
+        } else {
+            readoutRect_ = QRectF(all.right() - topWidth - 4.0, topY, topWidth, topHeight);
+            readoutRows_ = topRows;
+            plotRect_ = topPlot;
+        }
+    }
     // Room outside the rim for the reactance labels; the chart takes the rest.
     const auto margin = fontMetrics().height() * 1.6;
-    radius_ = std::max(10.0, std::min(width(), height()) / 2.0 - margin);
-    center_ = QPointF(width() / 2.0, height() / 2.0);
+    radius_ = std::max(10.0, std::min(plotRect_.width(), plotRect_.height()) / 2.0 - margin);
+    center_ = plotRect_.center();
     if (fitPending_) {
         view_ = fittedView();
         fitPending_ = false;
@@ -573,7 +749,7 @@ void SmithChartWidget::drawGrid(QPainter& painter)
     std::vector<QRectF> placed;
     auto shownLabels = 0;
     const auto label = [&](const QRectF& box, const QString& text) {
-        if (!QRectF(rect()).contains(box)
+        if (!plotRect_.contains(box)
             || std::ranges::any_of(placed, [&box](const auto& other) { return other.intersects(box); }))
             return;
         painter.drawText(box, Qt::AlignCenter, text);
@@ -608,11 +784,15 @@ void SmithChartWidget::drawSwrCircle(QPainter& painter)
 {
     const auto radius = analysis::reflectionMagnitudeForSwr(swrCircle_) * pixelsPerUnit();
     const auto centre = toScreen({});
-    const QColor color(35, 150, 85);
+    const auto color = chartTraceColor(ChartTrace::SwrCircle, isDarkBackground(palette()));
     painter.setPen(QPen(color, 1.5, Qt::DashLine));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(centre, radius, radius);
     painter.setFont(smallFont());
+    // The quiet circle, a readable label.
+    auto label = palette().color(QPalette::Text);
+    label.setAlpha(160);
+    painter.setPen(label);
     painter.drawText(QRectF(centre.x() - 60, centre.y() - radius - painter.fontMetrics().height(),
         120, painter.fontMetrics().height()), Qt::AlignHCenter | Qt::AlignBottom,
         tr("SWR %1").arg(formatAxisTick(swrCircle_, 0.1)));
@@ -819,6 +999,7 @@ void SmithChartWidget::drawLivePoints(QPainter& painter)
 void SmithChartWidget::drawPath(QPainter& painter)
 {
     QVariantList starts;
+    QVariantList middles;
     QVariantList ends;
     QVariantList labelsAt;
     QVariantList selected;
@@ -835,6 +1016,7 @@ void SmithChartWidget::drawPath(QPainter& painter)
         const auto& part = path_[index];
         const auto line = pathPolygon(static_cast<int>(index));
         starts.push_back(line.isEmpty() ? QVariant{} : QVariant(line.front()));
+        middles.push_back(line.isEmpty() ? QVariant{} : QVariant(line[line.size() / 2]));
         ends.push_back(line.isEmpty() ? QVariant{} : QVariant(line.back()));
         labelsAt.push_back(labels[index].isEmpty() ? QVariant{} : QVariant(labels[index].center()));
         colors.push_back(part.color);
@@ -854,10 +1036,10 @@ void SmithChartWidget::drawPath(QPainter& painter)
         // so the emphasis does not rest on colour alone.
         if (part.selected) {
             selected.push_back(static_cast<int>(index));
-            painter.setPen(QPen(palette().color(QPalette::Base), 6.5, Qt::SolidLine, Qt::RoundCap));
+            painter.setPen(QPen(palette().color(QPalette::Base), 7.5, Qt::SolidLine, Qt::RoundCap));
             painter.drawPolyline(line);
         }
-        const auto width = (isPart ? 2.5 : 1.5) + (part.selected ? 1.5 : 0.0);
+        const auto width = (isPart ? 3.0 : 2.0) + (part.selected ? 1.5 : 0.0);
         painter.setPen(QPen(color, width, part.style, Qt::RoundCap, Qt::RoundJoin));
         painter.drawPolyline(line);
         if (isPart) {
@@ -918,6 +1100,7 @@ void SmithChartWidget::drawPath(QPainter& painter)
     }
     setProperty("pathPartCount", parts);
     setProperty("pathStarts", starts);
+    setProperty("pathMiddles", middles);
     setProperty("pathEnds", ends);
     setProperty("pathLabelPositions", labelsAt);
     setProperty("pathSelectedParts", selected);
@@ -932,22 +1115,61 @@ void SmithChartWidget::drawPath(QPainter& painter)
     setProperty("pathLabels", labelTexts);
 }
 
-// ANT where the path leaves the feedpoint, RADIO where it reaches the radio: a ring in the text
-// colour inside one in the base colour, and the word beside it. A path that stops short (a part
-// that cannot be worked out) has no RADIO.
-void SmithChartWidget::drawPathEnds(QPainter& painter)
+// ANT where the path leaves the feedpoint, RADIO where it reaches the radio: each word on the side
+// away from the other end. Where the two ends meet, or nearly, the words go on opposite sides of
+// the point, and they never sit on each other, inside the chart or at its edge. A path that stops
+// short (a part that cannot be worked out) has no RADIO.
+auto SmithChartWidget::endLabels() const -> EndLabels
 {
-    QVariant antAt;
-    QVariant radioAt;
-    std::optional<QPointF> first;
-    std::optional<QPointF> last;
+    EndLabels ends;
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto line = pathPolygon(static_cast<int>(index));
         if (line.isEmpty()) continue;
-        if (!first) first = line.front();
-        last = line.back();
+        if (!ends.ant) ends.ant = line.front();
+        ends.radio = line.back();
     }
-    const auto mark = [&](QPointF at, const QString& text, QPointF away) {
+    if (!pathComplete_) ends.radio.reset();
+    auto bold = smallFont();
+    bold.setBold(true);
+    const QFontMetricsF metrics(bold);
+    const auto box = [&](QPointF at, const QString& text, QPointF away) {
+        QRectF placed(0, 0, metrics.horizontalAdvance(text) + 4, metrics.height());
+        placed.moveCenter(at + QPointF(away.x() * (placed.width() / 2.0 + 8.0),
+                                   away.y() * (placed.height() / 2.0 + 4.0)));
+        // Whole inside the chart.
+        placed.moveLeft(std::clamp(placed.left(), plotRect_.left(),
+            std::max(plotRect_.left(), plotRect_.right() - placed.width())));
+        placed.moveTop(std::clamp(placed.top(), plotRect_.top(),
+            std::max(plotRect_.top(), plotRect_.bottom() - placed.height())));
+        return placed;
+    };
+    const auto away = [](QPointF from, QPointF to) {
+        const auto direction = from - to;
+        return QPointF(direction.x() >= 0.0 ? 1.0 : -1.0, direction.y() >= 0.0 ? 1.0 : -1.0);
+    };
+    const auto together = ends.ant && ends.radio
+        && std::hypot(ends.ant->x() - ends.radio->x(), ends.ant->y() - ends.radio->y()) < 16.0;
+    // Together: ANT up and left, RADIO down and right, each in its own half.
+    const auto antAway = together ? QPointF(-1, -1) : ends.radio ? away(*ends.ant, *ends.radio)
+                                                                 : QPointF(-1, -1);
+    if (ends.ant) ends.antBox = box(*ends.ant, tr("ANT"), antAway);
+    if (ends.radio) {
+        const auto radioAway = together || !ends.ant ? QPointF(1, 1) : away(*ends.radio, *ends.ant);
+        ends.radioBox = box(*ends.radio, tr("RADIO"), radioAway);
+        // Pushed against the same edge, the words could still meet: RADIO goes past ANT.
+        if (!ends.antBox.isEmpty() && ends.radioBox.intersects(ends.antBox.adjusted(-2, -2, 2, 2))) {
+            const auto below = ends.antBox.bottom() + 2.0 + ends.radioBox.height() <= plotRect_.bottom();
+            ends.radioBox.moveTop(below ? ends.antBox.bottom() + 2.0
+                                        : ends.antBox.top() - 2.0 - ends.radioBox.height());
+        }
+    }
+    return ends;
+}
+
+void SmithChartWidget::drawPathEnds(QPainter& painter)
+{
+    const auto ends = endLabels();
+    const auto mark = [&](QPointF at, const QString& text, const QRectF& box) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(palette().color(QPalette::Base), 3.5));
         painter.drawEllipse(at, 4.5, 4.5);
@@ -956,12 +1178,6 @@ void SmithChartWidget::drawPathEnds(QPainter& painter)
         auto bold = smallFont();
         bold.setBold(true);
         painter.setFont(bold);
-        const auto metrics = painter.fontMetrics();
-        QRectF box(0, 0, metrics.horizontalAdvance(text) + 2, metrics.height());
-        box.moveCenter(at + away * (box.width() / 2.0 + 8.0) + QPointF(0, away.y() * 6.0));
-        // Whole inside the chart.
-        box.moveLeft(std::clamp(box.left(), 0.0, std::max(0.0, width() - box.width())));
-        box.moveTop(std::clamp(box.top(), 0.0, std::max(0.0, height() - box.height())));
         auto background = palette().color(QPalette::Base);
         background.setAlpha(190);
         painter.setPen(Qt::NoPen);
@@ -971,21 +1187,12 @@ void SmithChartWidget::drawPathEnds(QPainter& painter)
         painter.drawText(box, Qt::AlignCenter, text);
         painter.setFont(font());
     };
-    // Each word on the side away from the other end, so the two never sit on each other.
-    const auto away = [](QPointF from, QPointF to) {
-        const auto direction = from - to;
-        return QPointF(direction.x() >= 0.0 ? 1.0 : -1.0, direction.y() >= 0.0 ? 1.0 : -1.0);
-    };
-    if (first) {
-        mark(*first, tr("ANT"), last ? away(*first, *last) : QPointF(-1, -1));
-        antAt = *first;
-    }
-    if (last && pathComplete_) {
-        mark(*last, tr("RADIO"), first ? away(*last, *first) : QPointF(1, 1));
-        radioAt = *last;
-    }
-    setProperty("antMarker", antAt);
-    setProperty("radioMarker", radioAt);
+    if (ends.ant) mark(*ends.ant, tr("ANT"), ends.antBox);
+    if (ends.radio) mark(*ends.radio, tr("RADIO"), ends.radioBox);
+    setProperty("antMarker", ends.ant ? QVariant(*ends.ant) : QVariant{});
+    setProperty("radioMarker", ends.radio ? QVariant(*ends.radio) : QVariant{});
+    setProperty("antLabelRect", ends.antBox);
+    setProperty("radioLabelRect", ends.radioBox);
 }
 
 auto SmithChartWidget::pathPolygon(int part) const -> QPolygonF
@@ -1002,7 +1209,12 @@ auto SmithChartWidget::labelRects() const -> std::vector<QRectF>
     std::vector<QRectF> boxes(path_.size());
     const QFontMetricsF metrics(smallFont());
     std::vector<QRectF> placed;
-    const QRectF area(rect());
+    const auto area = plotRect_;
+    // Clear of the ANT and RADIO words too.
+    const auto ends = endLabels();
+    for (const auto& box : {ends.antBox, ends.radioBox}) {
+        if (!box.isEmpty()) placed.push_back(box);
+    }
     for (std::size_t index = 0; index < path_.size(); ++index) {
         const auto& part = path_[index];
         if (part.label.isEmpty()) continue;
@@ -1048,9 +1260,18 @@ void SmithChartWidget::hoverPath(QPointF position)
             lit.push_back(parts.front());
         }
     }
+    setHoveredPart(parts.empty() ? std::nullopt : std::optional{parts.front()});
     if (lit == hoverHighlighted_) return;
     hoverHighlighted_ = std::move(lit);
     update();
+}
+
+void SmithChartWidget::setHoveredPart(std::optional<int> part)
+{
+    if (part == hoveredPart_) return;
+    hoveredPart_ = part;
+    setProperty("pathHoveredPart", part ? QVariant(*part) : QVariant{});
+    if (pathHovered_) pathHovered_(part);
 }
 
 auto SmithChartWidget::selectedPart() const -> std::optional<int>
@@ -1180,42 +1401,174 @@ void SmithChartWidget::drawHovered(QPainter& painter)
     painter.drawEllipse(*at, 6.0, 6.0);
 }
 
+auto SmithChartWidget::legendLines() const -> std::vector<LegendLine>
+{
+    std::vector<LegendLine> lines;
+    // With a path, every trace is named, so the swept curve and the path are told apart;
+    // without one, only where there is more than one trace.
+    const auto path = !pathLegend_.isEmpty() && !path_.empty();
+    if (traces_.size() > 1 || path) {
+        for (const auto& trace : traces_) {
+            auto color = trace.color;
+            if (trace.reference) color.setAlpha(105);
+            lines.push_back({trace.name, color,
+                trace.reference ? Qt::DashLine : trace.measured ? Qt::DashDotLine : Qt::SolidLine});
+        }
+    }
+    if (path) lines.push_back({pathLegend_, {}, Qt::SolidLine, true});
+    if (!shownLive_.empty())
+        lines.push_back({tr("live"), palette().color(QPalette::Text), Qt::SolidLine, false, true});
+    return lines;
+}
+
+auto SmithChartWidget::markerPoints() const -> std::vector<QPointF>
+{
+    std::vector<QPointF> points;
+    const auto ends = endLabels();
+    if (ends.ant) points.push_back(*ends.ant);
+    if (ends.radio) points.push_back(*ends.radio);
+    for (const auto& trace : shown_) {
+        if (trace.measured) {
+            if (const auto* nearest = nearestMeasured(trace)) {
+                if (const auto at = place(*nearest)) points.push_back(*at);
+            }
+            continue;
+        }
+        if (trace.reference || trace.points.empty()) continue;
+        // The sweep's start and end markers, and the At: ring.
+        for (const auto* point : {&trace.points.front(), &trace.points.back()}) {
+            if (const auto at = place(*point)) points.push_back(*at);
+        }
+        for (const auto& point : trace.points) {
+            if (!nearlyEqual(point.frequencyMHz, selectedFrequencyMHz_)) continue;
+            if (const auto at = place(point)) points.push_back(*at);
+        }
+    }
+    for (const auto& live : shownLive_) {
+        if (const auto at = place(live.point)) points.push_back(*at);
+    }
+    // The selected part's handles.
+    if (const auto part = selectedPart()) {
+        if (const auto at = valueHandle(*part)) points.push_back(*at);
+        if (const auto at = positionHandle(*part)) points.push_back(*at);
+    }
+    return points;
+}
+
+auto SmithChartWidget::freeCorner(QSizeF size, const std::vector<QRectF>& avoid) const -> QRectF
+{
+    QFont bold = font();
+    bold.setBold(true);
+    const auto titleBottom = 6.0 + QFontMetricsF(bold).height();
+    const auto noteHeight = QFontMetricsF(smallFont()).height() + 6.0;
+    const auto top = std::max(plotRect_.top() + 4.0, titleBottom);
+    const auto bottom = plotRect_.bottom() - noteHeight - size.height();
+    const std::array corners{QPointF(plotRect_.left() + 6.0, top),
+        QPointF(plotRect_.left() + 6.0, bottom),
+        QPointF(plotRect_.right() - 6.0 - size.width(), bottom),
+        QPointF(plotRect_.right() - 6.0 - size.width(), top)};
+    const auto markers = markerPoints();
+    for (const auto& corner : corners) {
+        const QRectF box(corner, size);
+        // A marker's ring and its word are about 12 px across.
+        const auto clear = std::ranges::none_of(markers,
+            [&box](const QPointF& at) { return box.adjusted(-12, -12, 12, 12).contains(at); })
+            && std::ranges::none_of(avoid, [&box](const QRectF& other) { return other.intersects(box); });
+        if (clear && plotRect_.contains(box)) return box;
+    }
+    return {corners.front(), size};
+}
+
+auto SmithChartWidget::legendRect() const -> QRectF
+{
+    const auto lines = legendLines();
+    if (lines.empty()) return {};
+    const QFontMetricsF metrics(smallFont());
+    auto widest = 0.0;
+    for (const auto& line : lines) widest = std::max(widest, metrics.horizontalAdvance(line.text));
+    const QSizeF size(std::min(widest + 30.0, plotRect_.width() - 12.0),
+        metrics.height() * static_cast<double>(lines.size()) + 4.0);
+    std::vector<QRectF> avoid;
+    const auto ends = endLabels();
+    for (const auto& box : {ends.antBox, ends.radioBox}) {
+        if (!box.isEmpty()) avoid.push_back(box);
+    }
+    return freeCorner(size, avoid);
+}
+
 void SmithChartWidget::drawTitleAndLegend(QPainter& painter)
 {
     auto bold = font();
     bold.setBold(true);
     painter.setFont(bold);
     painter.setPen(palette().color(QPalette::Text));
-    const auto lineHeight = painter.fontMetrics().height();
     painter.drawText(QPointF(6, 4 + painter.fontMetrics().ascent()), title_);
-    painter.setFont(smallFont());
-    const auto smallHeight = painter.fontMetrics().height();
-    auto y = 6.0 + lineHeight;
+    const auto lines = legendLines();
+    const auto box = legendRect();
     QStringList labels;
-    const auto legend = traces_.size() > 1;
-    for (const auto& trace : traces_) {
-        if (!legend) break;
-        auto color = trace.color;
-        if (trace.reference) color.setAlpha(105);
-        painter.setPen(QPen(color, 2,
-            trace.reference ? Qt::DashLine : trace.measured ? Qt::DashDotLine : Qt::SolidLine));
-        painter.drawLine(QPointF(8, y + smallHeight / 2.0), QPointF(24, y + smallHeight / 2.0));
-        painter.setPen(palette().color(QPalette::Text));
-        painter.drawText(QPointF(28, y + painter.fontMetrics().ascent()), trace.name);
-        labels.push_back(trace.name);
-        y += smallHeight;
+    for (const auto& line : lines) {
+        if (!line.path && !line.live) labels.push_back(line.text);
     }
-    if (!shownLive_.empty()) {
-        painter.setPen(QPen(palette().color(QPalette::Text), 1.5));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(QPointF(16, y + smallHeight / 2.0), 4, 4);
-        painter.drawText(QPointF(28, y + painter.fontMetrics().ascent()), tr("live"));
-    }
+    // The names the legend gives the traces (not the path), as before, for the tests.
     setProperty("legendLabels", labels);
+    QStringList texts;
+    for (const auto& line : lines) texts.push_back(line.text);
+    setProperty("legendLines", texts);
+    setProperty("legendRect", box);
+    if (lines.empty()) {
+        painter.setFont(font());
+        return;
+    }
+    painter.setFont(smallFont());
+    const QFontMetricsF metrics(painter.font());
+    auto background = palette().color(QPalette::Base);
+    background.setAlpha(200);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(background);
+    painter.drawRoundedRect(box, 3, 3);
+    auto y = box.top() + 2.0;
+    for (const auto& line : lines) {
+        const auto middle = y + metrics.height() / 2.0;
+        const QPointF from(box.left() + 4, middle);
+        const QPointF to(box.left() + 22, middle);
+        if (line.path) {
+            // The path's sample: its first parts' colours, end to end, with an arrowhead.
+            std::vector<QColor> colors;
+            for (const auto& part : path_) {
+                if (!part.label.isEmpty() && part.color.isValid()
+                    && std::ranges::find(colors, part.color) == colors.end())
+                    colors.push_back(part.color);
+                if (colors.size() == 3) break;
+            }
+            if (colors.empty()) colors.push_back(palette().color(QPalette::Text));
+            const auto step = (to.x() - from.x()) / static_cast<double>(colors.size());
+            for (std::size_t index = 0; index < colors.size(); ++index) {
+                painter.setPen(QPen(colors[index], 3.0, Qt::SolidLine, Qt::FlatCap));
+                painter.drawLine(QPointF(from.x() + step * static_cast<double>(index), middle),
+                    QPointF(from.x() + step * static_cast<double>(index + 1), middle));
+            }
+            painter.setPen(QPen(colors.back(), 1.0));
+            painter.setBrush(colors.back());
+            painter.drawPolygon(arrowHead(to + QPointF(3, 0), QPointF(1, 0), 3.0));
+            painter.setBrush(Qt::NoBrush);
+        } else if (line.live) {
+            painter.setPen(QPen(line.color, 1.5));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(QPointF((from.x() + to.x()) / 2.0, middle), 4, 4);
+        } else {
+            painter.setPen(QPen(line.color, 2, line.style));
+            painter.drawLine(from, to);
+        }
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(QRectF(box.left() + 28, y, box.width() - 30, metrics.height()),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(line.text, Qt::ElideRight, box.width() - 30));
+        y += metrics.height();
+    }
     painter.setFont(font());
 }
 
-auto SmithChartWidget::readoutEntries() const -> std::vector<ReadoutEntry>
+auto SmithChartWidget::readoutEntries(bool hovering) const -> std::vector<ReadoutEntry>
 {
     const auto several = std::ranges::count_if(traces_,
         [](const auto& trace) { return !trace.reference && !trace.measured; }) > 1;
@@ -1224,7 +1577,7 @@ auto SmithChartWidget::readoutEntries() const -> std::vector<ReadoutEntry>
         return several || trace.reference || trace.measured ? trace.name : QString{};
     };
     std::vector<ReadoutEntry> entries;
-    if (hovered_) {
+    if (hovering && hovered_) {
         entries.push_back({label(shown_[static_cast<std::size_t>(hoveredTrace_)]), *hovered_});
         return entries;
     }
@@ -1253,12 +1606,13 @@ auto SmithChartWidget::readoutEntries() const -> std::vector<ReadoutEntry>
     return entries;
 }
 
-void SmithChartWidget::drawReadout(QPainter& painter)
+auto SmithChartWidget::readoutLines(bool hovering) const -> QStringList
 {
-    const auto outside = !hovered_ && std::isfinite(selectedFrequencyMHz_)
+    const auto shownHover = hovering && hovered_.has_value();
+    const auto outside = !shownHover && std::isfinite(selectedFrequencyMHz_)
         && !inRange(selectedFrequencyMHz_);
     QStringList lines;
-    for (const auto& entry : readoutEntries()) {
+    for (const auto& entry : readoutEntries(shownHover)) {
         const auto values = analysis::reflectionValues(entry.point.impedance, z0_);
         lines.push_back((entry.label.isEmpty() ? QString{} : entry.label + QStringLiteral(" · "))
             + tr("%1 MHz").arg(formatDecimal(entry.point.frequencyMHz))
@@ -1282,13 +1636,75 @@ void SmithChartWidget::drawReadout(QPainter& painter)
                     ? tr(" · loss %1 dB").arg(formatValue(*partReadout_->lossDb, 2))
                     : QString{}));
     }
+    return lines;
+}
+
+auto SmithChartWidget::wrapLines(const QStringList& lines, const QFontMetricsF& metrics,
+    double width) -> QStringList
+{
+    const auto indent = QStringLiteral("  ");
+    // Cut with …; where not even one character and … fit (a very narrow width), nothing.
+    const auto fitted = [&](const QString& text) {
+        const auto elided = metrics.elidedText(text, Qt::ElideRight, width);
+        return metrics.horizontalAdvance(elided) <= width ? elided : QString{};
+    };
+    QStringList wrapped;
+    for (const auto& line : lines) {
+        auto rest = line;
+        // Where the text proper starts: after the indent on a continuation. Split points are
+        // only looked for after it, and every pass takes at least one character from after
+        // it, so the loop ends.
+        qsizetype start = 0;
+        while (metrics.horizontalAdvance(rest) > width) {
+            // The last space after the indent that leaves a fitting start.
+            qsizetype cut = -1;
+            for (auto at = rest.lastIndexOf(QLatin1Char(' ')); at > start;
+                 at = rest.lastIndexOf(QLatin1Char(' '), at - 1)) {
+                if (metrics.horizontalAdvance(rest.left(at)) <= width) {
+                    cut = at;
+                    break;
+                }
+            }
+            if (cut < 0) {
+                // No space fits: the first word alone is too wide, so it is cut with ….
+                const auto space = rest.indexOf(QLatin1Char(' '), start);
+                const auto word = space < 0 ? rest : rest.left(space);
+                wrapped.push_back(fitted(word));
+                if (space < 0) {
+                    rest.clear();
+                    break;
+                }
+                cut = space;
+            } else {
+                wrapped.push_back(rest.left(cut));
+            }
+            // The next line starts at the next word: the spaces between are dropped.
+            auto next = cut + 1;
+            while (next < rest.size() && rest[next] == QLatin1Char(' ')) ++next;
+            rest = indent + rest.mid(next);
+            start = indent.size();
+        }
+        // A continuation of nothing but spaces adds no line.
+        if (start == 0 || !rest.trimmed().isEmpty())
+            wrapped.push_back(fitted(rest));
+    }
+    return wrapped;
+}
+
+void SmithChartWidget::drawReadout(QPainter& painter)
+{
+    const auto lines = readoutLines(true);
     setProperty("readout", lines.join(QLatin1Char('\n')));
-    if (lines.isEmpty()) return;
+    setProperty("readoutRect", readoutRect_);
+    setProperty("plotRect", plotRect_);
+    if (lines.isEmpty() || readoutRect_.isEmpty()) return;
     painter.setFont(smallFont());
-    const auto metrics = painter.fontMetrics();
-    auto widest = 0;
-    for (const auto& line : lines) widest = std::max(widest, metrics.horizontalAdvance(line));
-    const QRectF box(width() - widest - 14, 4, widest + 10, metrics.height() * lines.size() + 6);
+    const QFontMetricsF metrics(painter.font());
+    // Wrapped to the room kept for it, never past it.
+    auto shown = wrapLines(lines, metrics, readoutRect_.width() - 10.0);
+    if (shown.size() > readoutRows_) shown = shown.mid(0, readoutRows_);
+    QRectF box = readoutRect_;
+    box.setHeight(metrics.height() * shown.size() + 6.0);
     auto background = palette().color(QPalette::Base);
     background.setAlpha(215);
     painter.setPen(Qt::NoPen);
@@ -1296,10 +1712,14 @@ void SmithChartWidget::drawReadout(QPainter& painter)
     painter.drawRoundedRect(box, 3, 3);
     painter.setPen(palette().color(QPalette::Text));
     auto y = box.top() + 3 + metrics.ascent();
-    for (const auto& line : lines) {
+    for (const auto& line : shown) {
         painter.drawText(QPointF(box.left() + 5, y), line);
         y += metrics.height();
     }
+    QVariantList drawn;
+    for (const auto& line : shown) drawn.push_back(metrics.horizontalAdvance(line) + 10.0);
+    setProperty("readoutLineWidths", drawn);
+    setProperty("readoutDrawnRect", box);
     painter.setFont(font());
 }
 
@@ -1382,6 +1802,10 @@ void SmithChartWidget::setProperties()
     setProperty("measuredPointCount", measured);
     setProperty("pointPositions", positions);
     setProperty("chartRadius", radius_ * view_.scale);
+    // Where Γ = 0 is on screen: the middle of the chart's own area, beside the readout's.
+    setProperty("chartCentre", toScreen({}));
+    setProperty("plotRect", plotRect_);
+    setProperty("readoutRect", readoutRect_);
     setProperty("zoomScale", view_.scale);
     setProperty("viewCenter", QPointF(view_.center.real(), view_.center.imag()));
     setProperty("viewFitted", analysis::sameSmithView(view_, fittedView()));

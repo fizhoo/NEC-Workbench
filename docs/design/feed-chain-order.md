@@ -1,7 +1,7 @@
 # Feed-chain order: positioned parts on one physical feedline
 
 Status: approved design (2026-12-19), written down with PR A (2026-12-23); PR B's specifics
-in §15, PR C's in §16, PR D's in §17.
+in §15, PR C's in §16, PR D's in §17, the alpha.7 polish in §18.
 This file is the reference for PR A to PR D. Start from it after a context reset: it records
 what was decided, what is built, and what is still to build. Where the code and this file
 disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
@@ -12,7 +12,8 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 | PR A (#41) | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | merged (bba4459) |
 | PR B (#42) | Physical Feed page list, family labels in electrical order, Feed page → chart selection | merged (84191d1) |
 | PR C (#43) | Selection-first chart interaction and position dragging | merged (2e1da7e) |
-| PR D | Family colours, labels, ANT/RADIO markers, arrows, network strip | open, not merged |
+| PR D (#44) | Family colours, labels, ANT/RADIO markers, arrows, network strip | merged (c38dfe4) |
+| Polish | First-user fixes before alpha.7: strip after a run, spin boxes, Show at, summary, legend, tooltips, hover, colours (§18) | open, not merged |
 | Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
 
 Each PR is authorised separately. Do only the authorised one, open it into main, do not
@@ -386,39 +387,42 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
   Length. Slice rows cannot be removed or moved.
 - Past-the-end and no-line warnings show on the affected rows and in the part's fields.
 
-## 9. Colours and labels (PR D)
+## 9. Colours and labels (PR D, colours replaced in the polish)
 
-Family colours are kept (user decision), restrained, always combined with labels, line
-styles and selection emphasis so colour is never the only cue.
+Family colours are kept (user decision), always combined with labels, line styles and
+selection emphasis so colour is never the only cue. PR D's muted set (plum, olive, ochre,
+teal, blue-grey, brown) blurred together on thin arcs; the polish (§18) replaced it with bold
+hues derived from the Okabe-Ito colour-blind-safe qualitative set, and drew the arcs thicker.
 
-| Family | Label | Proposed colour | Final, light Base | Final, dark Base | Line style |
+| Family | Label | Okabe-Ito start | Final, light Base | Final, dark Base | Line style |
 |---|---|---|---|---|---|
-| Main line slices | (none; "RG-213" once) | blue-grey #5F7A8A | #5F7A8A | #9DB2BF | solid |
-| Balun | B | purple #6B3FA0 | plum #7A3A7A | #C79AC9 | solid |
-| Transformer | T | purple #6B3FA0 | plum #7A3A7A | #C79AC9 | solid |
-| Inductor (series or shunt) | L | green #4E8A1E | olive #5E7F12 | #A6C46A | solid |
-| Capacitor (series or shunt) | C | amber #B07A00 | ochre #966800 | #E0B54F | solid |
-| Resistor (series or shunt) | R | brown #8A5A3C | #8A5A3C | #C49A7C | solid |
-| Open / shorted stub | OS / SS | teal #00838F | #007A80 | #5CC8C0 | solid |
-| Series line | TL | blue-grey #5F7A8A | #5F7A8A | #9DB2BF | dashed |
+| Main line slices | (none; "RG-213" once) | grey | #737373 | #A3A3A3 | solid |
+| Balun, transformer | B, T | reddish purple #CC79A7 | #A8487F | #E08FBE | solid |
+| Inductor (series or shunt) | L | bluish green #009E73 | #007A5A | #19C496 | solid |
+| Capacitor (series or shunt) | C | orange #E69F00 | #B46B00 | #E69F00 | solid |
+| Resistor (series or shunt) | R | vermillion #D55E00 | #8C2D00 | #FF7F4D | solid |
+| Open / shorted stub | OS / SS | blue #0072B2 | #0068A8 | #4FB0F0 | solid |
+| Series line | TL | grey | #737373 | #A3A3A3 | dashed |
 
-- The proposed values were checked against the actual palette: theme highlight (Fusion
-  #308CC6, Breeze #3DAEE9, dark #2A82DA), trace red (220,50,45), green (35,150,85), purple
-  (135,75,180), orange (230,130,20), measured magenta (200,30,140) and the SWR circle's green.
-  The old chain accent #d96c00 is retired. Final values (PR D, `ui/analysis/FeedPartStyle`):
-  - The proposed purple sat on the trace purple (CIE76 ΔE 9), so the balun and transformer
-    are plum. The proposed green and amber were ΔE 24 and 22 from the trace green and
-    orange, so they are olive and ochre. Every final colour is ΔE 24 or more from every trace
-    colour.
-  - On a dark Base the proposed balun and resistor fell to 1.9 and 2.5:1, so there is a
-    lighter set, chosen by the lightness of the chart's own Base. Contrast: light set
-    4.5–7.7:1 on white; dark set 5.6–7.4:1 on #2A2A2A.
-  - Colour-blind distinguishability: under a deuteranopia or protanopia simulation the main
-    line and the stubs come close (ΔE 2–9; tritanopia brings the capacitor and resistor to
-    6). No set of six restrained hues avoids that. The meaning is carried by the labels (the
-    main line has none, a stub reads OS or SS), the dashed series line and weight-based
-    selection, never by colour alone.
-  - The smoke test asserts 3:1 on each background and ΔE ≥ 20 from each trace colour.
+The Smith chart's own traces changed with them (`chartTraceColor`), so no part shares a hue
+with a trace: the model trace is near-black #1E1E1E (dark Base #F2F2F2), the measured trace
+dark yellow #6E6200 (dark Base Okabe-Ito yellow #F0E442), the SWR circle light grey #B4B4B4
+(dark Base #666666, its label drawn in the text colour). Okabe-Ito sky blue is left out: it
+sits too close to the theme highlights (#308CC6, #3DAEE9, #2A82DA).
+
+Checks (computed for the PR, the first two asserted by the smoke test):
+- Contrast on white (light) and #2A2A2A (dark): light parts 4.2–7.4:1 (capacitor lowest);
+  dark parts 5.7–8.5:1. The smoke test asserts 4:1.
+- CIE76 ΔE between families: 28.5 or more on both sets; part to trace 31.8 or more. The smoke
+  test asserts 25 between families and between each family and each trace colour.
+- Colour-blind simulation (Machado 2009, severity 1): the closest pair is the main line
+  against the transformer under deuteranopia (ΔE 7.4 light, 8.1 dark); protanopia 14.5 /
+  17.9, tritanopia 11.2 / 11.9. PR D's set fell to 2. The main line has no label and a part
+  always has one, so that pair stays readable.
+- Arcs: parts 3 px, slices 2 px, the selected one 1.5 px heavier inside a 7.5 px ring.
+- Secondary source traces (red, green, purple, orange, shown at the antenna with several
+  sources) keep their colours; they never carry a feed-system path.
+
 - The measured marker is a diamond, so diamonds are not used for chain handles.
 - Labels number parts in electrical order across all families: B1 L2 C3 OS4 SS5 T6 TL7. The
   main line has no number. Hovering any slice highlights all slices.
@@ -428,6 +432,8 @@ styles and selection emphasis so colour is never the only cue.
   (antenna → radio).
 - The readout gains one line for the selected part: input → output impedance and its loss.
 - Image export adds one elided caption line with the chain.
+- ANT and RADIO at the same point (or within 16 px) are labelled on opposite sides of it, ANT
+  above left and RADIO below right, on the chart and in exported images (polish, #46).
 - The readout's "Chain loss -0.00 dB" negative zero is fixed here.
 - All built in PR D (§17).
 
@@ -571,6 +577,20 @@ any chain edit; Fit, pan, zoom, point selection and measured interaction unaffec
 Labels with 10 or more parts on a narrow chart; network strip collapse, scroll, hover
 highlight, click select and sync; family colours applied and the contrast rule checked in a
 test; ANT/RADIO markers; export caption; no "-0.00". (Built as `feed presentation`, §17.)
+
+### 12.6 Polish (smoke, §18)
+
+Group `feed` (`tests/PlotSmokeFeed.cpp`) and `network strip after runs` (results group):
+strip refilled after two runs with an edit between, Undo, Redo and a frequency change; spin
+box stepping under Fusion, Windows, windowsvista and windows11 (skipped where a style is
+missing) plus a proxy style with side-by-side arrows that fails the old style sheet, and the
+step sizes; readout inside the widget and clear of the markers at 430 and 1100 px, light and
+dark, both ends, with a measured file; coincident ANT/RADIO labels apart; Show at and
+Measured texts with the saved values; summary with both SWRs, chain loss and Show at,
+matching the chart readout; legend present and following the frequency; path tooltips; the
+hint shown once; hover both ways with no selection or Undo change; palette distinctness and
+contrast on both sets; Parts labelled and the controls fitting 430 px; the strip with a feed
+system and no results.
 
 ## 13. Ownership
 
@@ -789,7 +809,7 @@ MainWindow gets no new logic.
   - A chain equal in text and ids keeps its widgets. A rebuild deletes them later, since a
     click may be what led to it.
 - **View** (`SmithChartView`): owns the strip under the chart and its toggle in the controls.
-  The toggle is icon-only (three swatches), so the row of controls grows by about 40 px
+  The toggle was icon-only (three swatches; replaced by a text button "Parts" in §18), so the row of controls grows by about 40 px
   rather than 78 and a 430 px pane still fits it. It is shown only with a feed system and
   remembered as `results/smithNetworkStrip`. A strip click goes through the same `picked`
   path as a chart click, so the selection reaches the Feed page by id. The colours follow the
@@ -807,3 +827,62 @@ MainWindow gets no new logic.
   selection from the page, Escape, the row swatches, the part readout line, no negative zero,
   the export caption, collapse remembered, and no strip without a feed system. The #38, #40
   and #43 smoke tests pass unchanged.
+
+## 18. Polish specifics (alpha.7)
+
+A first-time user's report on the Smith chart and Feed page (#45, #46 and ten more items).
+
+- **Strip after a run** (root cause): `NetworkStrip::rebuild` added new chips to the content
+  of a strip that was already visible. A child created under a visible parent stays hidden
+  until it is shown, and a `QLayout` ignores hidden widgets, so the content's size hint was
+  0 × 0; with `widgetResizable` off nothing re-sized it later, so the band kept its height and
+  showed nothing. The first build worked only because the strip was not yet shown. Each new
+  chip and arrow is now shown as it is added, and the content re-sizes itself on every
+  `LayoutRequest`. The strip follows Run, Sweep, live re-runs, Feed page edits, Undo/Redo,
+  another model and the frequency. With a feed system but no results it shows the parts
+  (their values come from the chain, not the results), so it is never an empty band.
+- **Spin boxes on Windows**: the main window's application style sheet gave
+  `QAbstractSpinBox` padding. Any box rule makes `QStyleSheetStyle` lay out the spin box
+  itself: the edit field becomes the contents less one right-hand button's width (16 px).
+  The Windows 11 style puts Up and Down side by side (about 32 px), so the line edit covered
+  the Up arrow and took its clicks; Down still worked. The sheet (now
+  `workspaceStyleSheet` in `ui/WorkspaceDensity`) sets only `min-height` on spin boxes, which
+  keeps the native sub-control rects. This applies to every spin box in the app.
+- **Steps**: lengths and distances step 0.1 ft or 0.01 m (`feedLengthStep`); component
+  values, Q and line impedances use Qt's adaptive decimal step (one digit below the leading
+  one); losses 0.01 dB. A typed value is kept as typed.
+- **Readout** (#45): `layoutChart` reserves room for the readout before sizing the chart:
+  a column beside it or a band above it, whichever leaves the larger chart, sized from
+  template lines (one per trace, one for a selected part when there is a path, at least
+  five rows), so selecting or hovering never moves the chart. Lines too wide for the room
+  wrap. Chart contents, grid labels and part labels are clipped to the plot rect, so the
+  readout never covers a marker or arc and is never clipped itself.
+- **ANT and RADIO** (#46): see §9.
+- **Show at**: the plane combos (`addShowAtItems`) read "Show at: Antenna" and "Show at:
+  Radio" with the tooltip "Antenna: the antenna's own impedance at its feedpoint. Radio: what
+  the radio sees after the feed system (balun, feed line and matching parts)." Item data and
+  the saved setting are unchanged. The Measured menu reads "Measured at the antenna
+  (feedpoint)" and "Measured at the radio (through the feed line)", with a tooltip; the saved
+  `measuredAtRadio` is unchanged.
+- **Summary** (`KeyNumberStrip::setFeedEnds`): with a feed system, R, X and SWR are of the
+  end chosen by Show at, labelled ("SWR at radio"), SWR bold; beside it in small text the
+  other end ("antenna 32.8") and the chain loss when 1 dB or more. Min SWR is searched over
+  that end's values. Without a feed system nothing changes.
+- **Legend**: inside the plot, in a free corner clear of the readout and markers: each trace
+  ("whole sweep at radio" / "at antenna", the measured file) with a sample in its colour, and
+  "feed system at 14.000 MHz" with a path sample when a path is drawn.
+- **Tooltips**: every path piece has one, e.g. "Feed line RG-213, 0–10 ft from the antenna
+  (antenna → radio)", "SS2 Shorted stub RG-213 4 ft, at 10 ft (antenna → radio)".
+- **Hint**: the first time a path is drawn a small closable note sits at the bottom of the
+  plot: "The path shows how your feed system moves the antenna's impedance to the radio: ANT
+  is the antenna, RADIO is what your radio sees. Select a part to drag it." Once shown it is
+  remembered as `results/smithPathHintShown`; it is never in an exported image.
+- **Hover both ways**: a path piece hovered on the chart lights its strip chip and its Feed
+  page row (tinted, item data `Qt::UserRole + 2`); a hovered row or chip lights its arc. Hover
+  goes through `ResultsController::setFeedHighlight` / `setFeedHoveredCallback` and never
+  touches the selection or the Undo stack.
+- **Parts**: the strip toggle is a checkable text button "Parts" with the tooltip "Show or
+  hide the list of feed-system parts under the chart"; the controls still fit a 430 px pane.
+- **Colours**: see §9.
+- **Tests**: §12.6. Every #40–#44 smoke test passes unchanged except where they read the
+  summary's SWR, which now spans two labels.
