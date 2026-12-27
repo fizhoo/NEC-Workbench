@@ -1759,13 +1759,13 @@ auto modelTree(QApplication& application) -> int
     // Only the engine in use is named for where it was found.
     // Every engine under its own label, side by side, whichever is in use.
     const QHash<QString, QString> bundledLabels{{QStringLiteral("nec2"), QStringLiteral("nec2c 1.3.3 (bundled)")},
-        {QStringLiteral("opennec"), QStringLiteral("OpenNEC 2.5.0 (bundled)")}};
+        {QStringLiteral("opennec"), QStringLiteral("OpenNEC 2.5.1 (bundled)")}};
     toolBar.setBackend(QStringLiteral("nec2"), bundledLabels,
         QStringLiteral("nec2c 1.3.3 (55be1e0) · bundled · /opt/nec2c"));
     auto* backend = toolBar.findChild<QComboBox*>(QStringLiteral("toolBarBackend"));
     const auto bundledNamed = backend != nullptr
         && backend->itemText(backend->findData(QStringLiteral("nec2"))) == QStringLiteral("nec2c 1.3.3 (bundled)")
-        && backend->itemText(backend->findData(QStringLiteral("opennec"))) == QStringLiteral("OpenNEC 2.5.0 (bundled)")
+        && backend->itemText(backend->findData(QStringLiteral("opennec"))) == QStringLiteral("OpenNEC 2.5.1 (bundled)")
         && backend->itemText(backend->findData(QStringLiteral("nec2dxs"))) == QStringLiteral("4nec2 NEC2dXS")
         && backend->toolTip().contains(QStringLiteral("1.3.3 (55be1e0) · bundled"));
     toolBar.setBackend(QStringLiteral("opennec"), {{QStringLiteral("opennec"), QStringLiteral("OpenNEC")}},
