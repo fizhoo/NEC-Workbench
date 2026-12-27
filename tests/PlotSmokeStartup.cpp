@@ -117,11 +117,11 @@ auto solverLookup(QApplication& application) -> int
         // --version, never as bundled. (On Windows the stand-ins are not executables, so they are
         // never started and the user's build is labelled by its name alone.)
         const auto package = elsewhere.filePath(QStringLiteral("package"));
-        const QByteArray bundledOnec = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'onec 2.5.0'\n";
+        const QByteArray bundledOnec = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'onec 2.5.1'\n";
         const auto packageOnec = package + QStringLiteral("/solvers/onec") + ExecutableSuffix;
         makeExecutable(packageOnec, bundledOnec);
-        writeBuildInformation(package + QStringLiteral("/solvers"), "onec", "2.5.0",
-            "9bacb4c536fa3b8a9c07c16b85998d3902d321a9", bundledOnec);
+        writeBuildInformation(package + QStringLiteral("/solvers"), "onec", "2.5.1",
+            "2a80b9ea7a882648b884ef6930bf0af8a6d10917", bundledOnec);
         makeExecutable(package + QStringLiteral("/solvers/nec2c") + ExecutableSuffix, bundledNec2c);
         writeBuildInformation(package + QStringLiteral("/solvers"), "nec2c", "1.3.3",
             "55be1e0e3fe5ee9dad4ce6050711450d19c562fd", bundledNec2c);
@@ -130,13 +130,13 @@ auto solverLookup(QApplication& application) -> int
         };
         const auto bundledOnecFound = packageEngine(QStringLiteral("opennec"));
         const auto onecBundled = bundledOnecFound.origin == LocatedSolver::Origin::Bundled
-            && sidecarVersions.version(QStringLiteral("opennec"), packageOnec) == QStringLiteral("onec 2.5.0 (9bacb4c)")
+            && sidecarVersions.version(QStringLiteral("opennec"), packageOnec) == QStringLiteral("onec 2.5.1 (2a80b9e)")
             && necwb::ui::solverLabel(QStringLiteral("opennec"), bundledOnecFound)
-                == QStringLiteral("OpenNEC 2.5.0 (bundled)")
+                == QStringLiteral("OpenNEC 2.5.1 (bundled)")
             && necwb::ui::solverDescription(QStringLiteral("opennec"), bundledOnecFound)
-                .startsWith(QStringLiteral("onec 2.5.0 (9bacb4c) · bundled · "))
+                .startsWith(QStringLiteral("onec 2.5.1 (2a80b9e) · bundled · "))
             && necwb::ui::bundledBuilds(package)
-                == QStringList({QStringLiteral("nec2c 1.3.3 (55be1e0)"), QStringLiteral("onec 2.5.0 (9bacb4c)")})
+                == QStringList({QStringLiteral("nec2c 1.3.3 (55be1e0)"), QStringLiteral("onec 2.5.1 (2a80b9e)")})
             && necwb::ui::bundledSolverIds() == QStringList({QStringLiteral("nec2"), QStringLiteral("opennec")});
         // A bundled upstream beta keeps its release word, as each beta answers the same version.
         const auto betaPackage = elsewhere.filePath(QStringLiteral("beta-package"));
