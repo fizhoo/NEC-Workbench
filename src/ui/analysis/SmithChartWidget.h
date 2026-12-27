@@ -16,6 +16,7 @@
 #include <optional>
 #include <vector>
 
+class QFontMetricsF;
 class QPainter;
 
 namespace necwb::ui {
@@ -63,6 +64,8 @@ struct SmithPathPart {
     // Its family's colour and line style (ui/analysis/FeedPartStyle).
     QColor color;
     Qt::PenStyle style{Qt::SolidLine};
+    // What the tooltip says over it: what it is, where, and which way (antenna → radio).
+    QString tip;
 };
 
 // The selected part's line in the readout: the impedance going in on its antenna side, coming
@@ -79,6 +82,11 @@ struct SmithPartReadout {
 // wheel zooms about the pointer, a drag from empty chart pans, and a double-click fits.
 class SmithChartWidget final : public QWidget {
 public:
+    // Lines broken at spaces to fit a width, continuations indented by two spaces. A word
+    // too long for the width alone is cut with …; every line returned fits the width.
+    [[nodiscard]] static auto wrapLines(const QStringList& lines, const QFontMetricsF& metrics,
+        double width) -> QStringList;
+
     explicit SmithChartWidget(QWidget* parent = nullptr);
 
     // The plane names where the impedances are read, in the title; empty for the feedpoint.
@@ -98,6 +106,16 @@ public:
     void setHighlightedParts(std::vector<int> parts);
     // The selected part's line in the readout; nothing for none.
     void setPartReadout(std::optional<SmithPartReadout> readout);
+    // The legend's line for the path ("feed system at 14.100 MHz"); empty for none. With it, the
+    // legend names every trace, so the swept curve and the path are told apart.
+    void setPathLegend(const QString& text);
+    // Called with the part (by its index in the path) the pointer comes over, and with nothing
+    // when it leaves the path; it changes nothing else.
+    void setPathHoveredCallback(std::function<void(std::optional<int>)> callback);
+    // A small note inside the chart, clear of the readout and the markers, with a button that
+    // closes it; empty for none. Called when it is closed.
+    void setHint(const QString& text);
+    void setHintClosedCallback(std::function<void()> callback);
     // Called while a handle of the selected part is dragged: the part's index in the path, the
     // handle, the impedance the handle is dragged to, and how far the drag has got. The handle
     // keeps the offset at which it was gripped; back within the drag distance of the press there
@@ -127,6 +145,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -171,7 +190,35 @@ private:
     // The fitted view of the points in range, worked out once after they change.
     [[nodiscard]] auto fittedView() const -> analysis::SmithView;
     [[nodiscard]] auto computeFittedView() const -> analysis::SmithView;
+    // Where the chart is drawn, and the room kept for the readout beside it or above it, so the
+    // readout never covers a trace, a path or a marker.
     void layoutChart();
+    // The readout's lines: the point under the pointer, else At:, and the selected part's.
+    [[nodiscard]] auto readoutLines(bool hovering) const -> QStringList;
+    // Every marker drawn, on screen: ANT, RADIO, the At: rings, the sweep's start and end, the
+    // measured diamond, the live points; what the legend and the hint keep clear of.
+    [[nodiscard]] auto markerPoints() const -> std::vector<QPointF>;
+    // The legend's lines (sample style, colour, text).
+    struct LegendLine {
+        QString text;
+        QColor color;
+        Qt::PenStyle style{Qt::SolidLine};
+        bool path{};
+        bool live{};
+    };
+    [[nodiscard]] auto legendLines() const -> std::vector<LegendLine>;
+    // A box of this size in a corner of the chart clear of the markers and of what to avoid.
+    [[nodiscard]] auto freeCorner(QSizeF size, const std::vector<QRectF>& avoid) const -> QRectF;
+    [[nodiscard]] auto legendRect() const -> QRectF;
+    void placeHint();
+    // The ANT and RADIO word boxes, apart from each other.
+    struct EndLabels {
+        std::optional<QPointF> ant;
+        std::optional<QPointF> radio;
+        QRectF antBox;
+        QRectF radioBox;
+    };
+    [[nodiscard]] auto endLabels() const -> EndLabels;
     [[nodiscard]] auto pixelsPerUnit() const -> double;
     [[nodiscard]] auto toScreen(std::complex<double> reflection) const -> QPointF;
     [[nodiscard]] auto fromScreen(QPointF position) const -> std::complex<double>;
@@ -210,13 +257,15 @@ private:
     [[nodiscard]] auto labelRects() const -> std::vector<QRectF>;
     // The parts under the pointer drawn highlighted: the nearest part, or every slice.
     void hoverPath(QPointF position);
+    void setHoveredPart(std::optional<int> part);
     void drawPathEnds(QPainter& painter);
     // The selected part, if one is (not the main line).
     [[nodiscard]] auto selectedPart() const -> std::optional<int>;
     [[nodiscard]] auto impedanceAt(QPointF position) const -> std::optional<std::complex<double>>;
     void drawHovered(QPainter& painter);
     void drawTitleAndLegend(QPainter& painter);
-    [[nodiscard]] auto readoutEntries() const -> std::vector<ReadoutEntry>;
+    // The point under the pointer when hovering and there is one, else At: on every trace.
+    [[nodiscard]] auto readoutEntries(bool hovering) const -> std::vector<ReadoutEntry>;
     void drawReadout(QPainter& painter);
     void drawNote(QPainter& painter, int clipped);
     [[nodiscard]] auto nearestPoint(QPointF position, bool hovering) -> std::optional<SmithPoint>;
@@ -235,6 +284,10 @@ private:
     QPointF center_;
     // The unit circle's radius in pixels at the whole chart.
     double radius_{100.0};
+    // The chart's own area, and the readout's beside it.
+    QRectF plotRect_;
+    QRectF readoutRect_;
+    int readoutRows_{};
     analysis::SmithView view_;
     mutable std::optional<analysis::SmithView> fitted_;
     bool fitPending_{};
@@ -250,6 +303,11 @@ private:
     std::vector<int> highlighted_;
     std::vector<int> hoverHighlighted_;
     std::optional<SmithPartReadout> partReadout_;
+    QString pathLegend_;
+    std::optional<int> hoveredPart_;
+    std::function<void(std::optional<int>)> pathHovered_;
+    QWidget* hint_{};
+    std::function<void()> hintClosed_;
     // A handle pressed, and where, until the pointer moves far enough to drag it.
     std::optional<PressedHandle> pressedHandle_;
     // From the press to the handle's centre, kept while dragging.

@@ -32,6 +32,10 @@ public:
     // The chain shown; nothing, or a chain with neither a line nor a part, shows nothing.
     void setChain(const std::optional<model::FeedChain>& chain);
     void setSelection(model::FeedSelection selection);
+    // The part, or the main line, under the pointer on the chart or the Feed page: its chip (or
+    // the slices) lit, as under the pointer here. It selects nothing.
+    void setHighlighted(model::FeedSelection selection);
+    [[nodiscard]] auto highlighted() const -> model::FeedSelection { return highlighted_; }
     // Called when a chip or slice is clicked, or Left or Right picks another part.
     void setSelectedCallback(std::function<void(model::FeedSelection)> callback);
     // Called as the pointer enters a chip or slice, and with none when it leaves.
@@ -54,6 +58,7 @@ private:
 
     void rebuild();
     void showChecks();
+    void showHighlight();
     void showScrollButtons();
     void pick(const model::FeedSelection& selection);
     void step(int direction);
@@ -64,6 +69,7 @@ private:
     QStringList builtFrom_;
     std::vector<Item> items_;
     model::FeedSelection selection_;
+    model::FeedSelection highlighted_;
     std::function<void(model::FeedSelection)> selected_;
     std::function<void(model::FeedSelection)> hovered_;
     QScrollArea* scroll_{};

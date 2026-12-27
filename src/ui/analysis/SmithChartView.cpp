@@ -9,6 +9,7 @@
 #include "ui/analysis/FeedPartStyle.h"
 #include "ui/analysis/NetworkStrip.h"
 #include "ui/analysis/SmithChartWidget.h"
+#include "ui/setup/MatchNetworkEditor.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -41,6 +42,9 @@ namespace {
 
 const auto SwrCircleKey = QStringLiteral("results/smithSwrCircle");
 const auto NetworkStripKey = QStringLiteral("results/smithNetworkStrip");
+// Set once the hint about the feed system's path has been shown.
+const auto PathHintKey = QStringLiteral("results/smithPathHintShown");
+constexpr auto FeetPerMeter = 1.0 / 0.3048;
 // The range combo's entries: every frequency, a band by name, the custom range, and the entry
 // that asks for one.
 const auto AllKey = QString{};
@@ -52,13 +56,20 @@ auto sourceName(int tag, int segment) -> QString
     return QObject::tr("W%1:S%2").arg(tag).arg(segment);
 }
 
-// Distinct hues, so several feedpoints stay apart on one chart; the first is the theme's.
+// Distinct hues, so several feedpoints stay apart on one chart; the first is neutral, as the
+// feed system's parts take the bold hues (design §9).
 auto traceColor(const QPalette& palette, int index) -> QColor
 {
     static const std::array others{QColor(220, 50, 45), QColor(35, 150, 85),
         QColor(135, 75, 180), QColor(230, 130, 20)};
-    if (index == 0) return palette.color(QPalette::Highlight);
+    if (index == 0) return chartTraceColor(ChartTrace::Model, isDarkBackground(palette));
     return others[static_cast<std::size_t>(index - 1) % others.size()];
+}
+
+auto lengthText(double meters, bool feet) -> QString
+{
+    return feet ? QObject::tr("%1 ft").arg(meters * FeetPerMeter, 0, 'g', 4)
+                : QObject::tr("%1 m").arg(meters, 0, 'g', 4);
 }
 
 auto rangeText(const analysis::FrequencySpan& range) -> QString
@@ -112,10 +123,7 @@ SmithChartView::SmithChartView(QWidget* parent)
         swrCircle_->addItem(tr("SWR %1 circle").arg(formatAxisTick(swr, 0.1)), swr);
     plane_ = new QComboBox(this);
     plane_->setObjectName(QStringLiteral("smithPlane"));
-    plane_->setToolTip(tr("Show the impedance at the antenna's feedpoint, or at the radio end of "
-                          "the feed system set in the model tree's Feed row"));
-    plane_->addItem(tr("Plane: Feedpoint"), static_cast<int>(analysis::ReferencePlane::Feedpoint));
-    plane_->addItem(tr("Plane: Radio"), static_cast<int>(analysis::ReferencePlane::Radio));
+    addShowAtItems(plane_);
     for (auto* box : {source_, range_, swrCircle_, plane_}) shrinkable(box);
 
     // Measured ▾: load, where it was measured, remove.
@@ -130,14 +138,17 @@ SmithChartView::SmithChartView(QWidget* parent)
     load->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
     measuredMenu->addSeparator();
     auto* atGroup = new QActionGroup(measuredMenu);
-    measuredAtFeedpoint_ = measuredMenu->addAction(tr("Measured at Feedpoint"));
+    measuredAtFeedpoint_ = measuredMenu->addAction(tr("Measured at the antenna (feedpoint)"));
     measuredAtFeedpoint_->setObjectName(QStringLiteral("smithMeasuredAtFeedpoint"));
-    measuredAtRadio_ = measuredMenu->addAction(tr("Measured at Radio"));
+    measuredAtRadio_ = measuredMenu->addAction(tr("Measured at the radio (through the feed line)"));
     measuredAtRadio_->setObjectName(QStringLiteral("smithMeasuredAtRadio"));
     for (auto* action : {measuredAtFeedpoint_, measuredAtRadio_}) {
         action->setCheckable(true);
-        action->setToolTip(tr("Where the file was measured: it is moved through the feed system "
-                              "to the plane shown"));
+        action->setToolTip(tr("Where the analyzer was connected. At the antenna: straight to the "
+                              "feedpoint, so the file is the antenna alone. At the radio: at the "
+                              "radio end, through the feed line and the rest of the feed system. "
+                              "Workbench moves the file through the feed system when it is shown "
+                              "at the other end."));
         atGroup->addAction(action);
     }
     measuredMenu->setToolTipsVisible(true);
@@ -173,20 +184,12 @@ SmithChartView::SmithChartView(QWidget* parent)
     // system.
     networkToggle_ = new QToolButton(this);
     networkToggle_->setObjectName(QStringLiteral("smithNetworkToggle"));
-    // An icon only, so the row of controls is no wider for it.
-    networkToggle_->setText(tr("Network"));
-    networkToggle_->setAccessibleName(tr("Network strip"));
-    networkToggle_->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    {
-        const auto height = fontMetrics().height() - 2;
-        const auto icon = networkStripIcon(palette(), height);
-        networkToggle_->setIcon(icon);
-        networkToggle_->setIconSize(icon.availableSizes().value(0, QSize(height * 2, height)));
-    }
+    // A word, not an icon: a first-time user could not tell three coloured squares apart.
+    networkToggle_->setText(tr("Parts"));
+    networkToggle_->setAccessibleName(tr("Parts strip"));
+    networkToggle_->setToolButtonStyle(Qt::ToolButtonTextOnly);
     networkToggle_->setCheckable(true);
-    networkToggle_->setAutoRaise(true);
-    networkToggle_->setToolTip(tr("Network strip: the feed system in one line under the chart; "
-                                  "hover a part to find its path, click it to select it"));
+    networkToggle_->setToolTip(tr("Show or hide the list of feed-system parts under the chart"));
     networkToggle_->setChecked(QSettings{}.value(NetworkStripKey, true).toBool());
     controls->addWidget(networkToggle_);
     controls->addStretch();
@@ -206,7 +209,16 @@ SmithChartView::SmithChartView(QWidget* parent)
     strip_->setHoveredCallback([this](model::FeedSelection selection) {
         stripHovered_ = selection;
         refreshHighlight();
+        if (feedHovered_) feedHovered_(selection);
     });
+    // The piece under the pointer on the chart: its chip on the strip and its row on the Feed
+    // page light up. Hover selects nothing and changes nothing.
+    chart_->setPathHoveredCallback([this](std::optional<int> part) {
+        const auto selection = part ? selectionOf(*part) : model::FeedSelection{};
+        strip_->setHighlighted(selection);
+        if (feedHovered_) feedHovered_(selection);
+    });
+    chart_->setHintClosedCallback([] { QSettings{}.setValue(PathHintKey, true); });
     connect(networkToggle_, &QToolButton::toggled, this, [this](bool shown) {
         QSettings{}.setValue(NetworkStripKey, shown);
         if (!shown) {
@@ -328,25 +340,49 @@ void SmithChartView::refreshStrip()
 void SmithChartView::refreshHighlight()
 {
     std::vector<int> parts;
-    if (feed_.chain && stripHovered_.kind != model::FeedSelection::Kind::None) {
+    // The strip's chip under the pointer, else the Feed page's row.
+    const auto hovered = stripHovered_.kind != model::FeedSelection::Kind::None ? stripHovered_
+                                                                                : pageHovered_;
+    if (feed_.chain && hovered.kind != model::FeedSelection::Kind::None) {
         for (std::size_t index = 0; index < path_.size(); ++index) {
             const auto& step = path_[index].step;
             const auto lit = step.kind == analysis::ChainStep::Kind::Slice
-                ? stripHovered_.kind == model::FeedSelection::Kind::MainLine
+                ? hovered.kind == model::FeedSelection::Kind::MainLine
                 : step.index < feed_.chain->match.size()
-                    && stripHovered_ == model::FeedSelection::part(feed_.chain->match[step.index].id);
+                    && hovered == model::FeedSelection::part(feed_.chain->match[step.index].id);
             if (lit) parts.push_back(static_cast<int>(index));
         }
     }
     chart_->setHighlightedParts(std::move(parts));
 }
 
+void SmithChartView::setFeedHighlight(model::FeedSelection selection)
+{
+    if (selection == pageHovered_) return;
+    pageHovered_ = selection;
+    strip_->setHighlighted(selection);
+    refreshHighlight();
+}
+
+void SmithChartView::setFeedHoveredCallback(std::function<void(model::FeedSelection)> callback)
+{
+    feedHovered_ = std::move(callback);
+}
+
+auto SmithChartView::selectionOf(int part) const -> model::FeedSelection
+{
+    if (!feed_.chain || part < 0 || static_cast<std::size_t>(part) >= path_.size()) return {};
+    const auto& step = path_[static_cast<std::size_t>(part)].step;
+    if (step.kind == analysis::ChainStep::Kind::Slice) return model::FeedSelection::mainLine();
+    if (step.index < feed_.chain->match.size())
+        return model::FeedSelection::part(feed_.chain->match[step.index].id);
+    return {};
+}
+
 auto SmithChartView::eventFilter(QObject* watched, QEvent* event) -> bool
 {
-    if (watched == chart_ && event->type() == QEvent::PaletteChange) {
-        refreshPath();
-        networkToggle_->setIcon(networkStripIcon(chart_->palette(), networkToggle_->iconSize().height()));
-    }
+    // The traces and the parts take the light or dark set.
+    if (watched == chart_ && event->type() == QEvent::PaletteChange) refreshChart();
     return QWidget::eventFilter(watched, event);
 }
 
@@ -616,8 +652,13 @@ void SmithChartView::refreshChart()
     auto colorIndex = 0;
     for (auto& [source, points] : bySource) {
         std::ranges::stable_sort(points, {}, &analysis::FeedpointResult::frequencyMHz);
-        const auto color = traceColor(palette(), colorIndex++);
-        SmithTrace trace{several ? sourceName(source.first, source.second) : tr("Model"), color, {}};
+        const auto color = traceColor(chart_->palette(), colorIndex++);
+        // With a feed system the legend says which end the swept curve is at, beside the path.
+        const auto name = several ? sourceName(source.first, source.second)
+            : !feed_.hasChain() ? tr("Model")
+            : feed_.atRadio()   ? tr("whole sweep at radio")
+                                : tr("whole sweep at antenna");
+        SmithTrace trace{name, color, {}};
         for (const auto& point : points) add(trace.points, point);
         const auto index = static_cast<int>(traces.size());
         traces.push_back(std::move(trace));
@@ -639,7 +680,8 @@ void SmithChartView::refreshChart()
     }
     // The whole file, whichever source is picked: it measured one port.
     if (measured_) {
-        SmithTrace trace{measured_->name, measuredTraceColor(), {}, false, true};
+        SmithTrace trace{measured_->name,
+            chartTraceColor(ChartTrace::Measured, isDarkBackground(chart_->palette())), {}, false, true};
         for (const auto& point : measured_->points) {
             if (const auto at = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
                     point.impedance))
@@ -703,6 +745,18 @@ void SmithChartView::refreshPath()
         const auto family = part ? partFamily(match[segment.step.index].kind) : PartFamily::MainLine;
         shown.color = familyColor(family, chart_->palette());
         shown.style = familyPenStyle(family);
+        // What it is, where, and which way the path goes.
+        if (part) {
+            const auto& element = match[segment.step.index];
+            shown.tip = tr("%1 %2, %3 (antenna → radio)")
+                            .arg(shown.label, matchElementText(element), matchElementPlaceText(element));
+        } else {
+            const auto feet = feed_.chain->line && feed_.chain->line->lengthInFeet;
+            shown.tip = tr("Feed line %1, %2–%3 from the antenna (antenna → radio)")
+                            .arg(lineName == tr("the line") ? tr("(custom)") : lineName,
+                                lengthText(segment.step.fromMeters, feet).section(QLatin1Char(' '), 0, 0),
+                                lengthText(segment.step.toMeters, feet));
+        }
         // The selected part's line in the readout: in, out and what it loses.
         if (part && shown.selected && segment.impedances.size() >= 2) {
             const auto network = analysis::chainStepTwoPort(*feed_.chain, segment.step,
@@ -727,8 +781,18 @@ void SmithChartView::refreshPath()
     // The path reaches the radio unless a part on the way cannot be worked out.
     const auto complete = feed_.chain
         && path_.size() == analysis::electricalSequence(*feed_.chain).size();
+    const auto drawn = !parts.empty();
     chart_->setPath(std::move(parts), complete);
     chart_->setPartReadout(std::move(readout));
+    chart_->setPathLegend(drawn ? tr("feed system at %1 MHz").arg(formatDecimal(selectedFrequencyMHz_))
+                                : QString{});
+    // Once, the first time a path is drawn: what it shows.
+    if (drawn && !QSettings{}.value(PathHintKey, false).toBool()) {
+        QSettings{}.setValue(PathHintKey, true);
+        chart_->setHint(tr("The path shows how your feed system moves the antenna's impedance to "
+                           "the radio: ANT is the antenna, RADIO is what your radio sees. Select a "
+                           "part to drag it."));
+    }
     refreshHighlight();
 }
 
@@ -815,14 +879,7 @@ void SmithChartView::pathDragged(int part, PathHandle handle,
 
 void SmithChartView::pathClicked(std::optional<int> part)
 {
-    model::FeedSelection selection;
-    if (part && *part >= 0 && static_cast<std::size_t>(*part) < path_.size() && feed_.chain) {
-        const auto& step = path_[static_cast<std::size_t>(*part)].step;
-        if (step.kind == analysis::ChainStep::Kind::Slice) selection = model::FeedSelection::mainLine();
-        else if (step.index < feed_.chain->match.size())
-            selection = model::FeedSelection::part(feed_.chain->match[step.index].id);
-    }
-    picked(selection);
+    picked(part ? selectionOf(*part) : model::FeedSelection{});
 }
 
 void SmithChartView::picked(model::FeedSelection selection)

@@ -372,6 +372,16 @@ void ResultsController::setFeedSelectedCallback(std::function<void(model::FeedSe
     fullView_->setFeedSelectedCallback(std::move(callback));
 }
 
+void ResultsController::setFeedHighlight(model::FeedSelection selection)
+{
+    fullView_->setFeedHighlight(selection);
+}
+
+void ResultsController::setFeedHoveredCallback(std::function<void(model::FeedSelection)> callback)
+{
+    fullView_->setFeedHoveredCallback(std::move(callback));
+}
+
 void ResultsController::setPlanes(analysis::ReferencePlane shown,
     analysis::ReferencePlane measuredAt)
 {
@@ -469,28 +479,48 @@ void ResultsController::refreshStrip()
         summary.peakGain.reset();
     }
     strip->setSummary(summary, state_.referenceImpedanceOhms);
-    // The SWR at the radio and the chain's loss, for the source the chain feeds.
-    std::optional<KeyNumberStrip::RadioValues> radio;
+    // Both ends of the feed system, for the source it feeds: the end Show at picks first.
+    std::optional<KeyNumberStrip::FeedEnds> ends;
     const auto& feed = state_.feed;
     const auto& feedpoints = columnState_.data->result().feedpoints;
     const auto fed = feed.hasChain() ? analysis::fedSource(*feed.chain, feedpoints) : std::nullopt;
+    const auto z0 = state_.referenceImpedanceOhms;
+    const auto atRadio = [&](const analysis::FeedpointResult& point) {
+        return analysis::impedanceAtPlane(*feed.chain, point.frequencyMHz, z0, point.impedance,
+            analysis::ReferencePlane::Feedpoint, analysis::ReferencePlane::Radio);
+    };
     if (fed && state_.frequencyMHz) {
         const auto fedSummary = analysis::summarizeResults(columnState_.data->result(),
-            *state_.frequencyMHz, analysis::FeedpointIdentity{fed->first, fed->second},
-            state_.referenceImpedanceOhms);
-        if (const auto& point = fedSummary.selectedFeedpoint) {
-            const auto atRadio = analysis::impedanceAtPlane(*feed.chain, point->frequencyMHz,
-                state_.referenceImpedanceOhms, point->impedance, analysis::ReferencePlane::Feedpoint,
-                analysis::ReferencePlane::Radio);
-            if (atRadio) {
-                radio = KeyNumberStrip::RadioValues{
-                    analysis::standingWaveRatio(*atRadio, state_.referenceImpedanceOhms),
-                    analysis::feedChainLossDb(*feed.chain, point->frequencyMHz,
-                        state_.referenceImpedanceOhms, point->impedance)};
+            *state_.frequencyMHz, analysis::FeedpointIdentity{fed->first, fed->second}, z0);
+        const auto& point = fedSummary.selectedFeedpoint;
+        const auto radio = point
+            ? analysis::impedanceAtPlane(*feed.chain, point->frequencyMHz, z0, point->impedance,
+                  analysis::ReferencePlane::Feedpoint, analysis::ReferencePlane::Radio)
+            : std::nullopt;
+        if (point && radio) {
+            const auto showRadio = feed.atRadio();
+            const auto antennaSwr = analysis::standingWaveRatio(point->impedance, z0);
+            const auto radioSwr = analysis::standingWaveRatio(*radio, z0);
+            ends = KeyNumberStrip::FeedEnds{showRadio, showRadio ? *radio : point->impedance,
+                showRadio ? radioSwr : antennaSwr, showRadio ? antennaSwr : radioSwr,
+                analysis::feedChainLossDb(*feed.chain, point->frequencyMHz, z0, point->impedance),
+                std::nullopt};
+            // The band's minimum at that end: over the full run, as the summary's is.
+            if (!state_.liveOnly) {
+                for (const auto& sample : state_.data->result().feedpoints) {
+                    if (std::pair{sample.wireTag, sample.segment} != *fed) continue;
+                    const auto shown = showRadio ? atRadio(sample) : std::optional{sample.impedance};
+                    if (!shown) continue;
+                    const auto swr = analysis::standingWaveRatio(*shown, z0);
+                    if (!ends->minimumSwr || swr < ends->minimumSwr->swr) {
+                        ends->minimumSwr = analysis::MinimumSwrSummary{sample.frequencyMHz,
+                            {sample.wireTag, sample.segment}, swr};
+                    }
+                }
             }
         }
     }
-    strip->setRadio(radio);
+    strip->setFeedEnds(ends);
     strip->setStale(state_.frequencyMHz && isStaleAt(*state_.frequencyMHz));
 }
 

@@ -26,6 +26,9 @@ namespace necwb::ui {
 [[nodiscard]] auto matchElementText(const model::MatchElement& element,
     std::optional<bool> inFeet = std::nullopt) -> QString;
 // The value alone, short, for the network strip: "4:1", "120 pF", "2.4 ft".
+// One arrow click or Up key on a length or distance: 0.1 ft, or 0.01 m. A typed value is kept as
+// typed.
+[[nodiscard]] auto feedLengthStep(bool feet) -> double;
 [[nodiscard]] auto matchElementValueText(const model::MatchElement& element) -> QString;
 // Where it is: "at the feedpoint end", "at 25 ft", "at the radio end".
 [[nodiscard]] auto matchElementPlaceText(const model::MatchElement& element,
@@ -60,6 +63,13 @@ public:
     // Called when the selection is changed here, by a click, an edit, or Escape in the list,
     // which clears it.
     void setSelectionCallback(std::function<void(model::FeedSelection)> callback);
+    // The part, or the main line, under the pointer on the Smith chart or its strip: its row (or
+    // the slice rows) tinted. It selects nothing.
+    void setHighlighted(model::FeedSelection selection);
+    [[nodiscard]] auto highlighted() const -> model::FeedSelection { return highlighted_; }
+    // Called with the part, or the main line, whose row the pointer comes over, and with none
+    // when it leaves the list.
+    void setHoverCallback(std::function<void(model::FeedSelection)> callback);
 
 protected:
     auto eventFilter(QObject* watched, QEvent* event) -> bool override;
@@ -79,6 +89,9 @@ private:
     void showSelected();
     void showDistanceNote();
     void showButtons();
+    void showHighlight();
+    // What a row stands for: its part, the main line for a slice, nothing for an end.
+    [[nodiscard]] auto rowSelection(int row) const -> model::FeedSelection;
     void changed(bool now);
     void setSelection(model::FeedSelection selection, bool notify);
     // The selected part's index in the chain, or -1.
@@ -89,6 +102,9 @@ private:
     model::FeedChain chain_;
     std::vector<analysis::NetworkRow> rows_;
     model::FeedSelection selection_;
+    model::FeedSelection highlighted_;
+    model::FeedSelection hoveredRow_;
+    std::function<void(model::FeedSelection)> hovered_;
     bool feet_{};
     bool updating_{};
     std::function<void(bool)> changed_;

@@ -217,6 +217,16 @@ void ResultFullView::setFeedSelectedCallback(std::function<void(model::FeedSelec
     smith_->setFeedSelectedCallback(std::move(callback));
 }
 
+void ResultFullView::setFeedHighlight(model::FeedSelection selection)
+{
+    smith_->setFeedHighlight(selection);
+}
+
+void ResultFullView::setFeedHoveredCallback(std::function<void(model::FeedSelection)> callback)
+{
+    smith_->setFeedHoveredCallback(std::move(callback));
+}
+
 void ResultFullView::setFeedSelection(model::FeedSelection selection)
 {
     smith_->setFeedSelection(selection);

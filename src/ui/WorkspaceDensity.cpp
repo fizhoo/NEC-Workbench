@@ -53,6 +53,33 @@ auto workspaceDensityFontSize(WorkspaceDensity density) -> int
     return 9;
 }
 
+auto workspaceStyleSheet(WorkspaceDensity density) -> QString
+{
+    const auto controlHeight = density == WorkspaceDensity::Compact ? 20
+        : density == WorkspaceDensity::Standard ? 24 : 28;
+    const auto horizontalPadding = density == WorkspaceDensity::Compact ? 4
+        : density == WorkspaceDensity::Standard ? 6 : 8;
+    const auto tabPadding = density == WorkspaceDensity::Compact ? 3
+        : density == WorkspaceDensity::Standard ? 5 : 7;
+    const auto toolbarHeight = density == WorkspaceDensity::Compact ? 24
+        : density == WorkspaceDensity::Standard ? 29 : 34;
+    // A spin box gets a height only, never a padding, border or margin: any of those makes the
+    // style sheet lay out its edit field itself, leaving room for one arrow button on the right.
+    // The Windows 11 style puts Up and Down side by side, so the edit field then covered the Up
+    // arrow and took its clicks. With a height alone, the native style places every part.
+    return QStringLiteral(
+        "QToolBar { spacing: 2px; padding: 0px 2px; min-height: %1px; }"
+        "QToolButton { padding: 1px %2px; }"
+        "QPushButton, QComboBox, QLineEdit { min-height: %3px; padding: 1px %2px; }"
+        "QAbstractSpinBox { min-height: %3px; }"
+        "QPushButton[pendingChanges=\"true\"] { background-color: #d98218; color: white; font-weight: 600; }"
+        "QTabBar::tab { padding: %4px %5px; }"
+        "QHeaderView::section { padding: 2px %2px; }"
+        "QTableView::item, QTreeView::item, QListView::item { padding: 1px %2px; }"
+        "QStatusBar { min-height: %3px; }"
+    ).arg(toolbarHeight).arg(horizontalPadding).arg(controlHeight).arg(tabPadding).arg(tabPadding + 4);
+}
+
 auto savedWorkspaceDensity() -> WorkspaceDensity
 {
     return workspaceDensityFromId(QSettings{}.value(DensityKey, QStringLiteral("compact")).toString());

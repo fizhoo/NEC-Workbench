@@ -5,6 +5,7 @@
 
 #include <QWidget>
 
+#include <complex>
 #include <functional>
 #include <vector>
 
@@ -17,8 +18,11 @@ class ElidedLabel;
 class SolveSelector;
 
 // The selected frequency and the numbers at it: R, X, SWR, gain with its direction, F/B and
-// F/R (with the SWR at the radio when a feed chain is set), with the band's minimum SWR and peak gain on a second line. The frequency selector
-// here is the only one, and so is the solve selector beside it; every result view follows them.
+// F/R, with the band's minimum SWR and peak gain on a second line. With a feed system, R, X, SWR
+// and the minimum SWR are those of the end "Show at" picks, labelled with it ("SWR at radio
+// 1.08"), and the other end's SWR is beside it, small ("antenna 32.8"), with the chain loss when
+// it is 1 dB or more. The frequency selector here is the only one, and so is the solve selector
+// beside it; every result view follows them.
 class KeyNumberStrip final : public QWidget {
 public:
     explicit KeyNumberStrip(QWidget* parent = nullptr);
@@ -26,14 +30,21 @@ public:
     void setFrequencies(const std::vector<double>& frequenciesMHz,
         std::optional<double> selectedMHz);
     void setSummary(const analysis::ResultSummary& summary, double referenceImpedanceOhms);
-    // At the radio end of the feed chain, for the source it feeds.
-    struct RadioValues {
-        double swr{};
+    // Both ends of the feed system, for the source it feeds, at the selected frequency.
+    struct FeedEnds {
+        // The end "Show at" picks: the radio, else the antenna.
+        bool atRadio{};
+        std::complex<double> shownImpedance;
+        double shownSwr{};
+        // The other end's SWR.
+        double otherSwr{};
         std::optional<double> chainLossDb;
+        // The lowest SWR over the sweep at the end shown.
+        std::optional<analysis::MinimumSwrSummary> minimumSwr;
     };
-    // Adds the SWR at the radio after the feedpoint's, after each setSummary; nothing without a
-    // chain.
-    void setRadio(const std::optional<RadioValues>& radio);
+    // After each setSummary: R, X, SWR and Min SWR at the end shown, labelled, with the other
+    // end's SWR beside it; nothing without a feed system, which keeps the summary's own.
+    void setFeedEnds(const std::optional<FeedEnds>& ends);
     void setStale(bool stale);
     void setFrequencyChangedCallback(std::function<void(double)> callback);
     // Clicking a number opens the view it comes from.
@@ -46,21 +57,28 @@ protected:
 
 private:
     auto addValue(const QString& name, ResultView view) -> ElidedLabel*;
+    // The band's minimum SWR (at the end shown, with a feed system) and peak gain.
+    void showExtrema(const std::optional<FeedEnds>& ends);
 
     QComboBox* frequency_{};
     SolveSelector* solve_{};
     QLabel* stale_{};
     QWidget* values_{};
+    QLabel* resistanceName_{};
+    QLabel* reactanceName_{};
+    QLabel* swrName_{};
     ElidedLabel* resistance_{};
     ElidedLabel* reactance_{};
     ElidedLabel* swr_{};
+    // The other end's SWR and the chain loss, small, beside the SWR; only with a feed system.
+    ElidedLabel* swrOther_{};
     ElidedLabel* gain_{};
     ElidedLabel* frontToBack_{};
     ElidedLabel* frontToRear_{};
     ElidedLabel* extrema_{};
-    // The feedpoint's SWR text and tooltip, which the radio's is added to.
-    QString swrText_;
-    QString swrToolTip_;
+    // What setSummary showed, which setFeedEnds replaces and puts back.
+    analysis::ResultSummary summary_;
+    double referenceImpedanceOhms_{50.0};
     std::function<void(double)> frequencyChanged_;
     std::function<void(ResultView)> openView_;
 };

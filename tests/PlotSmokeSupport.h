@@ -160,6 +160,7 @@ auto geometrySteps() -> std::vector<SmokeStep>;
 auto editingSteps() -> std::vector<SmokeStep>;
 auto setupSteps() -> std::vector<SmokeStep>;
 auto resultsSteps() -> std::vector<SmokeStep>;
+auto feedSteps() -> std::vector<SmokeStep>;
 auto optimizationSteps() -> std::vector<SmokeStep>;
 auto validationSteps() -> std::vector<SmokeStep>;
 

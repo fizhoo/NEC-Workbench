@@ -118,6 +118,11 @@ auto placeText(const model::MatchElement& element, bool feet) -> QString
 
 }
 
+auto feedLengthStep(bool feet) -> double
+{
+    return feet ? 0.1 : 0.01;
+}
+
 auto matchElementText(const model::MatchElement& element, std::optional<bool> inFeet) -> QString
 {
     const auto& kind = info(element.kind);
@@ -224,6 +229,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     place_->setToolTip(tr("Between the feedpoint and the line, at a distance along the line, or "
                           "between the line and the radio"));
     distance_ = spin(this, "matchDistance", 0.0, 100000.0, 3);
+    distance_->setSingleStep(feedLengthStep(feet_));
     distance_->setToolTip(tr("Distance from the antenna along the main line; a series line in "
                              "the network does not count"));
     distanceNote_ = new QLabel(this);
@@ -238,6 +244,9 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     value_ = spin(this, "matchValue", 0.0001, 1.0e7, 4);
     q_ = spin(this, "matchQ", 0.0, 100000.0, 0);
     q_->setSpecialValueText(tr("Ideal"));
+    // A step a tenth of the value's size: 120 pF by 10 pF, 1.2 µH by 0.1 µH, 4:1 by 0.1, Q 200
+    // by 10.
+    for (auto* box : {value_, q_}) box->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
     q_->setToolTip(tr("Unloaded Q, as a series loss resistance X/Q; Ideal for none"));
     balunLoss_ = spin(this, "matchBalunLoss", 0.0, 1000.0, 2);
     balunLoss_->setSuffix(tr(" dB"));
@@ -251,12 +260,15 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     }
     line_->addItem(tr("Custom"), QString::fromLatin1(model::CustomLineType));
     length_ = spin(this, "matchLength", 0.0, 100000.0, 3);
+    length_->setSingleStep(feedLengthStep(feet_));
     lineImpedance_ = spin(this, "matchLineZ0", 1.0, 2000.0, 2);
     lineImpedance_->setSuffix(tr(" Ω"));
+    lineImpedance_->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
     velocityFactor_ = spin(this, "matchLineVf", 0.01, 1.0, 3);
     velocityFactor_->setSingleStep(0.01);
     loss_ = spin(this, "matchLineLoss", 0.0, 1000.0, 4);
     loss_->setToolTip(tr("Matched loss, scaled as √f; 0 for a lossless line"));
+    loss_->setSingleStep(0.01);
     form_->addRow(tr("At"), place_);
     form_->addRow(tr("Distance"), distanceRow_);
     form_->addRow(tr("Value"), value_);
@@ -271,6 +283,15 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
 
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) { rowPicked(row); });
     list_->installEventFilter(this);
+    // Hover, for the Smith chart and its strip: the row under the pointer lights its path.
+    list_->setMouseTracking(true);
+    list_->viewport()->installEventFilter(this);
+    connect(list_, &QListWidget::itemEntered, this, [this](QListWidgetItem* item) {
+        const auto row = rowSelection(list_->row(item));
+        if (row == hoveredRow_) return;
+        hoveredRow_ = row;
+        if (hovered_) hovered_(row);
+    });
     connect(remove_, &QToolButton::clicked, this, [this] { remove(); });
     connect(up_, &QToolButton::clicked, this, [this] { move(-1); });
     connect(down_, &QToolButton::clicked, this, [this] { move(1); });
@@ -380,6 +401,11 @@ void MatchNetworkEditor::setSelectionCallback(std::function<void(model::FeedSele
 
 auto MatchNetworkEditor::eventFilter(QObject* watched, QEvent* event) -> bool
 {
+    if (watched == list_->viewport() && event->type() == QEvent::Leave
+        && hoveredRow_.kind != model::FeedSelection::Kind::None) {
+        hoveredRow_ = {};
+        if (hovered_) hovered_({});
+    }
     // Escape in the list clears the selection, here and on the Smith chart.
     if (watched == list_ && event->type() == QEvent::KeyPress
         && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape
@@ -388,6 +414,44 @@ auto MatchNetworkEditor::eventFilter(QObject* watched, QEvent* event) -> bool
         return true;
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void MatchNetworkEditor::setHighlighted(model::FeedSelection selection)
+{
+    if (selection == highlighted_) return;
+    highlighted_ = selection;
+    showHighlight();
+}
+
+void MatchNetworkEditor::setHoverCallback(std::function<void(model::FeedSelection)> callback)
+{
+    hovered_ = std::move(callback);
+}
+
+auto MatchNetworkEditor::rowSelection(int row) const -> model::FeedSelection
+{
+    if (row < 0 || row >= static_cast<int>(rows_.size())) return {};
+    const auto& shown = rows_[static_cast<std::size_t>(row)];
+    using Kind = analysis::NetworkRow::Kind;
+    if (shown.kind == Kind::Slice) return model::FeedSelection::mainLine();
+    if (shown.kind == Kind::Part && shown.index < chain_.match.size())
+        return model::FeedSelection::part(chain_.match[shown.index].id);
+    return {};
+}
+
+void MatchNetworkEditor::showHighlight()
+{
+    auto tint = list_->palette().color(QPalette::Highlight);
+    tint.setAlpha(55);
+    auto first = -1;
+    for (auto row = 0; row < list_->count(); ++row) {
+        const auto lit = highlighted_.kind != model::FeedSelection::Kind::None
+            && rowSelection(row) == highlighted_;
+        list_->item(row)->setBackground(lit ? QBrush(tint) : QBrush());
+        list_->item(row)->setData(Qt::UserRole + 2, lit);
+        if (lit && first < 0) first = row;
+    }
+    if (first >= 0) list_->scrollToItem(list_->item(first));
 }
 
 void MatchNetworkEditor::select(model::FeedSelection selection)
@@ -596,6 +660,7 @@ void MatchNetworkEditor::showRows()
     list_->setFixedHeight(shown * rowHeight + 2 * list_->frameWidth());
     if (list_->verticalScrollBar()) list_->verticalScrollBar()->setValue(scroll);
     if (current >= 0) list_->scrollToItem(list_->item(current));
+    showHighlight();
     updating_ = false;
     showButtons();
 }
@@ -650,6 +715,7 @@ void MatchNetworkEditor::showSelected()
             QSignalBlocker(velocityFactor_), QSignalBlocker(loss_)};
         place_->setCurrentIndex(place_->findData(static_cast<int>(element->place)));
         distance_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+        distance_->setSingleStep(feedLengthStep(feet_));
         distance_->setValue(element->distanceMeters * (feet_ ? FeetPerMeter : 1.0));
         const auto& shown = info(kind);
         value_->setSuffix(QString::fromUtf8(shown.unit));
@@ -668,6 +734,7 @@ void MatchNetworkEditor::showSelected()
         balunLoss_->setValue(element->lossDb);
         line_->setCurrentIndex(std::max(0, line_->findData(QString::fromStdString(element->line.type))));
         length_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+        length_->setSingleStep(feedLengthStep(feet_));
         length_->setValue(element->line.lengthMeters * (feet_ ? FeetPerMeter : 1.0));
         lineImpedance_->setValue(element->line.characteristicImpedanceOhms);
         velocityFactor_->setValue(element->line.velocityFactor);

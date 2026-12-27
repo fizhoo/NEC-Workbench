@@ -1616,7 +1616,7 @@ auto smithChart(QApplication& application) -> int
     const auto positions = property("pointPositions").toList();
     const auto centreMarked = positions.size() == 3
         && QLineF(property("selectedMarkerPosition").toPointF(),
-               QPointF(chart->width() / 2.0, chart->height() / 2.0)).length() < 1.0
+               chart->property("chartCentre").toPointF()).length() < 1.0
         && property("readout").toString().contains(QStringLiteral("SWR 1.00"));
     // A click near a trace point selects its frequency; At: moves the marker.
     QTest::mouseClick(chart, Qt::LeftButton, {}, (positions.value(2).toPointF() + QPointF(3, 2)).toPoint());
@@ -1698,7 +1698,7 @@ auto smithChart(QApplication& application) -> int
     const auto lonePoint = property("loneMarkerCount").toInt() == 1 && source->isHidden()
         && property("rimClippedCount").toInt() == 1
         && property("note").toString().contains(QString::fromUtf8("|Γ| > 1"))
-        && std::abs(QLineF(rimPoint, QPointF(chart->width() / 2.0, chart->height() / 2.0)).length()
+        && std::abs(QLineF(rimPoint, chart->property("chartCentre").toPointF()).length()
                - property("chartRadius").toDouble()) < 1.0
         && property("readout").toString().contains(QString::fromUtf8("SWR ∞"));
     // An overlay of one point gets a marker of its own, as the run's lone point does.
@@ -1920,7 +1920,7 @@ auto smithRangeAndZoom(QApplication& application) -> int
     paint(*chart);
     const auto doubleWhole = property("zoomScale").toDouble() == 1.0;
     // A change of range fits again.
-    wheel(QPointF(chart->width() / 2.0, chart->height() / 2.0), 480);
+    wheel(chart->property("chartCentre").toPointF(), 480);
     pick(QStringLiteral("All"));
     const auto resetOnFilter = property("viewFitted").toBool()
         && property("zoomScale").toDouble() == allScale && property("gridLabelCount").toInt() > 0;
@@ -1948,7 +1948,7 @@ auto smithRangeAndZoom(QApplication& application) -> int
     // From 20 m, zoomed in: the dialog starts at 20 m, and Cancel goes back to 20 m at the
     // same zoom. Picking the band shown again keeps the zoom too.
     pick(QStringLiteral("20 m"));
-    wheel(QPointF(chart->width() / 2.0, chart->height() / 2.0), 240);
+    wheel(chart->property("chartCentre").toPointF(), 240);
     const auto bandZoom = property("zoomScale").toDouble();
     const auto bandCentre = property("viewCenter").toPointF();
     answer(7.0, 7.3, false, 30);
@@ -2347,12 +2347,14 @@ auto feedSystemPlanes(QApplication& application) -> int
     auto* plane = results.fullView()->findChild<QComboBox*>(QStringLiteral("smithPlane"));
     auto* measuredAt = results.fullView()->findChild<QAction*>(QStringLiteral("smithMeasuredAtRadio"));
     auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    // The SWR row: the end shown, and beside it the other end.
+    auto* swrOther = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwrOther"));
     auto* thumbnail = results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
     if (chart == nullptr || plane == nullptr || measuredAt == nullptr || swr == nullptr
         || thumbnail == nullptr)
         return NECWB_SMOKE_FAILURE("feed system controls");
     const auto property = [chart](const char* name) { return chart->property(name).toString(); };
-    const auto swrText = [swr] { return swr->text(); };
+    const auto swrText = [swr, swrOther] { return swr->text() + QStringLiteral(" · ") + swrOther->text(); };
 
     paint(*chart);
     const auto noChain = plane->isHidden() && !measuredAt->isEnabled()
@@ -2546,6 +2548,8 @@ auto matchingPathAndDrag(QApplication& application) -> int
     application.processEvents();
     auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
     auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    // The SWR row: the end shown, and beside it the other end.
+    auto* swrOther = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwrOther"));
     if (chart == nullptr || swr == nullptr) return NECWB_SMOKE_FAILURE("matching path controls");
     const auto paint = [&chart] {
         QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
@@ -2576,13 +2580,13 @@ auto matchingPathAndDrag(QApplication& application) -> int
     results.setFeedChain(chain);
     application.processEvents();
     paint();
-    const auto centre = QPointF(chart->width() / 2.0, chart->height() / 2.0);
+    const auto centre = chart->property("chartCentre").toPointF();
     const auto near = [](QPointF first, QPointF second) {
         return std::hypot(first.x() - second.x(), first.y() - second.y()) < 3.0;
     };
     const auto drawn = chart->property("pathPartCount").toInt() == 3 && handles().size() == 3
         && near(handles().value(2).toPointF(), centre)
-        && swr->text().contains(QStringLiteral("radio 1.00"));
+        && (swr->text() + QStringLiteral(" · ") + swrOther->text()).contains(QStringLiteral("radio 1.00"));
     // No handle until a part is selected; then only its own.
     const auto noHandles = !chart->property("valueHandle").isValid();
     results.setFeedSelection(necwb::model::FeedSelection::part(chain.match[2].id));
@@ -2603,7 +2607,7 @@ auto matchingPathAndDrag(QApplication& application) -> int
     QTest::mouseRelease(chart, Qt::LeftButton, {}, start + QPoint(0, -20));
     application.processEvents();
     const auto released = !edits.empty() && edits.back().second == ChainEditStage::Done
-        && !swr->text().contains(QStringLiteral("radio 1.00"));
+        && !(swr->text() + QStringLiteral(" · ") + swrOther->text()).contains(QStringLiteral("radio 1.00"));
     // Off the fed frequency's point, or without a chain, there is no path.
     results.setFeedChain(std::nullopt);
     application.processEvents();
@@ -2618,7 +2622,7 @@ auto matchingPathAndDrag(QApplication& application) -> int
         if (passed) continue;
         std::fprintf(stderr, "matching path %s failed: parts %d handles %d edits %zu swr \"%s\"\n",
             name, chart->property("pathPartCount").toInt(), static_cast<int>(handles().size()),
-            edits.size(), qUtf8Printable(swr->text()));
+            edits.size(), qUtf8Printable((swr->text() + QStringLiteral(" · ") + swrOther->text())));
         return NECWB_SMOKE_FAILURE("matching path and drag");
     }
     return 0;
@@ -2645,6 +2649,8 @@ auto matchingDragSafety(QApplication& application) -> int
     application.processEvents();
     auto* chart = results.fullView()->findChild<QWidget*>(QStringLiteral("smithChart"));
     auto* swr = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwr"));
+    // The SWR row: the end shown, and beside it the other end.
+    auto* swrOther = results.column()->findChild<QLabel*>(QStringLiteral("resultsSwrOther"));
     if (chart == nullptr || swr == nullptr) return NECWB_SMOKE_FAILURE("matching drag controls");
     const auto paint = [&chart] {
         QImage image(chart->size(), QImage::Format_ARGB32_Premultiplied);
@@ -2717,7 +2723,7 @@ auto matchingDragSafety(QApplication& application) -> int
     deck.setModified(false);
     application.processEvents();
     const auto origin = handle();
-    const auto matched = swr->text();
+    const auto matched = (swr->text() + QStringLiteral(" · ") + swrOther->text());
     const auto threshold = QApplication::startDragDistance();
     const auto drag = [&](QPoint by) {
         selectOnChart(2);
@@ -2750,15 +2756,15 @@ auto matchingDragSafety(QApplication& application) -> int
     QTest::mouseRelease(chart, Qt::LeftButton, {}, origin.toPoint() + QPoint(threshold / 2, 0));
     application.processEvents();
     const auto clickUnchanged = clickSelected && commits == 0 && !deck.isModified()
-        && near(handle(), origin) && swr->text() == matched;
+        && near(handle(), origin) && (swr->text() + QStringLiteral(" · ") + swrOther->text()) == matched;
 
     // A drag, then Escape: back as it was, nothing written, and the release that follows does
     // nothing either.
     const auto released = drag(QPoint(0, -25));
-    const auto dragging = !near(handle(), origin) && deck.isModified() && swr->text() != matched;
+    const auto dragging = !near(handle(), origin) && deck.isModified() && (swr->text() + QStringLiteral(" · ") + swrOther->text()) != matched;
     QTest::keyClick(chart, Qt::Key_Escape);
     application.processEvents();
-    const auto restored = near(handle(), origin) && swr->text() == matched && !deck.isModified()
+    const auto restored = near(handle(), origin) && (swr->text() + QStringLiteral(" · ") + swrOther->text()) == matched && !deck.isModified()
         && commits == 0;
     QTest::mouseRelease(chart, Qt::LeftButton, {}, released);
     application.processEvents();
@@ -2806,13 +2812,13 @@ auto matchingDragSafety(QApplication& application) -> int
     const auto balunEmphasised = chart->property("pathSelectedParts").toList() == QVariantList{3};
     balunLoss->setValue(0.5);
     application.processEvents();
-    const auto pendingShown = swr->text();
+    const auto pendingShown = (swr->text() + QStringLiteral(" · ") + swrOther->text());
     const auto pendingStart = handle();
     const auto pendingEnd = drag(QPoint(-25, 0));
     QTest::keyClick(chart, Qt::Key_Escape);
     QTest::mouseRelease(chart, Qt::LeftButton, {}, pendingEnd);
     application.processEvents();
-    const auto pendingBack = swr->text() == pendingShown && near(handle(), pendingStart)
+    const auto pendingBack = (swr->text() + QStringLiteral(" · ") + swrOther->text()) == pendingShown && near(handle(), pendingStart)
         && deck.isModified() && commits == 1;
     // Had Escape gone back to the deck's chain, there would be nothing left to write.
     QTest::qWait(1000);
@@ -2856,7 +2862,7 @@ auto matchingDragSafety(QApplication& application) -> int
         return changed && commits == 0 && !deck.isModified() && previewed == setup.feedChain;
     };
     reset(chain);
-    const auto idealBack = roundTrip(2) && roundTrip(1) && swr->text() == matched;
+    const auto idealBack = roundTrip(2) && roundTrip(1) && (swr->text() + QStringLiteral(" · ") + swrOther->text()) == matched;
     auto lossy = chain;
     lossy.match[1].q = 120.0;
     lossy.match[2].q = 400.0;
@@ -3163,19 +3169,33 @@ auto feedPresentation(QApplication& application) -> int
         const auto q = lab(b);
         return std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     };
-    const std::array traces{QColor(48, 140, 198), QColor(61, 174, 233), QColor(42, 130, 218),
-        QColor(220, 50, 45), QColor(35, 150, 85), QColor(135, 75, 180), QColor(230, 130, 20),
-        QColor(200, 30, 140)};
+    // Every family at 4:1 or more on its background, and 25 or more (CIE76 ΔE) from every
+    // other family and from the chart's own colours: the swept curve (its overlay and live
+    // points share it) and the measured file. The series line shares the main line's colour,
+    // dashed.
     auto palettesOk = true;
+    const std::array families{PartFamily::MainLine, PartFamily::Transformer, PartFamily::Inductor,
+        PartFamily::Capacitor, PartFamily::Resistor, PartFamily::Stub};
     for (const auto dark : {false, true}) {
         const auto base = dark ? QColor(42, 42, 42) : QColor(Qt::white);
-        for (const auto family : {PartFamily::MainLine, PartFamily::Transformer, PartFamily::Inductor,
-                 PartFamily::Capacitor, PartFamily::Resistor, PartFamily::Stub, PartFamily::SeriesLine}) {
-            const auto color = necwb::ui::familyColor(family, dark);
-            if (contrast(color, base) < 3.0) palettesOk = false;
+        const std::array traces{necwb::ui::chartTraceColor(necwb::ui::ChartTrace::Model, dark),
+            necwb::ui::chartTraceColor(necwb::ui::ChartTrace::Measured, dark)};
+        for (std::size_t first = 0; first < families.size(); ++first) {
+            const auto color = necwb::ui::familyColor(families[first], dark);
+            if (contrast(color, base) < 4.0) palettesOk = false;
             for (const auto& trace : traces) {
-                if (distance(color, trace) < 20.0) palettesOk = false;
+                if (distance(color, trace) < 25.0) palettesOk = false;
             }
+            for (auto second = first + 1; second < families.size(); ++second) {
+                if (distance(color, necwb::ui::familyColor(families[second], dark)) < 25.0)
+                    palettesOk = false;
+            }
+        }
+        if (necwb::ui::familyColor(PartFamily::SeriesLine, dark) != necwb::ui::familyColor(PartFamily::MainLine, dark)
+            || necwb::ui::familyPenStyle(PartFamily::SeriesLine) != Qt::DashLine)
+            palettesOk = false;
+        for (const auto& trace : traces) {
+            if (contrast(trace, base) < 4.0) palettesOk = false;
         }
     }
 
@@ -4627,6 +4647,7 @@ auto resultsSteps() -> std::vector<SmokeStep>
         {"feed bad values", &feedBadValues},
         {"matching network page", &matchingNetworkPage},
         {"feed chain in the main window", [](QApplication& application) { return feedChainInMainWindow(application); }},
+        {"network strip after runs", [](QApplication& application) { return stripAfterRuns(application); }},
         {"solve selector", &solveSelector},
         {"status message", &statusMessage},
     };

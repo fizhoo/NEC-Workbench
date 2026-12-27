@@ -19,6 +19,8 @@ enum class WorkspaceDensity {
 [[nodiscard]] auto workspaceDensityId(WorkspaceDensity density) -> QString;
 [[nodiscard]] auto workspaceDensityScale(WorkspaceDensity density) -> qreal;
 [[nodiscard]] auto workspaceDensityFontSize(WorkspaceDensity density) -> int;
+// The application style sheet for the density: control heights and paddings.
+[[nodiscard]] auto workspaceStyleSheet(WorkspaceDensity density) -> QString;
 // The density the user chose last, compact when none.
 [[nodiscard]] auto savedWorkspaceDensity() -> WorkspaceDensity;
 void saveWorkspaceDensity(WorkspaceDensity density);

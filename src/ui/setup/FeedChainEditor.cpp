@@ -112,6 +112,11 @@ FeedChainEditor::FeedChainEditor(QTextDocument* deck, QWidget* parent)
     secondLoss_ = spin(this, "feedLineLoss2", 0.0, 1000.0, 4, tr(" dB/100 ft"));
     secondLossFrequency_ = spin(this, "feedLineLossFrequency2", 0.001, 100000.0, 4, tr(" MHz"));
     secondLossRow_ = lossRow(this, secondLoss_, secondLossFrequency_);
+    // Steps to suit each: a line's Z0 and a loss frequency by a tenth of their size, a loss by
+    // 0.01 dB/100 ft. Lengths step by feedLengthStep.
+    for (auto* box : {lineImpedance_, lossFrequency_, secondLossFrequency_})
+        box->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
+    for (auto* box : {loss_, secondLoss_}) box->setSingleStep(0.01);
     source_ = combo(this, "feedSource");
     source_->setToolTip(tr("The source the feed system feeds"));
 
@@ -264,6 +269,16 @@ void FeedChainEditor::select(model::FeedSelection selection)
     network_->select(selection);
 }
 
+void FeedChainEditor::setHighlighted(model::FeedSelection selection)
+{
+    network_->setHighlighted(selection);
+}
+
+void FeedChainEditor::setHoverCallback(std::function<void(model::FeedSelection)> callback)
+{
+    network_->setHoverCallback(std::move(callback));
+}
+
 auto FeedChainEditor::chain() const -> std::optional<model::FeedChain>
 {
     model::FeedChain chain;
@@ -366,6 +381,7 @@ auto FeedChainEditor::valueOf(const QDoubleSpinBox* box) const -> double
 void FeedChainEditor::showLength()
 {
     length_->setSuffix(feet_ ? tr(" ft") : tr(" m"));
+    length_->setSingleStep(feedLengthStep(feet_));
 }
 
 void FeedChainEditor::showLineNotes()

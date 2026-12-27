@@ -25,7 +25,8 @@ struct MeasuredData {
     static auto load(const QString& path, QString& error) -> Pointer;
 };
 
-// One colour and line style for the measured trace in every view.
+// The measured trace's colour in the plots; the Smith chart, which also draws the feed
+// system's part colours, uses chartTraceColor(ChartTrace::Measured) from FeedPartStyle.
 [[nodiscard]] auto measuredTraceColor() -> QColor;
 
 // The measured file remembered for each saved model, reloaded when the model opens.
