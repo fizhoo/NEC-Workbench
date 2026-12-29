@@ -1,8 +1,10 @@
 #include "ui/analysis/SmithChartWidget.h"
 
 #include "analysis/FrequencyComparison.h"
+#include "analysis/Touchstone.h"
 #include "ui/DisplayFormat.h"
 #include "ui/analysis/FeedPartStyle.h"
+#include "ui/analysis/MeasuredData.h"
 
 #include <QApplication>
 #include <QFrame>
@@ -538,6 +540,12 @@ auto SmithChartWidget::event(QEvent* event) -> bool
             if (const auto parts = partsAt(help->pos()); !parts.empty())
                 tip = path_[static_cast<std::size_t>(parts.front())].tip;
         }
+        // Over the readout, with the measured file's estimate warning in it: where to compare.
+        if (tip.isEmpty() && property("readoutDrawnRect").toRectF().contains(help->pos())) {
+            for (const auto& trace : traces_) {
+                if (trace.measured && !trace.warningToolTip.isEmpty()) tip = trace.warningToolTip;
+            }
+        }
         setProperty("lastToolTip", tip);
         if (!tip.isEmpty()) {
             QToolTip::showText(help->globalPos(), tip, this);
@@ -584,8 +592,11 @@ void SmithChartWidget::layoutChart()
     for (const auto& trace : traces_) {
         const auto named = several || trace.reference || trace.measured;
         lines.push_back((named ? trace.name + QStringLiteral(" · ") : QString{})
-            + (live_.empty() ? QString{} : tr("live") + QStringLiteral(" · ")) + tr("999.999 MHz")
+            + (live_.empty() ? QString{} : tr("live") + QStringLiteral(" · "))
+            + (trace.measured ? tr("measured 999.999 MHz · Δ +999.9 kHz") : tr("999.999 MHz"))
             + (range_ ? tr(" · outside range") : QString{}));
+        if (!trace.note.isEmpty()) lines.push_back(trace.note);
+        if (!trace.warning.isEmpty()) lines.push_back(trace.warning);
         lines.push_back(QStringLiteral("−9999.9 − j9999.9 Ω"));
         lines.push_back(tr("|Γ| 0.000 ∠ −180.0°"));
         lines.push_back(tr("SWR 99.99 · RL 99.9 dB"));
@@ -816,6 +827,7 @@ auto SmithChartWidget::drawTrace(QPainter& painter, const SmithTrace& trace) -> 
             started = false;
             continue;
         }
+        if (point.breakBefore) started = false;
         if (outside) ++clipped;
         placed.push_back(*at);
         if (!started) path.moveTo(*at);
@@ -915,21 +927,23 @@ void SmithChartWidget::drawLonePoints(QPainter& painter)
     setProperty("loneMeasuredMarkerCount", measured);
 }
 
-// The measured point nearest the selected frequency, which At: never lands on exactly, from
-// the whole file: the readout follows At: outside the range too.
-auto SmithChartWidget::nearestMeasured(const SmithTrace& trace) const -> const SmithPoint*
+// The measured sample nearest the selected frequency, from the whole file, so the readout
+// follows At: outside the range too; null when no sample stands for At: (outside the file, or
+// farther from the nearest sample than half the sample spacing there: analysis::
+// measuredSampleNear). No interpolation: the sample's own values, with the gap to At:.
+auto SmithChartWidget::nearestMeasured(const SmithTrace& trace, double* deltaMHz,
+    bool* covered) const -> const SmithPoint*
 {
+    if (covered) *covered = false;
     if (!trace.measured || trace.points.empty() || !std::isfinite(selectedFrequencyMHz_))
         return nullptr;
-    // The points ascend: the nearest is the first at or above At:, or the one before it.
-    const auto above = std::ranges::lower_bound(trace.points, selectedFrequencyMHz_, {},
-        &SmithPoint::frequencyMHz);
-    if (above == trace.points.begin()) return &*above;
-    const auto below = std::prev(above);
-    if (above == trace.points.end()
-        || selectedFrequencyMHz_ - below->frequencyMHz <= above->frequencyMHz - selectedFrequencyMHz_)
-        return &*below;
-    return &*above;
+    const auto near = analysis::measuredSampleNear(trace.points.size(),
+        [&trace](std::size_t index) { return trace.points[index].frequencyMHz; },
+        selectedFrequencyMHz_);
+    if (deltaMHz) *deltaMHz = near.deltaMHz;
+    if (covered) *covered = near.covered;
+    if (!near.index || !near.covered) return nullptr;
+    return &trace.points[*near.index];
 }
 
 // A diamond ring at the measured point nearest At:, when it is in range.
@@ -1411,7 +1425,9 @@ auto SmithChartWidget::legendLines() const -> std::vector<LegendLine>
         for (const auto& trace : traces_) {
             auto color = trace.color;
             if (trace.reference) color.setAlpha(105);
-            lines.push_back({trace.name, color,
+            lines.push_back({trace.note.isEmpty() ? trace.name
+                                                  : trace.name + QStringLiteral(" · ") + trace.note,
+                color,
                 trace.reference ? Qt::DashLine : trace.measured ? Qt::DashDotLine : Qt::SolidLine});
         }
     }
@@ -1578,15 +1594,28 @@ auto SmithChartWidget::readoutEntries(bool hovering) const -> std::vector<Readou
     };
     std::vector<ReadoutEntry> entries;
     if (hovering && hovered_) {
-        entries.push_back({label(shown_[static_cast<std::size_t>(hoveredTrace_)]), *hovered_});
+        const auto& trace = shown_[static_cast<std::size_t>(hoveredTrace_)];
+        ReadoutEntry entry{label(trace), *hovered_};
+        entry.note = trace.note;
+        entry.warning = trace.warning;
+        entries.push_back(std::move(entry));
         return entries;
     }
     // At: from every point, in range or not.
     for (auto index = 0; index < static_cast<int>(traces_.size()); ++index) {
         const auto& trace = traces_[static_cast<std::size_t>(index)];
         if (trace.measured) {
-            if (const auto* nearest = nearestMeasured(trace))
-                entries.push_back({label(trace), *nearest});
+            auto delta = 0.0;
+            auto covered = false;
+            const auto* nearest = nearestMeasured(trace, &delta, &covered);
+            if (trace.points.empty() || !std::isfinite(selectedFrequencyMHz_)) continue;
+            ReadoutEntry entry{label(trace), nearest ? *nearest : SmithPoint{selectedFrequencyMHz_, {}, {}}};
+            entry.measured = true;
+            entry.covered = covered;
+            entry.deltaMHz = delta;
+            entry.note = trace.note;
+            entry.warning = trace.warning;
+            entries.push_back(std::move(entry));
             continue;
         }
         const auto found = std::ranges::find_if(trace.points, [this](const auto& point) {
@@ -1609,14 +1638,29 @@ auto SmithChartWidget::readoutEntries(bool hovering) const -> std::vector<Readou
 auto SmithChartWidget::readoutLines(bool hovering) const -> QStringList
 {
     const auto shownHover = hovering && hovered_.has_value();
-    const auto outside = !shownHover && std::isfinite(selectedFrequencyMHz_)
-        && !inRange(selectedFrequencyMHz_);
     QStringList lines;
     for (const auto& entry : readoutEntries(shownHover)) {
-        const auto values = analysis::reflectionValues(entry.point.impedance, z0_);
-        lines.push_back((entry.label.isEmpty() ? QString{} : entry.label + QStringLiteral(" · "))
-            + tr("%1 MHz").arg(formatDecimal(entry.point.frequencyMHz))
+        const auto prefix = entry.label.isEmpty() ? QString{} : entry.label + QStringLiteral(" · ");
+        // Each entry's own frequency decides: a measured sample can be in range while At: is
+        // not, and the other way round.
+        const auto outside = !shownHover && !inRange(entry.point.frequencyMHz);
+        if (entry.measured && !entry.covered) {
+            // No sample stands for At:: no values, no marker.
+            lines.push_back(prefix + tr("no measurement at %1 MHz")
+                .arg(formatDecimal(selectedFrequencyMHz_)));
+            if (!entry.note.isEmpty()) lines.push_back(entry.note);
+            continue;
+        }
+        const auto offset = entry.measured
+            && std::abs(entry.deltaMHz) > 1.0e-9 * std::max(1.0, std::abs(selectedFrequencyMHz_));
+        lines.push_back(prefix
+            + (entry.measured ? tr("measured %1 MHz").arg(formatDecimal(entry.point.frequencyMHz))
+                              : tr("%1 MHz").arg(formatDecimal(entry.point.frequencyMHz)))
+            + (offset ? tr(" · Δ %1").arg(formatFrequencyDelta(entry.deltaMHz)) : QString{})
             + (outside ? tr(" · outside range") : QString{}));
+        if (!entry.note.isEmpty()) lines.push_back(entry.note);
+        if (!entry.warning.isEmpty()) lines.push_back(entry.warning);
+        const auto values = analysis::reflectionValues(entry.point.impedance, z0_);
         lines.push_back(formatImpedance(entry.point.impedance));
         if (values) {
             lines.push_back(tr("|Γ| %1 ∠ %2°").arg(formatValue(values->magnitude, 3),
@@ -1779,6 +1823,7 @@ void SmithChartWidget::setProperties()
     auto references = 0;
     auto points = 0;
     auto measured = 0;
+    auto measuredBreaks = 0;
     QVariantList positions;
     layoutChart();
     for (const auto& trace : shown_) {
@@ -1788,6 +1833,8 @@ void SmithChartWidget::setProperties()
         }
         if (trace.measured) {
             measured += static_cast<int>(trace.points.size());
+            measuredBreaks += static_cast<int>(std::ranges::count_if(trace.points,
+                &SmithPoint::breakBefore));
             continue;
         }
         ++traces;
@@ -1800,6 +1847,7 @@ void SmithChartWidget::setProperties()
     setProperty("referenceTraceCount", references);
     setProperty("pointCount", points);
     setProperty("measuredPointCount", measured);
+    setProperty("measuredBreakCount", measuredBreaks);
     setProperty("pointPositions", positions);
     setProperty("chartRadius", radius_ * view_.scale);
     // Where Γ = 0 is on screen: the middle of the chart's own area, beside the readout's.

@@ -16,13 +16,27 @@ auto reflectionCoefficient(std::complex<double> impedance, double referenceImped
     return (impedance - referenceImpedance) / denominator;
 }
 
+auto finiteImpedance(std::complex<double> impedance) -> std::optional<std::complex<double>>
+{
+    if (!std::isfinite(impedance.real()) || !std::isfinite(impedance.imag())) return std::nullopt;
+    return impedance;
+}
+
+auto finiteImpedance(std::optional<std::complex<double>> impedance)
+    -> std::optional<std::complex<double>>
+{
+    return impedance ? finiteImpedance(*impedance) : std::nullopt;
+}
+
 auto impedanceFromReflection(std::complex<double> reflection, double referenceImpedance)
     -> std::optional<std::complex<double>>
 {
     if (!(referenceImpedance > 0.0)) return std::nullopt;
     const auto denominator = 1.0 - reflection;
     if (std::abs(denominator) == 0.0) return std::nullopt;
-    return referenceImpedance * (1.0 + reflection) / denominator;
+    const auto impedance = referenceImpedance * (1.0 + reflection) / denominator;
+    // Γ a rounding error from 1 can overflow: such a point has no impedance to draw.
+    return finiteImpedance(impedance);
 }
 
 auto swrFromReflection(double magnitude) -> double

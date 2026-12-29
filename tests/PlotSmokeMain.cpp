@@ -18,6 +18,7 @@ const SmokeGroup Groups[] = {
     {"setup", &setupSteps},
     {"results", &resultsSteps},
     {"feed", &feedSteps},
+    {"measured", &measuredSteps},
     {"optimization", &optimizationSteps},
     {"validation", &validationSteps},
 };

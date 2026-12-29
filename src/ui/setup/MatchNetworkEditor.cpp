@@ -198,9 +198,9 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     add->setMenu(menu);
     remove_ = toolButton(this, "matchRemove", tr("−"), tr("Remove the selected part"));
     up_ = toolButton(this, "matchUp", tr("↑"),
-        tr("Swap with the part before it at the same place (same end or same distance)"));
+        tr("Move toward the antenna (set At to place it anywhere along the line)"));
     down_ = toolButton(this, "matchDown", tr("↓"),
-        tr("Swap with the part after it at the same place (same end or same distance)"));
+        tr("Move toward the radio (set At to place it anywhere along the line)"));
     for (auto* button : {add, remove_, up_, down_}) buttons->addWidget(button);
     buttons->addStretch();
     layout->addLayout(buttons);
@@ -522,8 +522,10 @@ void MatchNetworkEditor::remove()
 
 void MatchNetworkEditor::move(int step)
 {
-    if (selected() < 0 || !model::movePart(chain_, selection_.id, step)) return;
+    if (selected() < 0 || !model::stepPart(chain_, selection_.id, step)) return;
     showRows();
+    // Its place and At follow it to another place.
+    showSelected();
     changed(true);
 }
 
@@ -669,8 +671,8 @@ void MatchNetworkEditor::showButtons()
 {
     const auto part = selected() >= 0;
     remove_->setEnabled(part);
-    up_->setEnabled(part && model::moveNeighbour(chain_, selection_.id, -1).has_value());
-    down_->setEnabled(part && model::moveNeighbour(chain_, selection_.id, 1).has_value());
+    up_->setEnabled(part && model::canStepPart(chain_, selection_.id, -1));
+    down_->setEnabled(part && model::canStepPart(chain_, selection_.id, 1));
     addBalun_->setEnabled(model::canAddBalun(chain_));
 }
 

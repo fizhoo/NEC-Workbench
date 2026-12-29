@@ -20,17 +20,17 @@ HistoricalOverlayControl::HistoricalOverlayControl(QString settingsKey, QWidget*
     layout->setContentsMargins(4, 2, 4, 2);
     layout->setHorizontalSpacing(6);
     layout->setVerticalSpacing(0);
-    visible_ = new QCheckBox(tr("Overlay"), this);
+    visible_ = new QCheckBox(tr("Compare"), this);
     visible_->setObjectName(QStringLiteral("showHistoricalOverlay"));
-    visible_->setToolTip(tr("Draw the chosen historical run dashed behind this one"));
+    visible_->setToolTip(tr("Draw the run chosen with Compare with run… dashed behind this one"));
     visible_->setChecked(QSettings{}.value(settingsKey_, false).toBool());
     visible_->setEnabled(false);
-    selectionText_ = tr("Choose Overlay…");
+    selectionText_ = tr("Compare with run…");
     selection_ = new QPushButton(selectionText_, this);
     selection_->setObjectName(QStringLiteral("chooseHistoricalOverlay"));
     // A long run label is clipped rather than widening the panel.
     selection_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    compatibility_ = new ElidedLabel(tr("No overlay selected"), this);
+    compatibility_ = new ElidedLabel(tr("No run chosen to compare"), this);
     compatibility_->setObjectName(QStringLiteral("historicalOverlayCompatibility"));
     compatibility_->setForegroundRole(QPalette::PlaceholderText);
     layout->addWidget(visible_, 0, 0);
@@ -48,7 +48,7 @@ HistoricalOverlayControl::HistoricalOverlayControl(QString settingsKey, QWidget*
 
 void HistoricalOverlayControl::setSelection(QString label, QString compatibility)
 {
-    selectionText_ = tr("Overlay: %1").arg(label);
+    selectionText_ = tr("Compared with: %1").arg(label);
     selection_->setToolTip(selectionText_);
     elideSelection();
     compatibility_->setToolTip(compatibility);
@@ -60,10 +60,10 @@ void HistoricalOverlayControl::clearSelection()
 {
     setChecked(false);
     visible_->setEnabled(false);
-    selectionText_ = tr("Choose Overlay…");
+    selectionText_ = tr("Compare with run…");
     selection_->setToolTip({});
     elideSelection();
-    compatibility_->setText(tr("No overlay selected"));
+    compatibility_->setText(tr("No run chosen to compare"));
     compatibility_->setToolTip({});
 }
 

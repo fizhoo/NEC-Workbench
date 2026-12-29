@@ -53,11 +53,23 @@ public:
     void setFrequency(double frequencyMHz);
     void showView(ResultView view);
 
-    // Shows a measured .s1p file on the Smith chart and the SWR plots, remembered for the
-    // model when it is saved. Returns why the file was refused, empty when it shows.
+    // Shows a measured .s1p file on the Smith chart and the sweep plots, remembered for the
+    // model when it is saved, with where it was measured (kept as it was) and the feed system
+    // now. Returns why the file was refused, empty when it shows.
     auto loadMeasured(const QString& path) -> QString;
+    // Forgets the file; where the next one was measured starts at the antenna again.
     void removeMeasured();
-    [[nodiscard]] auto measured() const -> const MeasuredData::Pointer& { return state_.measured; }
+    // Load…, from Measured ▾ or File → Load measurement…: picks a file and shows it, or says
+    // why it cannot.
+    void chooseMeasured(QWidget* parent);
+    // Show in Measured ▾ or a click on the sweep plots' legend: on every plot at once.
+    void setMeasuredShown(bool shown);
+    // Where the measured file was measured: remembered with it, and the feed system recorded
+    // again, as the file is now taken to have been measured through it.
+    void setMeasuredAt(analysis::ReferencePlane measuredAt);
+    [[nodiscard]] auto measured() const -> const MeasuredData::Pointer& { return state_.measured.data; }
+    [[nodiscard]] auto measuredState() const -> const MeasuredState& { return state_.measured; }
+    [[nodiscard]] auto feedPlanes() const -> const analysis::FeedPlanes& { return state_.feed; }
     // A model was opened or started, its path empty when unsaved or an example: shows the
     // measured file remembered for it, or forgets one that is no longer there.
     void openModel(const QString& modelPath);
@@ -119,11 +131,12 @@ public:
 private:
     void showSelectedSolve();
     void setMeasured(MeasuredData::Pointer measured);
-    // The plane the Smith chart and SWR plots show, and where the measured file was measured,
-    // which is remembered with it.
+    // The plane the Smith chart and sweep plots show.
     void setPlanes(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt);
-    // Measured… on the Smith chart: picks a file and shows it, or says why it cannot.
-    void chooseMeasured();
+    // Records the feed system as it is now with the measured file, and remembers it, with where
+    // it was measured, for a saved model.
+    void recordMeasuredFeed();
+    void rememberMeasured();
     // Gives the center views the live feedpoints, while the last solve is shown.
     void showLiveFeedpoints();
     void keepOrPickFrequency();

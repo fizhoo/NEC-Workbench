@@ -217,7 +217,7 @@ minimum and peak, and other frequencies stay as the last full run and are marked
 Picking a stale frequency in the strip with Live on solves that one too. A live solve works
 on a temporary copy of the deck with one frequency and the RP cards kept: it never changes
 your deck, never appears in Runs, and is display-only, so the full result views, their CSV
-and image exports, Run Review and overlays always use the last full run; only the Smith chart
+and image exports, Run Review and the compared run always use the last full run; only the Smith chart
 marks live points over it. A new value
 cancels a live solve still running; one taking over 2 s shows in the status bar. `F5`
 always runs the whole sweep. With Live off, a committed value is only written and checked.
@@ -685,10 +685,16 @@ before the balun and one just after it are different circuits.
   line**, an **Open stub** or **Shorted stub** (a line in shunt), or the **Balun**. A feed
   system has one balun: while it has one, Balun is greyed out. **−** removes the selected
   part.
-- **↑** and **↓** swap the selected part with its neighbour at the same place: the same end,
-  or the same distance along the line. That is the only way to change the order of parts at
-  one place, the balun included; the order is saved. Parts at different places are always in
-  the order of their places.
+- **↑** moves the selected part toward the antenna and **↓** toward the radio. Among parts at
+  the same place (the same end, or the same distance along the line) they swap it with its
+  neighbour; that is the only way to change the order of parts at one place, the balun
+  included, and the order is saved. A part already first (↑) or last (↓) at its place moves
+  to the next place along: from **Radio** to the nearest distance along the line where a
+  part already sits, and on to the next one, then **Feedpoint**, landing last at its new place
+  going toward the antenna and first going toward the radio. With no line, Feedpoint and
+  Radio are next to each other. To put a part anywhere else along the line, set its **At**.
+  Each press is one Undo step. ↑ is greyed out only for the very first part, first at the
+  feedpoint end, and ↓ only for the very last, last at the radio end.
 - Below the list are the selected part's fields: **At**, its **Value** (µH, pF, Ω or the
   ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss resistance X/Q;
   **Ideal** for none, Q stays the same at every frequency). The balun's **Value** is its ratio,
@@ -946,7 +952,7 @@ windows open. From top to bottom it shows:
   shows the last solve, the model as the deck ends, unless it has as many solves as the
   last run, which keeps the choice. Live values belong to the last solve and show only
   with it. The same solution printed twice (a later `FR` at a frequency already solved,
-  with nothing changed) is one solve. Run Review has the same selector; overlays and
+  with nothing changed) is one solve. Run Review has the same selector; the compared run and
   Segmentation Convergence use the last solve. Quick Frequency Sweep, the Average Gain
   Test, Optimize and Live need a deck that solves one configuration: they replace the
   deck's `FR` and `XQ` cards, which would merge its states into one it never solves, so
@@ -966,7 +972,7 @@ windows open. From top to bottom it shows:
   azimuth samples behind the peak, and its tooltip says why. Click a number to open
   the view it comes from. **STALE** appears, and the numbers grey out, when the model
   has changed since the run.
-- **Overlay** — the historical overlay (see below).
+- **Compare** and **Compare with run…** — another run drawn behind this one (see below).
 - Four live thumbnails: SWR against frequency, the azimuth pattern, the elevation
   pattern, and the currents on the antenna. A thumbnail shrinks to a one-line note when
   the run has no data for it at the selected frequency. With no results yet, the
@@ -985,18 +991,21 @@ Summary identifies model, run, backend, and reference impedance. Numerical views
 show feedpoint impedance, SWR, current data, and available directional metrics by
 frequency. Plot hover readouts expose exact sampled values.
 
-After a completed analysis, Workbench automatically selects the previous completed run
-of the same saved model as a historical overlay, but the overlay starts hidden. The
-results column has one **Overlay** checkbox, which draws it dashed on the SWR and
-impedance plots, the Smith chart, and the 2D, 3D, and performance views, and a **Choose Overlay…** menu.
-The line beneath says whether the overlay is **Compatible**, **Partial**, or has **No
-matching data** for the impedance and pattern data. Manual choices
+After a completed analysis, Workbench automatically chooses the previous completed run
+of the same saved model to compare with, but starts with it hidden. The results column has
+one **Compare** checkbox, which draws that run dashed on the SWR and impedance plots, the
+Smith chart, and the 2D, 3D, and performance views, and a **Compare with run…** menu to
+choose another (the button then names it: **Compared with: …**). The line beneath says
+whether the compared run is **Compatible**, **Partial**, or has **No matching data** for the
+impedance and pattern data. A compared run is always one of your own runs; a file from an
+analyzer is a [measurement](#measured-data), which has its own **Measured ▾** menu, so the
+two are never confused. Manual choices
 may come from another antenna; Workbench only draws genuinely matching frequencies,
 feedpoints, and patterns. A pattern matches one at the same frequency over the same
 directions, the one with the same RP number when there are several; the line beneath and
 the 2D and 3D views use the same rule. Feedpoint values match by source (wire and segment)
 and frequency, for the line beneath, the sweep plots and the Smith chart alike. Use
-**Clear Historical Overlay** to remove the selection.
+**Stop Comparing** in that menu to remove the selection.
 
 ### Smith Chart
 
@@ -1019,8 +1028,8 @@ none), and Workbench remembers the choice.
 - A live point is a hollow marker over the last full run's trace, and the readout shows
   its values when it is at the selected frequency. The trace itself stays the full
   run's.
-- A shown historical overlay is drawn dashed in the trace's colour, and the readout adds
-  its values at the selected frequency. An overlay of a single matching frequency is a
+- A shown compared run is drawn dashed in the trace's colour, and the readout adds
+  its values at the selected frequency. A compared run of a single matching frequency is a
   hollow diamond.
 - A negative resistance reflects more than it receives (|Γ| > 1), which is outside the
   chart: such a point is drawn on the rim with an open triangle pointing out, and a note
@@ -1032,11 +1041,12 @@ first) shows less of it at once:
 - It lists each amateur band (160 m to 2 m, IARU Region 2 / US edges) that holds at least
   one frequency of the shown solve; hover an entry for its edges. **Custom…** asks for a
   start and stop in MHz, and the range then gets an entry of its own.
-- The range applies to every trace: the model, the historical overlay, live markers and
+- The range applies to every trace: the model, the compared run, live markers and
   the measured file. The start and end labels and the arrowhead follow it, and a band of one
   frequency is a single marker.
-- When **At:** is outside the range, the readout still shows its values, marked
-  "outside range".
+- When a value read out is outside the range, the readout still shows it, marked "outside
+  range". Each line goes by its own frequency: the model's at **At:**, a measured file's at
+  its own sample, so one can be in range while the other is not.
 - Workbench remembers the range for each model until it closes. Another model starts at
   **All**. A remembered band that the current run doesn't reach shows as **All** until a
   run reaches it again.
@@ -1055,46 +1065,83 @@ status bar names it after either export.
 
 #### Measured Data
 
-**Measured ▾ → Load…** shows a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer
-over the model. The option line may give the frequency in Hz, kHz, MHz or GHz, the values
-as RI, MA or DB, and any reference `R`; lines starting with `!` are comments. Lines may end
-in LF, CR LF or CR alone. A file of Y, Z, H or G parameters, a Touchstone 2 file, or a line
-Workbench cannot read is refused, and the message says which line and why: that includes a
-negative MA magnitude and a value too large to convert (a frequency, a dB magnitude or an
-angle).
+A **measurement** is a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer, shown
+over the model. There is one at a time, shared by the Smith chart, the SWR plot and the
+impedance plot: load it from **Measured ▾ → Load…** on the Smith chart or the sweep plots
+(the same menu on each), or from **File → Load Measurement…**. Loading another file replaces
+it.
+
+The option line may give the frequency in Hz, kHz, MHz or GHz, the values as RI, MA or DB,
+and any reference `R`; lines starting with `!` are comments. Lines may end in LF, CR LF or CR
+alone. A file of Y, Z, H or G parameters, a Touchstone 2 file, or a line Workbench cannot read
+is refused, and the message says which line and why: that includes a negative MA magnitude
+and a value too large to convert (a frequency, a dB magnitude or an angle).
 
 - The measured S11 becomes an impedance using the file's own reference, then is drawn
   against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.
+- A sample whose impedance cannot be formed (Γ = 1, an ideal open, or one so close to it
+  that the impedance overflows) is dropped. Every trace breaks there instead of joining
+  across it, and **Info…** counts the dropped samples.
 - On the Smith chart it is a dash-dot trace of its own colour across the whole file (or
-  the chosen range), even outside the model's frequencies, named in the legend by its file name. A diamond marks
-  the measured point nearest **At:**, and the readout adds its values and frequency. A file
-  of one point is a single diamond. Clicking it selects nothing, since its frequencies are
-  not the model's.
-- The SWR thumbnail and the full SWR plot draw its SWR, for the current Z0, in the same
-  style, within the model's frequency range only, so a wide analyzer sweep never squashes
-  the model's curve.
-- **Measured ▾ → Remove** takes it away. Workbench remembers the file for a saved model
-  and shows it again when the model opens; if the file has gone, it is forgotten with a
-  note in the status bar. An unsaved model or an example keeps it until it closes, and
-  saving the model remembers it.
+  the chosen range), even outside the model's frequencies, named in the legend by its file
+  name. A diamond marks the measured sample that stands for **At:**, and the readout adds its
+  values and frequency; a file of one point is a single diamond. Clicking it selects nothing,
+  since its frequencies are not the model's.
+- The readout never pretends a sample is at **At:**. When the nearest sample is at another
+  frequency it says how far: "measured 14.205 MHz · Δ +5 kHz". When no sample stands for
+  **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
+  stands for **At:** when **At:** is inside the file's range and no farther from the sample
+  than half the spacing between samples there (the smaller of the gaps to its two
+  neighbours). In an evenly spaced sweep that is everywhere in the file; where samples were
+  dropped, or the sweep is sparse, the middle of the hole has no measurement. Values are
+  never interpolated.
+- The SWR plot draws its SWR, and the impedance plot its R and X, for the current Z0, in the
+  same style, within the model's frequency range only, so a wide analyzer sweep never
+  squashes the model's curve. Their legends have one entry for it, with the file name:
+  **click it to hide or show the file**.
+- **Measured ▾ → Show** (ticked) hides or shows it on every plot at once; the legend entry
+  then reads "(hidden)".
+- **Measured ▾ → Info…** opens a small window, which you can leave open beside the plot,
+  with the file's name and folder, its frequency range, how many samples it has and how many
+  were dropped, its format and Z0, where it was measured, and whether it is shown as measured
+  or moved through the feed system (and to which end). It follows the plot it was opened
+  from, and closes when you leave that plot.
+- **Measured ▾ → Remove** takes it away from every plot. Workbench remembers the file for a
+  saved model and shows it again when the model opens; if the file has gone, it is
+  forgotten with a note in the status bar. An unsaved model or an example keeps it until it
+  closes, and saving the model remembers it.
 
 With a [feed system](#feed-system) set, **Measured at the antenna (feedpoint)** / **Measured
 at the radio (through the feed line)** in the **Measured ▾** menu says where the analyzer was
-connected, and Workbench remembers it with the file. The model
-and the file are always compared at the same plane: with **Show at: Antenna**, a file
-measured at the radio is moved back through the feed system to the feedpoint
-(de-embedded); with **Show at: Radio**, the model is moved forward to the radio and a file
-measured at the feedpoint goes with it. Without a feed system, both are shown as they
-are.
+connected:
+
+- **At the antenna** means the analyzer was connected straight to the feedpoint, so the file
+  is the antenna alone.
+- **At the radio** means it was connected where the radio goes, so the file includes the
+  balun, feed line and any matching parts that were there when you measured.
+
+Workbench remembers the choice with the file. Loading another file in place of one keeps the
+choice; removing the file sets it back to the antenna, so the next file starts there, now and
+after the model is reopened. The model and the file are always compared at the same plane:
+with **Show at: Antenna**, a file measured at the radio is moved back through the feed system
+to the feedpoint (de-embedded); with **Show at: Radio**, the model is moved forward to the
+radio and a file measured at the feedpoint goes with it. Without a feed system, both are shown
+as they are.
 
 A file shown at the plane it was measured at is never moved, however the feed system is
 changed. A file shown at the other plane is moved through the feed system **as it is now**:
-Workbench does not keep the network the file was measured through. After you tune the
-matching network, a file measured at the radio and shown at the feedpoint is de-embedded
-through the new network, not the hardware that was in place when it was measured; compare
-it at the radio plane, where it is exactly as measured. The historical overlay is the old
-antenna: at the feedpoint it is shown as solved, and at the radio it goes through the
-current feed system too, so it compares antennas, not feed systems.
+Workbench does not keep the network the file was measured through. So a file measured at the
+radio and shown at **Show at: Antenna** is labelled **estimate: backed out through the current
+feed system**, in the legends, the Smith chart readout and the sweep plots' summary. When you
+load the file, or change where it was measured, Workbench records the feed system as it is
+then. If the feed system later differs, for example after you add or tune matching parts that
+weren't there when you measured, the readout adds **feed system changed since this file was
+loaded: the estimate includes parts that weren't there**; hover it to be reminded to compare
+at **Show at: Radio**, where the file is exactly as measured. Nothing is blocked and nothing is
+recalculated differently: it is a warning. To tell Workbench the file was measured through the
+feed system as it is now, choose where it was measured again. The compared run is the old
+antenna: at the feedpoint it is shown as solved, and at the radio it goes through the current
+feed system too, so it compares antennas, not feed systems.
 
 #### Show at: Antenna or Radio
 
@@ -1105,7 +1152,7 @@ against the chart's Z0. Both views share the choice, and the SWR thumbnail and t
 column's R, X and SWR follow it. At the radio:
 
 - The title says "at radio", and only the source the feed system feeds is drawn.
-- The historical overlay goes through the current feed system too, so it compares the
+- The compared run goes through the current feed system too, so it compares the
   antennas rather than their feedlines.
 - The readout adds **Chain loss** at the point read out (at either plane): the power from
   the radio over the power into the feedpoint, mismatch loss in the line included.
@@ -1181,9 +1228,9 @@ The radiation frequency selector includes only frequencies with pattern data.
   elevation, with the horizon level and the cut's two azimuths marked at each side;
   when the pattern has nothing below the horizon (a model over ground) the plot is the
   upper semicircle. Azimuth cuts are seen from above, with Az 0° (+X) on the right and
-  azimuth increasing counterclockwise toward +Y, as in EZNEC. A compatible historical overlay is drawn as a muted dashed
-  trace from the overlay's matching pattern: the same frequency and the same directions.
-  Workbench reports the historical overlay as unavailable rather than interpolating.
+  azimuth increasing counterclockwise toward +Y, as in EZNEC. A compatible compared run is drawn as a muted dashed
+  trace from its matching pattern: the same frequency and the same directions.
+  Workbench reports the compared run as unavailable rather than interpolating.
   Normalized mode normalizes each trace to its own peak for shape comparison;
   Absolute mode places both traces on the same dBi scale.
 - **3D Pattern** renders the available theta/phi mesh as a lit surface colored by
@@ -1244,16 +1291,16 @@ The **Runs** tab lists the durable run directories. **Review**, or double-clicki
 row, opens one reusable read-only Run Review window. Neither replaces the active
 editor.
 
-Use **Use as Overlay** to select a completed analysis or quick sweep for
-comparison. Then turn on **Overlay** in the results column. The overlay remains
-labeled and never becomes the active result or model.
+Use **Compare with Run** to choose a completed analysis or quick sweep to compare with.
+Then turn on **Compare** in the results column. The compared run remains labeled and never
+becomes the active result or model.
 
-The results column compares one historical overlay at a time. Comparing several
+The results column compares one run at a time. Comparing several
 runs belongs in a separate comparison workflow and is not performed implicitly.
 
 Use **Note…**, or double-click the Note cell, to record what changed or why
 a run matters. Notes are stored only in run metadata; they do not alter archived NEC
-input or solver output. Overlay labels use the note when one is available.
+input or solver output. A compared run's label uses the note when one is available.
 
 Run Review can display the authored source and generated solver deck. Use **Open
 as New Model** only when you intentionally want an archived deck in the editor.
@@ -1453,8 +1500,8 @@ traces remain solid and starting-model traces are dashed on SWR/impedance, 2D pa
 and Directional vs Frequency views; Objective Details then adds
 candidate-minus-starting-model deltas for enabled criteria. This compares one
 candidate with the model recorded before the search, not multiple candidates. The
-results column remains reserved for normal analysis runs and manually selected
-historical overlays.
+results column remains reserved for normal analysis runs and the run chosen with
+**Compare with run…**.
 
 The candidate menu can apply a scored candidate directly to the model or apply it
 and start a normal analysis. The existing **Apply Best to Model** action remains the

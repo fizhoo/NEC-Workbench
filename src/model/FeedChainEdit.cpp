@@ -51,6 +51,91 @@ auto movePart(FeedChain& chain, std::uint64_t id, int step) -> bool
     return true;
 }
 
+namespace {
+
+// A stop on the way from the antenna to the radio: an end, or a distance along the line.
+struct PlaceStop {
+    MatchPlace place{MatchPlace::Feedpoint};
+    double distanceMeters{};
+    auto operator==(const PlaceStop&) const -> bool = default;
+};
+
+auto stopOf(const MatchElement& element) -> PlaceStop
+{
+    return {element.place, element.place == MatchPlace::Along ? element.distanceMeters : 0.0};
+}
+
+auto atStop(const MatchElement& element, const PlaceStop& stop) -> bool
+{
+    return stopOf(element) == stop;
+}
+
+// Feedpoint, the occupied distances the line can hold, ascending, and Radio; the part's own
+// stop is always among them, so it can leave a place the line cannot hold.
+auto placeStops(const FeedChain& chain, const MatchElement& part) -> std::vector<PlaceStop>
+{
+    std::vector<double> distances;
+    const auto length = lineLength(chain);
+    if (length > 0.0) {
+        for (const auto& other : chain.match) {
+            if (other.place == MatchPlace::Along && other.distanceMeters <= length)
+                distances.push_back(other.distanceMeters);
+        }
+    }
+    if (part.place == MatchPlace::Along) distances.push_back(part.distanceMeters);
+    std::ranges::sort(distances);
+    const auto [first, last] = std::ranges::unique(distances);
+    distances.erase(first, last);
+    std::vector<PlaceStop> stops{{MatchPlace::Feedpoint, 0.0}};
+    for (const auto distance : distances) stops.push_back({MatchPlace::Along, distance});
+    stops.push_back({MatchPlace::Radio, 0.0});
+    return stops;
+}
+
+}
+
+auto canStepPart(const FeedChain& chain, std::uint64_t id, int step) -> bool
+{
+    const auto index = partIndex(chain, id);
+    if (!index || (step != -1 && step != 1)) return false;
+    if (moveNeighbour(chain, id, step)) return true;
+    const auto place = chain.match[*index].place;
+    return step < 0 ? place != MatchPlace::Feedpoint : place != MatchPlace::Radio;
+}
+
+auto stepPart(FeedChain& chain, std::uint64_t id, int step) -> bool
+{
+    if (movePart(chain, id, step)) return true;
+    if (!canStepPart(chain, id, step)) return false;
+    const auto index = *partIndex(chain, id);
+    auto part = chain.match[index];
+    const auto stops = placeStops(chain, part);
+    const auto here = std::ranges::find(stops, stopOf(part)) - stops.begin();
+    const auto& target = stops[static_cast<std::size_t>(here + step)];
+    // Its unit along the line: as the parts already there write their distance.
+    if (target.place == MatchPlace::Along) {
+        const auto there = std::ranges::find_if(chain.match,
+            [&target](const auto& other) { return atStop(other, target); });
+        if (there != chain.match.end()) part.distanceInFeet = there->distanceInFeet;
+        part.distanceMeters = target.distanceMeters;
+    }
+    part.place = target.place;
+    chain.match.erase(chain.match.begin() + static_cast<std::ptrdiff_t>(index));
+    // Last at the new place going toward the antenna: after the last part listed there; first
+    // going toward the radio: before the first. A place with no parts keeps its list position.
+    auto at = std::min(index, chain.match.size());
+    std::optional<std::size_t> firstThere;
+    std::optional<std::size_t> lastThere;
+    for (std::size_t other = 0; other < chain.match.size(); ++other) {
+        if (!atStop(chain.match[other], target)) continue;
+        if (!firstThere) firstThere = other;
+        lastThere = other;
+    }
+    if (lastThere) at = step < 0 ? *lastThere + 1 : *firstThere;
+    chain.match.insert(chain.match.begin() + static_cast<std::ptrdiff_t>(at), std::move(part));
+    return true;
+}
+
 auto insertPart(FeedChain& chain, std::optional<std::uint64_t> after, MatchElement element)
     -> std::size_t
 {

@@ -47,8 +47,9 @@ struct ResultState {
     // the full run; empty while an earlier solve is shown.
     std::vector<analysis::FeedpointResult> liveFeedpoints;
     int liveVersion{};
-    // A measured .s1p file, shown over every solve until it is removed.
-    MeasuredData::Pointer measured;
+    // The one measured .s1p file, shown over every solve until it is removed or hidden, with
+    // the feed system recorded with it.
+    MeasuredState measured;
     int measuredVersion{};
     // The deck's feed chain, the plane the Smith chart and SWR plots show, and where the
     // measured file was measured.

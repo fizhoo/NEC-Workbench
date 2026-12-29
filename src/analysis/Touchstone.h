@@ -1,6 +1,8 @@
 #pragma once
 
 #include <complex>
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,6 +22,10 @@ struct MeasuredReflection {
 
 struct TouchstoneFile {
     double referenceImpedanceOhms{50.0};
+    // The option line's frequency unit ("Hz", "kHz", "MHz", "GHz") and value format ("MA",
+    // "DB", "RI"), as the file gave them or by default, for telling the user what was read.
+    std::string frequencyUnit{"GHz"};
+    std::string format{"MA"};
     // In ascending frequency, as the format requires.
     std::vector<MeasuredReflection> points;
 };
@@ -36,10 +42,31 @@ struct TouchstoneParse {
 struct MeasuredImpedance {
     double frequencyMHz{};
     std::complex<double> impedance;
+    // One or more samples just before this one were dropped: a trace breaks here rather than
+    // joining across them.
+    bool gapBefore{};
 };
 
 // Each point's impedance, from S11 and the file's reference, so it can be drawn against any
-// Z0. A point at Γ = 1 exactly, an ideal open, has no finite impedance and is left out.
-[[nodiscard]] auto measuredImpedances(const TouchstoneFile& file) -> std::vector<MeasuredImpedance>;
+// Z0. A point whose impedance is not finite (Γ = 1 exactly, an ideal open, or one that
+// overflows) is left out, counted in dropped, and the next point kept is marked gapBefore.
+[[nodiscard]] auto measuredImpedances(const TouchstoneFile& file, int* dropped = nullptr)
+    -> std::vector<MeasuredImpedance>;
+
+// The sample a readout at one frequency may show, from samples in ascending frequency.
+struct MeasuredSampleNear {
+    // The nearest sample; nothing when there are none.
+    std::optional<std::size_t> index;
+    // The frequency asked for less the nearest sample's (At: − sample), in MHz.
+    double deltaMHz{};
+    // Whether the sample stands for that frequency: it lies within the file's range and no
+    // farther from the sample than half the sample spacing there, the smaller of the gaps to
+    // the sample's neighbours. In an even sweep that holds everywhere in range; across a hole
+    // (dropped samples, a sparse stretch) its middle is not covered. A file of one sample covers
+    // only its own frequency.
+    bool covered{};
+};
+[[nodiscard]] auto measuredSampleNear(std::size_t count,
+    const std::function<double(std::size_t)>& frequencyMHz, double atMHz) -> MeasuredSampleNear;
 
 }

@@ -38,6 +38,15 @@ struct FeedSelection {
 // Swaps the part with that neighbour electrically, moving it in the list next to the neighbour
 // so every other part keeps its place there; false when it has none.
 auto movePart(FeedChain& chain, std::uint64_t id, int step) -> bool;
+// ↑ (step -1, toward the antenna) and ↓ (+1, toward the radio) on the Feed page: swaps with the
+// neighbour at the same place (movePart) while there is one; a part already first (↑) or last
+// (↓) at its place moves to the neighbouring place instead, landing last there going toward the
+// antenna and first going toward the radio. The places run Feedpoint, each distance along the
+// line that a part occupies (where a line of some length can hold it), Radio; with no line,
+// Feedpoint and Radio are neighbours. False when the part is first at the feedpoint end (↑) or
+// last at the radio end (↓), the only places it cannot go further.
+auto stepPart(FeedChain& chain, std::uint64_t id, int step) -> bool;
+[[nodiscard]] auto canStepPart(const FeedChain& chain, std::uint64_t id, int step) -> bool;
 // Puts a part right after the part with this id, at its place (its end, or its distance); with
 // none, last at the feedpoint end. Its index in match.
 auto insertPart(FeedChain& chain, std::optional<std::uint64_t> after, MatchElement element)

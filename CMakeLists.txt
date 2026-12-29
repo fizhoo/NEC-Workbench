@@ -235,6 +235,8 @@ if(NECWB_BUILD_GUI)
         src/ui/analysis/ResultData.h
         src/ui/analysis/MeasuredData.cpp
         src/ui/analysis/MeasuredData.h
+        src/ui/analysis/MeasuredMenu.cpp
+        src/ui/analysis/MeasuredMenu.h
         src/ui/analysis/RunReviewWindow.cpp
         src/ui/analysis/RunReviewWindow.h
         src/ui/analysis/SolverProcessRunner.cpp
@@ -474,6 +476,7 @@ if(NECWB_BUILD_TESTS)
             tests/PlotSmokeSetup.cpp
             tests/PlotSmokeResults.cpp
             tests/PlotSmokeFeed.cpp
+            tests/PlotSmokeMeasured.cpp
             tests/PlotSmokeOptimization.cpp
             tests/PlotSmokeValidation.cpp
             tests/SolverResultChecks.cpp)
@@ -486,7 +489,7 @@ if(NECWB_BUILD_TESTS)
             list(APPEND NECWB_PLOT_TEST_ENVIRONMENT "QT_QPA_FONTDIR=${NECWB_WINDOWS_FONTS}")
         endif()
         # The groups that necwb_plot_tests --list prints.
-        foreach(group IN ITEMS startup files geometry editing setup results feed optimization validation)
+        foreach(group IN ITEMS startup files geometry editing setup results feed measured optimization validation)
             add_test(NAME necwb_plot_tests_${group} COMMAND necwb_plot_tests --group ${group})
             set_tests_properties(necwb_plot_tests_${group} PROPERTIES
                 ENVIRONMENT "${NECWB_PLOT_TEST_ENVIRONMENT}")

@@ -1,6 +1,7 @@
 #include "analysis/FeedChain.h"
 
 #include "analysis/MatchNetwork.h"
+#include "analysis/SmithChart.h"
 #include "analysis/TransmissionLine.h"
 #include "model/FeedChainEdit.h"
 
@@ -169,17 +170,17 @@ auto fedSource(const model::FeedChain& chain, std::span<const FeedpointResult> f
 auto FeedPlanes::model(double frequencyMHz, double referenceImpedanceOhms,
     std::complex<double> impedance) const -> std::optional<std::complex<double>>
 {
-    if (!atRadio()) return impedance;
-    return impedanceAtPlane(*chain, frequencyMHz, referenceImpedanceOhms, impedance,
-        ReferencePlane::Feedpoint, ReferencePlane::Radio);
+    if (!atRadio()) return finiteImpedance(impedance);
+    return finiteImpedance(impedanceAtPlane(*chain, frequencyMHz, referenceImpedanceOhms,
+        impedance, ReferencePlane::Feedpoint, ReferencePlane::Radio));
 }
 
 auto FeedPlanes::measured(double frequencyMHz, double referenceImpedanceOhms,
     std::complex<double> impedance) const -> std::optional<std::complex<double>>
 {
-    if (!hasChain()) return impedance;
-    return impedanceAtPlane(*chain, frequencyMHz, referenceImpedanceOhms, impedance, measuredAt,
-        shown);
+    if (!hasChain()) return finiteImpedance(impedance);
+    return finiteImpedance(impedanceAtPlane(*chain, frequencyMHz, referenceImpedanceOhms,
+        impedance, measuredAt, shown));
 }
 
 }

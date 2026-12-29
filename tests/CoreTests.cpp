@@ -7208,8 +7208,225 @@ void testSymbolFunctions()
         "the inverted V's resolved deck is the same with sqr as with ^0.5");
 }
 
+// Measured files (alpha.7): dropped samples counted and marked as gaps, the option line kept for
+// Info…, the readout's coverage rule, and no non-finite impedance reaching a plot.
+void testMeasuredSamples()
+{
+    using namespace necwb::analysis;
+    const auto close = [](double first, double second) { return std::abs(first - second) < 1.0e-9; };
+    // An ideal open at 14.2 MHz is dropped, and the sample after it starts a new piece.
+    const auto parse = parseTouchstoneS1p("# MHz S RI R 50\n14.0 0 0\n14.1 0.1 0\n14.2 1 0\n"
+                                          "14.3 0 0.1\n14.4 0 0\n");
+    auto dropped = -1;
+    const auto points = parse.file ? measuredImpedances(*parse.file, &dropped)
+                                   : std::vector<MeasuredImpedance>{};
+    expect(points.size() == 4 && dropped == 1 && !points[0].gapBefore && !points[1].gapBefore
+            && points[2].gapBefore && close(points[2].frequencyMHz, 14.3) && !points[3].gapBefore,
+        "Measured: a dropped sample is counted and the trace breaks after it");
+    expect(parse.file && parse.file->frequencyUnit == "MHz" && parse.file->format == "RI",
+        "Measured: the option line's unit and format are kept");
+    const auto defaults = parseTouchstoneS1p("#\n0.144 0 0\n");
+    expect(defaults.file && defaults.file->frequencyUnit == "GHz" && defaults.file->format == "MA",
+        "Measured: GHz and MA when the option line gives none");
+    // A dropped first sample is no break: there is nothing before it.
+    const auto first = parseTouchstoneS1p("# MHz S RI R 50\n1 1 0\n2 0 0\n3 0 0\n");
+    const auto firstPoints = first.file ? measuredImpedances(*first.file) : std::vector<MeasuredImpedance>{};
+    expect(firstPoints.size() == 2 && !firstPoints[0].gapBefore,
+        "Measured: a dropped first sample breaks nothing");
+
+    // The readout's rule on 14.0, 14.1, 14.3, 14.4 (14.2 dropped).
+    const std::vector<double> frequencies{14.0, 14.1, 14.3, 14.4};
+    const auto near = [&frequencies](double at) {
+        return measuredSampleNear(frequencies.size(),
+            [&frequencies](std::size_t index) { return frequencies[index]; }, at);
+    };
+    const auto exact = near(14.1);
+    expect(exact.index == 1u && exact.covered && close(exact.deltaMHz, 0.0),
+        "Measured: At: on a sample is covered with no gap");
+    const auto offset = near(14.105);
+    expect(offset.index == 1u && offset.covered && close(offset.deltaMHz, 0.005),
+        "Measured: within half the spacing the nearest sample stands, with its Δ");
+    const auto hole = near(14.2);
+    expect(hole.index && !hole.covered,
+        "Measured: the middle of a hole left by a dropped sample has no measurement");
+    const auto edge = near(14.25);
+    expect(edge.index == 2u && edge.covered && close(edge.deltaMHz, -0.05),
+        "Measured: half the smaller neighbouring spacing still counts");
+    const auto below = near(13.9);
+    const auto above = near(14.6);
+    expect(below.index == 0u && !below.covered && above.index == 3u && !above.covered,
+        "Measured: outside the file nothing is covered");
+    const std::vector<double> one{14.1};
+    const auto lone = [&one](double at) {
+        return measuredSampleNear(1, [&one](std::size_t index) { return one[index]; }, at);
+    };
+    expect(lone(14.1).covered && !lone(14.101).covered && !measuredSampleNear(0, {}, 14.0).index,
+        "Measured: one sample covers only its own frequency; none covers nothing");
+
+    // Never infinite or NaN: Γ a hair from 1, a NaN, a chain that cannot be worked out.
+    expect(!impedanceFromReflection({1.0, 1.0e-310}, 50.0)
+            && !finiteImpedance(std::complex<double>{std::nan(""), 0.0})
+            && finiteImpedance(std::complex<double>{50.0, -5.0}),
+        "Measured: an impedance that overflows is no impedance");
+    FeedPlanes planes;
+    expect(!planes.measured(14.0, 50.0, {std::nan(""), 0.0})
+            && !planes.model(14.0, 50.0, {0.0, std::numeric_limits<double>::infinity()}),
+        "Measured: the planes never pass on a non-finite impedance");
+}
+
+// The feed system recorded with a measured file: canonical lines in electrical order and their
+// hash, the same for the same network however it is listed.
+void testFeedChainFingerprint()
+{
+    using namespace necwb::nec;
+    using namespace necwb::model;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const auto read = [](const std::string& deck) { return readFeedChain(NecParser{}.parse(deck)).chain; };
+    const std::string lines = "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+                              "CM NECWB feed line RG-213 length=66ft\n"
+                              "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                              "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                              "CM NECWB match 25ft shunt-c 120pF\n"
+                              "CM NECWB match radio transformer 2:1\n";
+    // The same network listed in another order.
+    const std::string shuffled = "CM NECWB match radio transformer 2:1\n"
+                                 "CM NECWB match 25ft shunt-c 120pF\n"
+                                 "CM NECWB feed line RG-213 length=66ft\n"
+                                 "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                                 "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                                 "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n";
+    const auto chain = read(lines + tail);
+    const auto other = read(shuffled + tail);
+    const auto print = feedChainFingerprint(chain);
+    expect(chain && other && *chain == *other && print == feedChainFingerprint(other),
+        "Fingerprint: the same network listed in another order has the same lines and hash");
+    const auto order = [&print] {
+        std::string text;
+        for (const auto& line : print.lines) text += line + "\n";
+        return text;
+    }();
+    const auto at = [&order](std::string_view part) { return order.find(part); };
+    expect(print.lines.size() >= 5 && print.hash.size() == 16
+            && at("series-l") < at("balun") && at("balun") < at("open-stub")
+            && at("open-stub") < at("shunt-c") && at("shunt-c") < at("transformer")
+            && std::ranges::all_of(print.lines,
+                [](const auto& line) { return line.starts_with("CM NECWB "); }),
+        "Fingerprint: CM NECWB lines in electrical order, the balun among the parts");
+    auto tuned = *chain;
+    for (auto& part : tuned.match) {
+        if (part.kind == MatchKind::ShuntCapacitor) part.value *= 1.5;
+    }
+    expect(feedChainFingerprint(tuned).hash != print.hash,
+        "Fingerprint: changing a part changes the hash");
+    const auto none = feedChainFingerprint(std::nullopt);
+    expect(none.lines.empty() && none.hash == feedChainHash({}) && none.hash != print.hash
+            && feedChainFingerprint(FeedChain{}) == none,
+        "Fingerprint: no feed system has no lines and the hash of nothing");
+    // The hash is saved, so it must not change between versions or platforms.
+    expect(feedChainHash({}) == "cbf29ce484222325" && feedChainHash({"a"}) == "089bdc07b544e7b2",
+        "Fingerprint: FNV-1a 64, as saved");
+}
+
+// ↑ and ↓ on the Feed page (alpha.7): within a place they swap; at a place's edge they move the
+// part to the neighbouring place, Feedpoint, each occupied distance, Radio.
+void testFeedPartSteps()
+{
+    using namespace necwb::analysis;
+    using namespace necwb::nec;
+    using namespace necwb::model;
+    const std::string tail = "CE\nGW 1 21 0 -10 10 0 10 10 .001\nGE 0\nEX 0 1 11 0 1 0\nEN\n";
+    const auto read = [](const std::string& deck) { return *readFeedChain(NecParser{}.parse(deck)).chain; };
+    const std::string example = "CM NECWB feed balun 4:1 at=feedpoint loss=0.2dB\n"
+                                "CM NECWB feed line RG-213 length=66ft\n"
+                                "CM NECWB match feedpoint series-l 1.2uH q=200\n"
+                                "CM NECWB match 10ft open-stub RG-213 length=2.4ft\n"
+                                "CM NECWB match 25ft shunt-c 120pF\n"
+                                "CM NECWB match radio transformer 2:1\n" + tail;
+    auto chain = read(example);
+    const auto rowsText = [](const FeedChain& shown) {
+        std::string text;
+        for (const auto& row : networkRows(shown)) {
+            switch (row.kind) {
+            case NetworkRow::Kind::Antenna: text += "ANT "; break;
+            case NetworkRow::Kind::Radio: text += "RADIO"; break;
+            case NetworkRow::Kind::Slice:
+                text += std::to_string(static_cast<int>(std::lround(row.fromMeters / 0.3048))) + "-"
+                    + std::to_string(static_cast<int>(std::lround(row.toMeters / 0.3048))) + " ";
+                break;
+            case NetworkRow::Kind::Part: text += row.label + (row.warning.empty() ? " " : "! "); break;
+            }
+        }
+        return text;
+    };
+    const auto idOf = [&chain](std::string_view label) {
+        const auto labels = partLabels(chain);
+        return chain.match[static_cast<std::size_t>(std::ranges::find(labels, label) - labels.begin())].id;
+    };
+    const auto l1 = idOf("L1");
+    const auto t5 = idOf("T5");
+    expect(!canStepPart(chain, l1, -1) && canStepPart(chain, l1, 1) && canStepPart(chain, t5, -1)
+            && !canStepPart(chain, t5, 1) && canStepPart(chain, idOf("OS3"), -1)
+            && canStepPart(chain, idOf("OS3"), 1) && canStepPart(chain, idOf("B2"), 1),
+        "Feed steps: only the very first part has no ↑ and the very last no ↓");
+    // The transformer alone at the radio: ↑ takes it to 25 ft, last there; then it swaps with
+    // the shunt C; then on to 10 ft, last; past the stub; then to the feedpoint, last.
+    std::vector<std::string> seen;
+    for (auto step = 0; step < 7; ++step) {
+        if (!stepPart(chain, t5, -1)) break;
+        seen.push_back(rowsText(chain));
+    }
+    const std::vector<std::string> expected{
+        "ANT L1 B2 0-10 OS3 10-25 C4 T5 25-66 RADIO",
+        "ANT L1 B2 0-10 OS3 10-25 T4 C5 25-66 RADIO",
+        "ANT L1 B2 0-10 OS3 T4 10-25 C5 25-66 RADIO",
+        "ANT L1 B2 0-10 T3 OS4 10-25 C5 25-66 RADIO",
+        "ANT L1 B2 T3 0-10 OS4 10-25 C5 25-66 RADIO",
+        "ANT L1 T2 B3 0-10 OS4 10-25 C5 25-66 RADIO",
+        "ANT T1 L2 B3 0-10 OS4 10-25 C5 25-66 RADIO",
+    };
+    expect(seen == expected && !canStepPart(chain, t5, -1) && !stepPart(chain, t5, -1),
+        "Feed steps: ↑ walks a part from the radio to the feedpoint, place by place");
+    const auto t = partIndex(chain, t5);
+    expect(t && chain.match[*t].place == MatchPlace::Feedpoint,
+        "Feed steps: it ends at the feedpoint");
+    // And ↓ walks it back, landing first at each place.
+    std::vector<std::string> back;
+    while (stepPart(chain, t5, 1)) back.push_back(rowsText(chain));
+    expect(back.size() == 7 && back[2] == "ANT L1 B2 0-10 T3 OS4 10-25 C5 25-66 RADIO"
+            && back[4] == "ANT L1 B2 0-10 OS3 10-25 T4 C5 25-66 RADIO"
+            && back.back() == "ANT L1 B2 0-10 OS3 10-25 C4 25-66 T5 RADIO"
+            && chain.match[*partIndex(chain, t5)].place == MatchPlace::Radio,
+        "Feed steps: ↓ walks it back, first at each place");
+    // Along the line it takes the distance (and unit) of the parts there.
+    stepPart(chain, t5, -1);
+    const auto& moved = chain.match[*partIndex(chain, t5)];
+    expect(moved.place == MatchPlace::Along && std::abs(moved.distanceMeters - 25 * 0.3048) < 1e-9
+            && moved.distanceInFeet,
+        "Feed steps: a part moved onto the line takes the distance of the parts there");
+    // Every step survives the deck.
+    const auto written = withFeedChain(example, chain);
+    expect(read(written) == chain, "Feed steps: the moved part reads back where it was put");
+
+    // No line: Feedpoint and Radio are neighbours.
+    auto bare = read("CM NECWB match feedpoint series-l 1uH\nCM NECWB match radio shunt-c 100pF\n" + tail);
+    const auto l = bare.match[0].id;
+    expect(stepPart(bare, l, 1) && bare.match[*partIndex(bare, l)].place == MatchPlace::Radio
+            && electricalOrder(bare).front() == *partIndex(bare, l) && canStepPart(bare, l, 1)
+            && stepPart(bare, l, -1) && bare.match[*partIndex(bare, l)].place == MatchPlace::Feedpoint
+            && !canStepPart(bare, l, -1),
+        "Feed steps: with no line ↓ goes from the feedpoint to the radio, first there, and back");
+    // A line, but no part along it: straight from one end to the other too.
+    auto ends = read("CM NECWB feed line RG-213 length=66ft\nCM NECWB match radio shunt-c 100pF\n" + tail);
+    const auto c = ends.match[0].id;
+    expect(stepPart(ends, c, -1) && ends.match[0].place == MatchPlace::Feedpoint,
+        "Feed steps: an empty line has no stop of its own; At places a part along it");
+}
+
 auto main() -> int
 {
+    testMeasuredSamples();
+    testFeedChainFingerprint();
+    testFeedPartSteps();
     testReferenceRunSelection();
     testSegmentCurrentDisplay();
     testHistoricalOverlayCompatibility();

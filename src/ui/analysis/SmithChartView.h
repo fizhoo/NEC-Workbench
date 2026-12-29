@@ -5,6 +5,7 @@
 #include "analysis/FrequencyBands.h"
 #include "analysis/MatchNetwork.h"
 #include "ui/analysis/MeasuredData.h"
+#include "ui/analysis/MeasuredMenu.h"
 #include "ui/analysis/ResultData.h"
 #include "ui/analysis/SmithChartWidget.h"
 
@@ -45,7 +46,7 @@ public:
     void setSelectedFrequency(double frequencyMHz);
     // The feedpoints solved live since the last full run; each shows as a hollow marker.
     void setLivePoints(std::vector<analysis::FeedpointResult> points);
-    void setMeasured(MeasuredData::Pointer measured);
+    void setMeasured(const MeasuredState& measured);
     // The feed chain and the planes; the Plane and Measured at combos show with a chain.
     void setFeedPlanes(analysis::FeedPlanes planes);
     // The part, or the main line, selected on the Feed page: its path is drawn heavier, and a
@@ -77,8 +78,8 @@ public:
     void modelSavedAs(const QString& modelPath);
     // Called with the frequency of a trace point clicked on the chart.
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
-    // Called when Measured ▾ Load… or Remove is chosen.
-    void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
+    // What Measured ▾ asks of the shared measurement.
+    void setMeasuredActions(MeasuredActions actions);
     // Called after Image… or CSV… saved a file, with a note naming the range when it is not
     // every frequency.
     void setExportedCallback(std::function<void(const QString& note)> callback);
@@ -134,7 +135,7 @@ private:
     // Follows Setup's Z0, which can change after the run without a new one.
     double referenceImpedanceOhms_{50.0};
     std::vector<analysis::FeedpointResult> livePoints_;
-    MeasuredData::Pointer measured_;
+    MeasuredState measured_;
     analysis::FeedPlanes feed_;
     std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
     std::function<void(model::FeedChain, ChainEditStage)> chainEdited_;
@@ -170,8 +171,6 @@ private:
     [[nodiscard]] auto pathFeedpoint() const -> std::optional<std::complex<double>>;
     std::optional<Drag> drag_;
     std::function<void(model::FeedSelection)> feedSelected_;
-    std::function<void()> loadMeasured_;
-    std::function<void()> removeMeasuredRequested_;
     std::function<void(const QString&)> exported_;
     // The model's chosen range, and every model's this session by path.
     QString modelPath_;
@@ -179,12 +178,9 @@ private:
     std::map<QString, RangeChoice> choices_;
     QComboBox* source_{};
     QComboBox* plane_{};
-    QAction* measuredAtFeedpoint_{};
-    QAction* measuredAtRadio_{};
     QComboBox* range_{};
     QToolButton* fit_{};
-    QToolButton* measuredButton_{};
-    QAction* removeMeasured_{};
+    MeasuredMenu* measuredMenu_{};
     QComboBox* swrCircle_{};
     SmithChartWidget* chart_{};
     NetworkStrip* strip_{};

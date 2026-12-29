@@ -97,8 +97,8 @@ RunHistoryView::RunHistoryView(QWidget* parent)
     inspectInput_->setToolTip(tr("Show the read-only NEC deck this run used"));
     openSnapshot_ = toolButton(QStringLiteral("openRunSnapshotButton"), tr("Open as New Model"), this);
     openSnapshot_->setToolTip(tr("Replace the active model with an editable copy of this run's input"));
-    overlay_ = toolButton(QStringLiteral("pinRunReferenceButton"), tr("Use as Overlay"), this);
-    overlay_->setToolTip(tr("Use this run as the historical overlay in the results column"));
+    overlay_ = toolButton(QStringLiteral("pinRunReferenceButton"), tr("Compare with Run"), this);
+    overlay_->setToolTip(tr("Compare the current results with this run (Compare with run… in the results column)"));
     editNote_ = toolButton(QStringLiteral("editRunNoteButton"), tr("Note…"), this);
     openFolder_ = toolButton(QStringLiteral("openRunFolderButton"), tr("Folder"), this);
     openFolder_->setToolTip(tr("Open the run folder"));

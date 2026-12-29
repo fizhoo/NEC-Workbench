@@ -93,7 +93,24 @@ struct PlotSeries {
     bool showMarkers{true};
     bool reference{};
     // A measured file's: its frequencies are not the model's, so a double-click never picks one.
+    // Its legend entry is the plot's one measured entry (MeasuredLegend), not the series' own.
     bool measured{};
+    // The indices of points the line does not reach from the point before: a measured file's
+    // dropped samples, which the trace never joins across.
+    std::vector<std::size_t> breaksBefore;
+
+    [[nodiscard]] auto breakBefore(std::size_t index) const -> bool
+    {
+        return std::ranges::binary_search(breaksBefore, index);
+    }
+};
+
+// The legend's entry for the measured file: shown or hidden, a click toggles it.
+struct MeasuredLegend {
+    QString text;
+    QColor color;
+    bool shown{true};
+    QString toolTip;
 };
 
 struct AxisTick {
@@ -358,6 +375,24 @@ public:
         hoverCallback_ = std::move(callback);
     }
 
+    // The measured file's legend entry, or none; a click on it calls the callback.
+    void setMeasuredLegend(std::optional<MeasuredLegend> legend)
+    {
+        measuredLegend_ = std::move(legend);
+        update();
+    }
+
+    void setMeasuredLegendClickedCallback(std::function<void()> callback)
+    {
+        measuredLegendClicked_ = std::move(callback);
+    }
+
+    // Clicks the measured legend entry, as a user would: for the tests.
+    void clickMeasuredLegend()
+    {
+        if (measuredLegend_ && measuredLegendClicked_) measuredLegendClicked_();
+    }
+
     // Compact draws only the plot area and its tick labels, for a thumbnail.
     void setCompact(bool compact)
     {
@@ -451,9 +486,20 @@ protected:
             hoveredPoint_ = nearestPoint;
             update();
         }
+        const auto overLegend = measuredLegend_ && measuredLegendRect_.contains(event->position());
+        setCursor(overLegend ? Qt::PointingHandCursor : Qt::ArrowCursor);
         if (hoveredSeries_ < 0) {
             publishHoverFrequency(std::numeric_limits<double>::quiet_NaN());
-            QToolTip::hideText();
+            if (overLegend) {
+                QToolTip::showText(event->globalPosition().toPoint(),
+                    (measuredLegend_->toolTip.isEmpty() ? QString{}
+                                                        : measuredLegend_->toolTip + QLatin1Char('\n'))
+                        + (measuredLegend_->shown ? tr("Click to hide the measured file")
+                                                  : tr("Click to show the measured file")),
+                    this);
+            } else {
+                QToolTip::hideText();
+            }
             return;
         }
         const auto frequency = series_[hoveredSeries_].points[hoveredPoint_].x();
@@ -468,6 +514,17 @@ protected:
                     .arg(series.name, formatDecimal(found->y()), series.unit));
         }
         QToolTip::showText(event->globalPosition().toPoint(), rows.join(QLatin1Char('\n')), this);
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (event->button() == Qt::LeftButton && measuredLegendRect_.contains(event->position())
+            && measuredLegendClicked_) {
+            measuredLegendClicked_();
+            event->accept();
+            return;
+        }
+        QWidget::mousePressEvent(event);
     }
 
     void mouseDoubleClickEvent(QMouseEvent* event) override
@@ -515,6 +572,10 @@ private:
         const auto measured = std::ranges::find_if(series_, &PlotSeries::measured);
         setProperty("measuredPointCount", measured == series_.end()
             ? 0 : static_cast<int>(measured->points.size()));
+        setProperty("measuredBreakCount", measured == series_.end()
+            ? 0 : static_cast<int>(measured->breaksBefore.size()));
+        setProperty("measuredSeriesCount", static_cast<int>(
+            std::ranges::count_if(series_, &PlotSeries::measured)));
         setProperty("referenceSeriesAreGhosted", std::ranges::all_of(series_, [](const auto& series) {
             return !series.reference
                 || (series.lineStyle == Qt::DashLine && !series.showMarkers
@@ -578,30 +639,61 @@ private:
 
     void drawLegend(QPainter& painter)
     {
-        if (series_.empty()) {
+        measuredLegendRect_ = {};
+        // The measured file has one entry, from measuredLegend_, shown or hidden; its series
+        // (R and X, or SWR) have none of their own.
+        struct Entry {
+            QString text;
+            QColor color;
+            Qt::PenStyle style;
+            bool measured{};
+        };
+        std::vector<Entry> entries;
+        for (const auto& series : series_) {
+            if (!series.measured) entries.push_back({series.name, series.color, series.lineStyle});
+        }
+        if (measuredLegend_) {
+            auto color = measuredLegend_->color;
+            if (!measuredLegend_->shown) color.setAlpha(90);
+            entries.push_back({measuredLegend_->shown ? measuredLegend_->text
+                                                      : tr("%1 (hidden)").arg(measuredLegend_->text),
+                color, Qt::DashDotLine, true});
+        }
+        setProperty("measuredLegendText", measuredLegend_ ? entries.back().text : QString{});
+        setProperty("measuredLegendRect", QRectF{});
+        if (entries.empty()) {
             setProperty("legendFits", true);
             setProperty("legendLabels", QStringList{});
             return;
         }
         const auto legendY = 48.0;
-        const auto entryWidth = plotRect_.width() / static_cast<double>(series_.size());
+        const auto entryWidth = plotRect_.width() / static_cast<double>(entries.size());
         QStringList visibleLabels;
-        for (auto index = std::size_t{}; index < series_.size(); ++index) {
-            const auto& series = series_[index];
+        for (auto index = std::size_t{}; index < entries.size(); ++index) {
+            const auto& entry = entries[index];
             const auto legendX = plotRect_.left() + entryWidth * static_cast<double>(index);
-            painter.setPen(QPen(series.color, 2, series.lineStyle));
+            painter.setPen(QPen(entry.color, 2, entry.style));
             painter.drawLine(QPointF(legendX, legendY), QPointF(legendX + 18, legendY));
-            painter.setPen(palette().color(QPalette::Text));
+            auto textColor = palette().color(QPalette::Text);
+            if (entry.measured && !measuredLegend_->shown)
+                textColor = palette().color(QPalette::PlaceholderText);
+            painter.setPen(textColor);
             const auto labelWidth = std::max(1, static_cast<int>(entryWidth) - 27);
             const auto label = painter.fontMetrics().elidedText(
-                series.name, Qt::ElideRight, labelWidth);
+                entry.text, Qt::ElideRight, labelWidth);
             painter.drawText(QRectF(legendX + 23, legendY - 9,
                 std::max(1.0, entryWidth - 27.0), 18),
                 Qt::AlignLeft | Qt::AlignVCenter, label);
             visibleLabels.push_back(label);
+            if (entry.measured) {
+                measuredLegendRect_ = QRectF(legendX - 2, legendY - 10,
+                    std::min(entryWidth, 27.0 + painter.fontMetrics().horizontalAdvance(label)), 20);
+                setProperty("measuredLegendRect", measuredLegendRect_);
+            }
         }
         setProperty("legendFits", true);
         setProperty("legendLabels", visibleLabels);
+        setProperty("legendRect", QRectF(plotRect_.left(), legendY - 10, plotRect_.width(), 20));
     }
 
     void drawAxes(QPainter& painter)
@@ -693,6 +785,7 @@ private:
                     started = false;
                     continue;
                 }
+                if (series.breakBefore(static_cast<std::size_t>(pointIndex))) started = false;
                 if (!started) {
                     path.moveTo(screenPoint);
                     started = true;
@@ -725,8 +818,13 @@ private:
                 return index < mapped.size() && std::isfinite(mapped[index].x())
                     && std::isfinite(mapped[index].y());
             };
+            // Joined to a neighbour: both drawable and no break between them.
+            const auto joinedBefore = [&](std::size_t index) {
+                return index > 0 && drawable(index) && drawable(index - 1)
+                    && !series.breakBefore(index);
+            };
             for (std::size_t index = 0; index < mapped.size(); ++index) {
-                if (!drawable(index) || (index > 0 && drawable(index - 1)) || drawable(index + 1))
+                if (!drawable(index) || joinedBefore(index) || joinedBefore(index + 1))
                     continue;
                 painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
                 painter.setBrush(series.color);
@@ -746,9 +844,33 @@ private:
             + (selectedFrequencyMHz_ - xMinimum_) / (xMaximum_ - xMinimum_) * plotRect_.width();
         painter.setPen(QPen(palette().color(QPalette::Highlight), 2, Qt::DashLine));
         painter.drawLine(QPointF(x, plotRect_.top()), QPointF(x, plotRect_.bottom()));
-        if (compact_) return;
-        painter.drawText(QRectF(x - 75, plotRect_.top() + 8, 150, 20), Qt::AlignCenter,
-            selectedCaption_);
+        if (compact_ || selectedCaption_.isEmpty()) return;
+        const auto box = selectedCaptionRect(painter.fontMetrics(), x);
+        setProperty("selectedCaptionRect", box);
+        if (box.isEmpty()) return;
+        // On the plot's background, so a trace under it never hides the words.
+        auto background = palette().color(QPalette::Base);
+        background.setAlpha(220);
+        painter.fillRect(box, background);
+        painter.drawText(box, Qt::AlignCenter, selectedCaption_);
+    }
+
+    // Where the selected frequency's caption goes: inside the plot area, just under its top
+    // edge, beside the cursor line (right of it, or left where the right has no room), and
+    // pushed in from the plot's sides. So it never covers a tick label, an axis title or the
+    // legend, all of which lie outside the plot area. Empty when the plot is too narrow for it.
+    [[nodiscard]] auto selectedCaptionRect(const QFontMetrics& metrics, double x) const -> QRectF
+    {
+        constexpr auto inset = 3.0;
+        constexpr auto gap = 5.0;
+        const auto width = metrics.horizontalAdvance(selectedCaption_) + 8.0;
+        const auto height = metrics.height() + 2.0;
+        if (width > plotRect_.width() - 2 * inset || height > plotRect_.height() - 2 * inset)
+            return {};
+        auto left = x + gap;
+        if (left + width > plotRect_.right() - inset) left = x - gap - width;
+        left = std::clamp(left, plotRect_.left() + inset, plotRect_.right() - inset - width);
+        return {left, plotRect_.top() + inset, width, height};
     }
 
     void drawHoverFrequency(QPainter& painter)
@@ -818,6 +940,9 @@ private:
     int hoveredPoint_{-1};
     std::function<void(double)> xActivatedCallback_;
     std::function<void(double)> hoverCallback_;
+    std::optional<MeasuredLegend> measuredLegend_;
+    QRectF measuredLegendRect_;
+    std::function<void()> measuredLegendClicked_;
 };
 
 CandidatePlotsView::CandidatePlotsView(QWidget* parent)
@@ -914,7 +1039,7 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     heading->setContentsMargins(0, 0, 0, 0);
     heading->addWidget(headingLabel);
     heading->addStretch();
-    referenceControl_ = new QCheckBox(tr("Show Historical Overlay"), this);
+    referenceControl_ = new QCheckBox(tr("Show Compared Run"), this);
     referenceControl_->setObjectName(QStringLiteral("sweepShowReference"));
     referenceControl_->setChecked(false);
     referenceControl_->setEnabled(false);
@@ -925,6 +1050,8 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     addShowAtItems(planeControl_);
     planeControl_->setVisible(false);
     heading->addWidget(planeControl_);
+    measuredMenu_ = new MeasuredMenu(QStringLiteral("sweep"), this);
+    heading->addWidget(measuredMenu_);
     heading->addWidget(new QLabel(tr("SWR scale:"), this));
     swrScaleControl_ = new QComboBox(this);
     swrScaleControl_->setObjectName(QStringLiteral("swrScaleControl"));
@@ -948,6 +1075,12 @@ SweepPlotsView::SweepPlotsView(QWidget* parent)
     swrPlot_->setMinimumHeight(minimumSweepPlotHeight);
     swrPlot_->setReserveRightAxis(true);
 
+    for (auto* plot : {impedancePlot_, swrPlot_}) {
+        plot->setMeasuredLegendClickedCallback([this] {
+            if (measured_.data && measuredActions_.setShown)
+                measuredActions_.setShown(!measured_.shown);
+        });
+    }
     impedancePlot_->setHoverCallback([this](double frequencyMHz) {
         swrPlot_->setHoverFrequency(frequencyMHz);
     });
@@ -1010,10 +1143,17 @@ void SweepPlotsView::setReferenceVisible(bool visible)
     referenceControl_->setChecked(visible);
 }
 
-void SweepPlotsView::setMeasured(MeasuredData::Pointer measured)
+void SweepPlotsView::setMeasured(const MeasuredState& measured)
 {
-    measured_ = std::move(measured);
+    measured_ = measured;
+    measuredMenu_->setState(measured_, feed_);
     if (data_) refreshPlots();
+}
+
+void SweepPlotsView::setMeasuredActions(MeasuredActions actions)
+{
+    measuredActions_ = actions;
+    measuredMenu_->setActions(std::move(actions));
 }
 
 void SweepPlotsView::setReferenceControlVisible(bool visible)
@@ -1030,6 +1170,7 @@ void SweepPlotsView::setReferenceImpedance(double ohms)
 void SweepPlotsView::setFeedPlanes(analysis::FeedPlanes planes)
 {
     feed_ = std::move(planes);
+    measuredMenu_->setState(measured_, feed_);
     planeControl_->setCurrentIndex(planeControl_->findData(static_cast<int>(feed_.shown)));
     planeControl_->setVisible(feed_.hasChain());
     if (data_) refreshPlots();
@@ -1116,13 +1257,13 @@ void SweepPlotsView::refreshPlots()
             referenceResistanceColor.setAlpha(105);
             referenceReactanceColor.setAlpha(105);
             PlotSeries referenceResistance{
-                tr("Overlay R W%1:S%2").arg(source.first).arg(source.second), tr("Ω"), referenceResistanceColor,
+                tr("Compared R W%1:S%2").arg(source.first).arg(source.second), tr("Ω"), referenceResistanceColor,
                 AxisSide::Left, {}, Qt::DashLine, false, true};
             PlotSeries referenceReactance{
-                tr("Overlay X W%1:S%2").arg(source.first).arg(source.second), tr("Ω"), referenceReactanceColor,
+                tr("Compared X W%1:S%2").arg(source.first).arg(source.second), tr("Ω"), referenceReactanceColor,
                 AxisSide::Right, {}, Qt::DashLine, false, true};
             PlotSeries referenceSwr{
-                tr("Overlay SWR W%1:S%2").arg(source.first).arg(source.second), swrUnit,
+                tr("Compared SWR W%1:S%2").arg(source.first).arg(source.second), swrUnit,
                 referenceResistanceColor,
                 AxisSide::Left, {}, Qt::DashLine, false, true};
             for (const auto& matched : analysis::matchingReferenceFeedpoints(
@@ -1165,26 +1306,61 @@ void SweepPlotsView::refreshPlots()
         swrSeries.push_back(std::move(swr));
         ++colorIndex;
     }
-    // The measured SWR within the model's frequencies: a wide analyzer sweep would squash the
-    // model's curve. The Smith chart shows the whole file.
-    if (measured_ && !result.feedpoints.empty()) {
+    // The measured R, X and SWR within the model's frequencies: a wide analyzer sweep would
+    // squash the model's curve. The Smith chart shows the whole file. Each trace breaks where
+    // samples were dropped, or could not be moved through the feed system.
+    const auto shownAs = measuredShownAs(measured_, feed_);
+    const auto estimate = shownAs.estimate
+        ? QStringLiteral(" · ") + measuredEstimateText() : QString{};
+    std::optional<MeasuredLegend> measuredLegend;
+    if (measured_.data) {
+        measuredLegend = MeasuredLegend{measured_.data->name + estimate, measuredTraceColor(),
+            measured_.shown, shownAs.feedChanged ? measuredFeedChangedText() : QString{}};
+    }
+    auto measuredDrawn = 0;
+    if (measured_.visible() && !result.feedpoints.empty()) {
         const auto [lowest, highest] = std::ranges::minmax(result.feedpoints | std::views::transform(
             &analysis::FeedpointResult::frequencyMHz));
-        PlotSeries measuredSwr{tr("Measured %1").arg(measured_->name),
+        const auto& name = measured_.data->name;
+        const auto color = measuredTraceColor();
+        PlotSeries measuredSwr{tr("Measured %1%2").arg(name, estimate),
             tr("(Z0 %1)").arg(formatReferenceImpedance(referenceImpedanceOhms_)),
-            measuredTraceColor(), AxisSide::Left, {}, Qt::DashDotLine, false, false, true};
-        for (const auto& point : measured_->points) {
+            color, AxisSide::Left, {}, Qt::DashDotLine, false, false, true};
+        PlotSeries measuredResistance{tr("Measured R %1%2").arg(name, estimate), tr("Ω"),
+            color, AxisSide::Left, {}, Qt::DashDotLine, false, false, true};
+        PlotSeries measuredReactance{tr("Measured X %1%2").arg(name, estimate), tr("Ω"),
+            color, AxisSide::Right, {}, Qt::DashDotDotLine, false, false, true};
+        auto gap = false;
+        for (const auto& point : measured_.data->points) {
             if ((point.frequencyMHz < lowest && !nearlyEqual(point.frequencyMHz, lowest))
                 || (point.frequencyMHz > highest && !nearlyEqual(point.frequencyMHz, highest)))
                 continue;
+            gap = gap || point.gapBefore;
             const auto impedance = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
                 point.impedance);
-            if (!impedance) continue;
+            if (!impedance) {
+                gap = true;
+                continue;
+            }
+            if (gap && !measuredSwr.points.empty()) {
+                for (auto* series : {&measuredSwr, &measuredResistance, &measuredReactance})
+                    series->breaksBefore.push_back(series->points.size());
+            }
+            gap = false;
             measuredSwr.points.emplace_back(point.frequencyMHz,
                 analysis::standingWaveRatio(*impedance, referenceImpedanceOhms_));
+            measuredResistance.points.emplace_back(point.frequencyMHz, impedance->real());
+            measuredReactance.points.emplace_back(point.frequencyMHz, impedance->imag());
         }
-        if (!measuredSwr.points.empty()) swrSeries.insert(swrSeries.begin(), std::move(measuredSwr));
+        measuredDrawn = static_cast<int>(measuredSwr.points.size());
+        if (!measuredSwr.points.empty()) {
+            swrSeries.insert(swrSeries.begin(), std::move(measuredSwr));
+            impedanceSeries.insert(impedanceSeries.begin(), std::move(measuredReactance));
+            impedanceSeries.insert(impedanceSeries.begin(), std::move(measuredResistance));
+        }
     }
+    impedancePlot_->setMeasuredLegend(measuredLegend);
+    swrPlot_->setMeasuredLegend(measuredLegend);
     std::ranges::stable_partition(impedanceSeries,
         [](const auto& series) { return series.reference; });
     std::ranges::stable_partition(swrSeries,
@@ -1196,21 +1372,37 @@ void SweepPlotsView::refreshPlots()
     const auto referenceNote = referenceData_ && referenceControl_->isChecked()
         ? nearlyEqual(referenceImpedanceOhms_,
                 referenceData_->result().referenceImpedanceOhms)
-            ? tr(" Historical overlay %1 is shown dashed.").arg(referenceLabel_)
-            : tr(" Historical overlay %1 is shown dashed; its SWR is recomputed for Z0 %2 "
+            ? tr(" Compared run %1 is shown dashed.").arg(referenceLabel_)
+            : tr(" Compared run %1 is shown dashed; its SWR is recomputed for Z0 %2 "
                  "(run used %3).").arg(referenceLabel_, referenceImpedance,
                     formatReferenceImpedance(referenceData_->result().referenceImpedanceOhms))
         : QString{};
-    const auto measuredNote = measured_
-        ? tr(" Measured %1 is shown dash-dot within the model's frequencies.").arg(measured_->name)
-        : QString{};
+    QString measuredNote;
+    if (measured_.data && !measured_.shown) {
+        measuredNote = tr(" Measured %1 is hidden.").arg(measured_.data->name);
+    } else if (measured_.data) {
+        measuredNote = measuredDrawn > 0
+            ? tr(" Measured %1 is shown dash-dot within the model's frequencies.")
+                  .arg(measured_.data->name)
+            : tr(" Measured %1 has no samples within the model's frequencies.")
+                  .arg(measured_.data->name);
+        if (shownAs.estimate) measuredNote += QStringLiteral(" (") + measuredEstimateText()
+            + QStringLiteral(")");
+        if (shownAs.feedChanged) measuredNote += QStringLiteral(" ") + measuredFeedChangedText()
+            + QStringLiteral(".");
+    }
+    summary_->setToolTip(shownAs.estimate && measured_.shown
+            ? tr("Measured %1: %2.").arg(measured_.data->name, measuredEstimateText())
+                + (shownAs.feedChanged ? QStringLiteral("\n") + measuredFeedChangedToolTip()
+                                       : QString{})
+            : QString{});
     summary_->setText(result.feedpoints.empty()
             ? tr("No supported feedpoint results were found in %1.").arg(runDirectory_)
             : tr("%1 result point(s) from %2. SWR reference Z0 %3. Hover a marker for exact "
                  "engineering values.")
                 .arg(result.feedpoints.size()).arg(runDirectory_).arg(referenceImpedance)
                 + referenceNote + measuredNote
-                + (feed_.atRadio() ? tr(" Shown at the radio through the feed system, overlay "
+                + (feed_.atRadio() ? tr(" Shown at the radio through the feed system, compared run "
                                         "and measured file included.")
                                    : QString{}));
 }
@@ -1299,13 +1491,13 @@ void DirectionalMetricsView::refresh()
         if (!item.points.empty()) series.push_back(std::move(item));
     };
     if (!referenceMetrics_.empty()) {
-        appendSeries(referenceMetrics_, tr("Overlay Gain — %1").arg(referenceLabel_),
+        appendSeries(referenceMetrics_, tr("Compared Gain — %1").arg(referenceLabel_),
             tr("dBi"), QColor(35, 150, 85, 110), Qt::DashLine, true,
             &DirectionalPlotPoint::forwardGainDb);
-        appendSeries(referenceMetrics_, tr("Overlay F/B — %1").arg(referenceLabel_),
+        appendSeries(referenceMetrics_, tr("Compared F/B — %1").arg(referenceLabel_),
             tr("dB"), QColor(220, 50, 45, 110), Qt::DashLine, true,
             &DirectionalPlotPoint::frontToBackDb);
-        appendSeries(referenceMetrics_, tr("Overlay F/R — %1").arg(referenceLabel_),
+        appendSeries(referenceMetrics_, tr("Compared F/R — %1").arg(referenceLabel_),
             tr("dB"), QColor(135, 75, 180, 110), Qt::DashLine, true,
             &DirectionalPlotPoint::frontToRearDb);
     }
@@ -1350,7 +1542,7 @@ void DirectionalMetricsView::refresh()
         ? tr("No directional objective data are available for this candidate.")
         : summaries.join(QStringLiteral("\n"));
     if (!referenceMetrics_.empty())
-        summary += tr("\nHistorical overlay %1 is shown dashed.").arg(referenceLabel_);
+        summary += tr("\nCompared run %1 is shown dashed.").arg(referenceLabel_);
     summary_->setText(summary);
 }
 

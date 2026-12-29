@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/analysis/MeasuredMenu.h"
+
 #include "model/FeedChainEdit.h"
 #include "ui/analysis/ChainEdit.h"
 #include "ui/results/ResultState.h"
@@ -34,10 +36,11 @@ public:
     void setBackCallback(std::function<void()> callback);
     // Called with a frequency picked on a plot or in a table.
     void setFrequencyActivatedCallback(std::function<void(double)> callback);
-    // Called when Measured ▾ Load… or Remove is chosen on the Smith chart.
-    void setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove);
-    // Called when the plane shown, or where the measured file was measured, is picked on the
-    // Smith chart or the SWR plots.
+    // What Measured ▾ on the Smith chart and the sweep plots, and the sweep plots' measured
+    // legend entry, ask of the one shared measurement.
+    void setMeasuredActions(MeasuredActions actions);
+    // Called when Show at picks the plane shown on the Smith chart or the sweep plots, with
+    // where the measured file was measured, unchanged.
     void setPlaneChangedCallback(
         std::function<void(analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt)>
             callback);
