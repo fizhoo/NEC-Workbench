@@ -24,8 +24,8 @@ struct MeasuredData {
     QString name;
     double referenceImpedanceOhms{50.0};
     // As the file's option line gave them: "MHz", "RI".
-    QString frequencyUnit;
-    QString format;
+    QString frequencyUnit{};
+    QString format{};
     // Every sample with a finite impedance, in ascending frequency; a sample after dropped ones
     // is marked gapBefore, where every trace breaks.
     std::vector<analysis::MeasuredImpedance> points;
@@ -39,13 +39,13 @@ struct MeasuredData {
 // The one measured file every result view shows (ResultState::measured), owned by
 // ResultsController: the file, whether it is shown, and the feed system it was recorded with.
 struct MeasuredState {
-    MeasuredData::Pointer data;
+    MeasuredData::Pointer data{};
     // Show in Measured ▾ and the sweep plots' legend: hiding hides it on every plot.
     bool shown{true};
     // The feed system when the file was loaded or "measured at" last changed: its hash says
     // whether the feed system has changed since; its lines are kept for a later frozen
     // measured-through network (docs/design/feed-chain-order.md §19).
-    nec::FeedChainFingerprint feedAtLoad;
+    nec::FeedChainFingerprint feedAtLoad{};
 
     [[nodiscard]] auto visible() const -> bool { return data && shown; }
 };

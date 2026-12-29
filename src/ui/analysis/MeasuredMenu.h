@@ -16,10 +16,10 @@ namespace necwb::ui {
 
 // What Measured ▾ asks of the one shared measurement (ResultsController owns it).
 struct MeasuredActions {
-    std::function<void()> load;
-    std::function<void(bool shown)> setShown;
-    std::function<void(analysis::ReferencePlane measuredAt)> setMeasuredAt;
-    std::function<void()> remove;
+    std::function<void()> load{};
+    std::function<void(bool shown)> setShown{};
+    std::function<void(analysis::ReferencePlane measuredAt)> setMeasuredAt{};
+    std::function<void()> remove{};
 };
 
 // Measured ▾ → Info…: a small window of its own, not modal, saying what the file is and how it

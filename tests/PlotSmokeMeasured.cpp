@@ -8,6 +8,7 @@
 #include "PlotSmokeSupport.h"
 
 #include "nec/FeedChainComment.h"
+#include "ui/analysis/FeedPartStyle.h"
 #include "ui/analysis/MeasuredData.h"
 #include "ui/analysis/MeasuredMenu.h"
 #include "ui/setup/FeedChainEditor.h"
@@ -196,8 +197,8 @@ auto sharedMeasurement(QApplication& application) -> int
     check("on the SWR plot", host.swr("measuredPointCount").toInt() == 5);
     check("R and X on the impedance plot", host.impedance("measuredSeriesCount").toInt() == 2);
     check("in the SWR legend", host.swr("measuredLegendText").toString() == QStringLiteral("dipole.s1p"));
-    check("in the impedance legend",
-        host.impedance("measuredLegendText").toString() == QStringLiteral("dipole.s1p"));
+    check("R and X in the impedance legend", host.impedance("measuredLegendTexts").toStringList()
+            == QStringList{QStringLiteral("dipole.s1p R"), QStringLiteral("dipole.s1p X")});
     auto* thumbnail = host.results.column()->findChild<QWidget*>(QStringLiteral("swrSweepPlot"));
     if (thumbnail) paint(*thumbnail);
     check("on the thumbnail", thumbnail && thumbnail->property("measuredPointCount").toInt() == 5);
@@ -426,6 +427,9 @@ auto estimateAndWarning(QApplication& application) -> int
         QStringLiteral("radio.s1p · ") + estimate));
     check("no warning yet", !readout.contains(QStringLiteral("feed system changed")));
     check("SWR legend labelled", host.swr("measuredLegendText").toString().contains(estimate));
+    check("impedance R and X labelled", host.impedance("measuredLegendTexts").toStringList()
+            == QStringList{QStringLiteral("radio.s1p R · ") + estimate,
+                QStringLiteral("radio.s1p X · ") + estimate});
     auto* summary = [&host] {
         for (auto* label : host.results.fullView()->findChildren<QLabel*>()) {
             if (label->text().contains(QStringLiteral("result point(s)"))) return label;
@@ -580,6 +584,133 @@ auto droppedSamples(QApplication& application) -> int
     auto* menu = dynamic_cast<necwb::ui::MeasuredMenu*>(host.find<QToolButton>("smithMeasured"));
     check("counted in Info…", menu && menu->infoPopup()
             && menu->infoPopup()->lines().join(QLatin1Char('\n')).contains(QStringLiteral("Samples: 7, 2 dropped")));
+    QSettings{}.remove(QStringLiteral("results"));
+    return check.result(__FILE__, __LINE__);
+}
+
+// Codex P2: samples left alone between dropped ones (14.0 and 14.2 around an ideal open at
+// 14.1) are pieces of one point each, with no line: each still gets its marker, on the chart
+// and in the exported image.
+auto lonePieces(QApplication& application) -> int
+{
+    Checks check("measured lone pieces");
+    QTemporaryDir folder;
+    QSettings{}.remove(QStringLiteral("results"));
+    const auto path = writeFile(folder, QStringLiteral("lone.s1p"),
+        "# MHz S RI R 50\n14.0 0.3 0.2\n14.1 1 0\n14.2 -0.3 -0.2\n");
+    Host host(application);
+    check("loaded", host.results.loadMeasured(path).isEmpty());
+    check("one dropped", host.results.measured() && host.results.measured()->droppedCount == 1
+            && host.results.measured()->points.size() == 2);
+    check("both isolated samples drawn", host.smith("loneMeasuredMarkerCount").toInt() == 2);
+    auto* chart = host.find("smithChart");
+    const auto positions = chart->property("loneMeasuredMarkerPositions").toList();
+    check("two positions", positions.size() == 2);
+    // The chart's own colour for the measured file, by theme.
+    const auto measured = necwb::ui::chartTraceColor(necwb::ui::ChartTrace::Measured,
+        necwb::ui::isDarkBackground(chart->palette()));
+    const auto isMeasured = [&measured](QColor color) {
+        return std::abs(color.red() - measured.red()) < 30
+            && std::abs(color.green() - measured.green()) < 30
+            && std::abs(color.blue() - measured.blue()) < 30;
+    };
+    QImage onScreen(chart->size(), QImage::Format_ARGB32_Premultiplied);
+    {
+        QPainter painter(&onScreen);
+        chart->render(&painter);
+    }
+    for (const auto& position : positions) {
+        const auto color = onScreen.pixelColor(position.toPointF().toPoint());
+        check("marker on the chart", isMeasured(color));
+    }
+    auto* view = static_cast<necwb::ui::SmithChartView*>(chart->parentWidget());
+    const auto exported = view->exportedImage().toImage();
+    const auto ratio = exported.devicePixelRatio();
+    check("exported with both", chart->property("loneMeasuredMarkerCount").toInt() == 2);
+    for (const auto& position : positions) {
+        check("marker in the export",
+            isMeasured(exported.pixelColor((position.toPointF() * ratio).toPoint())));
+    }
+    QSettings{}.remove(QStringLiteral("results"));
+    return check.result(__FILE__, __LINE__);
+}
+
+// The impedance plot's measured R and X: an entry each, drawn as their traces are (R dash-dot,
+// X dotted), either one a click that shows or hides the file, in a light and a dark palette.
+auto impedanceLegend(QApplication& application) -> int
+{
+    Checks check("measured R and X legend");
+    QTemporaryDir folder;
+    QSettings{}.remove(QStringLiteral("results"));
+    const auto path = writeFile(folder, QStringLiteral("irl.s1p"), DipoleFile);
+    const auto original = application.palette();
+    for (const auto dark : {false, true}) {
+        auto palette = original;
+        palette.setColor(QPalette::Window, dark ? QColor(30, 30, 30) : QColor(245, 245, 245));
+        palette.setColor(QPalette::Base, dark ? QColor(20, 20, 20) : Qt::white);
+        palette.setColor(QPalette::Text, dark ? QColor(230, 230, 230) : Qt::black);
+        palette.setColor(QPalette::WindowText, dark ? QColor(230, 230, 230) : Qt::black);
+        application.setPalette(palette);
+        Host host(application);
+        check("loaded", host.results.loadMeasured(path).isEmpty());
+        check("two entries", host.impedance("measuredLegendTexts").toStringList()
+                == QStringList{QStringLiteral("irl.s1p R"), QStringLiteral("irl.s1p X")});
+        const auto styles = host.impedance("measuredLegendStyles").toList();
+        check("R dash-dot, X dotted", styles.size() == 2
+                && styles[0].toInt() == static_cast<int>(Qt::DashDotLine)
+                && styles[1].toInt() == static_cast<int>(Qt::DotLine));
+        check("SWR keeps one entry",
+            host.swr("measuredLegendTexts").toStringList() == QStringList{QStringLiteral("irl.s1p")});
+        auto* plot = host.find("impedanceSweepPlot");
+        auto rects = plot->property("measuredLegendRects").toList();
+        check("two clickable entries", rects.size() == 2 && !rects[0].toRectF().isEmpty()
+                && !rects[1].toRectF().isEmpty()
+                && !rects[0].toRectF().intersects(rects[1].toRectF()));
+        if (rects.size() != 2) continue;
+        // The entries' line samples differ where the pens do: the dotted one has more gaps.
+        QImage image(plot->size(), QImage::Format_ARGB32_Premultiplied);
+        {
+            QPainter painter(&image);
+            plot->render(&painter);
+        }
+        const auto measured = necwb::ui::measuredTraceColor();
+        const auto inked = [&](QRectF rect) {
+            QString pattern;
+            const auto y = static_cast<int>(rect.center().y());
+            for (auto x = static_cast<int>(rect.left()) + 2; x < static_cast<int>(rect.left()) + 20; ++x) {
+                const auto color = image.pixelColor(x, y);
+                pattern += std::abs(color.red() - measured.red()) < 40
+                        && std::abs(color.green() - measured.green()) < 40
+                        && std::abs(color.blue() - measured.blue()) < 40
+                    ? QLatin1Char('#') : QLatin1Char('.');
+            }
+            return pattern;
+        };
+        const auto rPattern = inked(rects[0].toRectF());
+        const auto xPattern = inked(rects[1].toRectF());
+        check("both samples drawn", rPattern.contains(QLatin1Char('#'))
+                && xPattern.contains(QLatin1Char('#')));
+        check("samples look different", rPattern != xPattern);
+        // Text readable against the background.
+        check("legend text uses the palette",
+            plot->palette().color(QPalette::Text) == palette.color(QPalette::Text));
+        QTest::mouseClick(plot, Qt::LeftButton, {}, rects[1].toRectF().center().toPoint());
+        application.processEvents();
+        check("X entry hides", !host.results.measuredState().shown
+                && host.impedance("measuredLegendTexts").toStringList()
+                    == QStringList{QStringLiteral("irl.s1p R (hidden)"),
+                        QStringLiteral("irl.s1p X (hidden)")});
+        rects = plot->property("measuredLegendRects").toList();
+        if (rects.size() == 2) {
+            QTest::mouseClick(plot, Qt::LeftButton, {}, rects[0].toRectF().center().toPoint());
+            application.processEvents();
+        }
+        check("R entry shows", host.results.measuredState().shown
+                && host.smith("measuredPointCount").toInt() == 7);
+        host.results.removeMeasured();
+        application.processEvents();
+    }
+    application.setPalette(original);
     QSettings{}.remove(QStringLiteral("results"));
     return check.result(__FILE__, __LINE__);
 }
@@ -774,6 +905,8 @@ auto measuredSteps() -> std::vector<SmokeStep>
         {"estimate label and changed feed system", &estimateAndWarning},
         {"readout Δf and no measurement", &readoutFrequencies},
         {"dropped samples break traces", &droppedSamples},
+        {"lone samples between dropped ones drawn", &lonePieces},
+        {"measured R and X legend entries", &impedanceLegend},
         {"measured at kept across reopening", &measuredAtPersistence},
         {"Feed page ↑/↓ across places", &stepsAcrossPlaces},
         {"selected-frequency caption placement", &selectedCaption},

@@ -41,9 +41,9 @@ struct SmithTrace {
     bool measured{};
     // The measured file's: what the legend and the readout add to its name ("estimate: …"),
     // and a warning line for the readout with its tooltip.
-    QString note;
-    QString warning;
-    QString warningToolTip;
+    QString note{};
+    QString warning{};
+    QString warningToolTip{};
 };
 
 struct SmithLivePoint {
@@ -177,8 +177,8 @@ private:
         bool measured{};
         bool covered{true};
         double deltaMHz{};
-        QString note;
-        QString warning;
+        QString note{};
+        QString warning{};
     };
 
     // A handle of the selected part: which, and whether it can be dragged (a position on a line

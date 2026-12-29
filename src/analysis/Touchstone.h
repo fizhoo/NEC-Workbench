@@ -56,7 +56,7 @@ struct MeasuredImpedance {
 // The sample a readout at one frequency may show, from samples in ascending frequency.
 struct MeasuredSampleNear {
     // The nearest sample; nothing when there are none.
-    std::optional<std::size_t> index;
+    std::optional<std::size_t> index{};
     // The frequency asked for less the nearest sample's (At: − sample), in MHz.
     double deltaMHz{};
     // Whether the sample stands for that frequency: it lies within the file's range and no

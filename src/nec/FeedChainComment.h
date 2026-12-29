@@ -83,8 +83,8 @@ struct FeedChainRead {
 // that tells whether the feed system has changed since. No chain, or an empty one, has no lines
 // and the hash of nothing.
 struct FeedChainFingerprint {
-    std::vector<std::string> lines;
-    std::string hash;
+    std::vector<std::string> lines{};
+    std::string hash{};
     auto operator==(const FeedChainFingerprint&) const -> bool = default;
 };
 [[nodiscard]] auto feedChainFingerprint(const std::optional<model::FeedChain>& chain)

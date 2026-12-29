@@ -93,11 +93,11 @@ struct PlotSeries {
     bool showMarkers{true};
     bool reference{};
     // A measured file's: its frequencies are not the model's, so a double-click never picks one.
-    // Its legend entry is the plot's one measured entry (MeasuredLegend), not the series' own.
+    // Its legend entries are the plot's measured entries (MeasuredLegend), not the series' own.
     bool measured{};
     // The indices of points the line does not reach from the point before: a measured file's
     // dropped samples, which the trace never joins across.
-    std::vector<std::size_t> breaksBefore;
+    std::vector<std::size_t> breaksBefore{};
 
     [[nodiscard]] auto breakBefore(std::size_t index) const -> bool
     {
@@ -105,12 +105,14 @@ struct PlotSeries {
     }
 };
 
-// The legend's entry for the measured file: shown or hidden, a click toggles it.
+// A legend entry for the measured file (one per measured trace: SWR, or R and X): shown or
+// hidden, a click on any of them toggles it.
 struct MeasuredLegend {
-    QString text;
-    QColor color;
+    QString text{};
+    QColor color{};
     bool shown{true};
-    QString toolTip;
+    QString toolTip{};
+    Qt::PenStyle style{Qt::DashDotLine};
 };
 
 struct AxisTick {
@@ -375,8 +377,8 @@ public:
         hoverCallback_ = std::move(callback);
     }
 
-    // The measured file's legend entry, or none; a click on it calls the callback.
-    void setMeasuredLegend(std::optional<MeasuredLegend> legend)
+    // The measured file's legend entries, or none; a click on any of them calls the callback.
+    void setMeasuredLegend(std::vector<MeasuredLegend> legend)
     {
         measuredLegend_ = std::move(legend);
         update();
@@ -390,7 +392,7 @@ public:
     // Clicks the measured legend entry, as a user would: for the tests.
     void clickMeasuredLegend()
     {
-        if (measuredLegend_ && measuredLegendClicked_) measuredLegendClicked_();
+        if (!measuredLegend_.empty() && measuredLegendClicked_) measuredLegendClicked_();
     }
 
     // Compact draws only the plot area and its tick labels, for a thumbnail.
@@ -486,16 +488,16 @@ protected:
             hoveredPoint_ = nearestPoint;
             update();
         }
-        const auto overLegend = measuredLegend_ && measuredLegendRect_.contains(event->position());
-        setCursor(overLegend ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        const auto overLegend = measuredLegendAt(event->position());
+        setCursor(overLegend >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
         if (hoveredSeries_ < 0) {
             publishHoverFrequency(std::numeric_limits<double>::quiet_NaN());
-            if (overLegend) {
+            if (overLegend >= 0) {
+                const auto& entry = measuredLegend_[static_cast<std::size_t>(overLegend)];
                 QToolTip::showText(event->globalPosition().toPoint(),
-                    (measuredLegend_->toolTip.isEmpty() ? QString{}
-                                                        : measuredLegend_->toolTip + QLatin1Char('\n'))
-                        + (measuredLegend_->shown ? tr("Click to hide the measured file")
-                                                  : tr("Click to show the measured file")),
+                    (entry.toolTip.isEmpty() ? QString{} : entry.toolTip + QLatin1Char('\n'))
+                        + (entry.shown ? tr("Click to hide the measured file")
+                                       : tr("Click to show the measured file")),
                     this);
             } else {
                 QToolTip::hideText();
@@ -516,9 +518,19 @@ protected:
         QToolTip::showText(event->globalPosition().toPoint(), rows.join(QLatin1Char('\n')), this);
     }
 
+    // The measured legend entry under a point, or -1.
+    [[nodiscard]] auto measuredLegendAt(QPointF position) const -> int
+    {
+        if (measuredLegend_.empty()) return -1;
+        for (auto index = std::size_t{}; index < measuredLegendRects_.size(); ++index) {
+            if (measuredLegendRects_[index].contains(position)) return static_cast<int>(index);
+        }
+        return -1;
+    }
+
     void mousePressEvent(QMouseEvent* event) override
     {
-        if (event->button() == Qt::LeftButton && measuredLegendRect_.contains(event->position())
+        if (event->button() == Qt::LeftButton && measuredLegendAt(event->position()) >= 0
             && measuredLegendClicked_) {
             measuredLegendClicked_();
             event->accept();
@@ -639,28 +651,36 @@ private:
 
     void drawLegend(QPainter& painter)
     {
-        measuredLegendRect_ = {};
-        // The measured file has one entry, from measuredLegend_, shown or hidden; its series
+        measuredLegendRects_.clear();
+        // The measured file's entries come from measuredLegend_, shown or hidden; its series
         // (R and X, or SWR) have none of their own.
         struct Entry {
             QString text;
             QColor color;
             Qt::PenStyle style;
             bool measured{};
+            bool hidden{};
         };
         std::vector<Entry> entries;
         for (const auto& series : series_) {
-            if (!series.measured) entries.push_back({series.name, series.color, series.lineStyle});
+            if (!series.measured)
+                entries.push_back({series.name, series.color, series.lineStyle, false, false});
         }
-        if (measuredLegend_) {
-            auto color = measuredLegend_->color;
-            if (!measuredLegend_->shown) color.setAlpha(90);
-            entries.push_back({measuredLegend_->shown ? measuredLegend_->text
-                                                      : tr("%1 (hidden)").arg(measuredLegend_->text),
-                color, Qt::DashDotLine, true});
+        QStringList measuredTexts;
+        QVariantList measuredStyles;
+        for (const auto& legend : measuredLegend_) {
+            auto color = legend.color;
+            if (!legend.shown) color.setAlpha(90);
+            entries.push_back({legend.shown ? legend.text : tr("%1 (hidden)").arg(legend.text),
+                color, legend.style, true, !legend.shown});
+            measuredTexts.push_back(entries.back().text);
+            measuredStyles.push_back(static_cast<int>(legend.style));
         }
-        setProperty("measuredLegendText", measuredLegend_ ? entries.back().text : QString{});
+        setProperty("measuredLegendText", measuredTexts.value(0));
+        setProperty("measuredLegendTexts", measuredTexts);
+        setProperty("measuredLegendStyles", measuredStyles);
         setProperty("measuredLegendRect", QRectF{});
+        setProperty("measuredLegendRects", QVariantList{});
         if (entries.empty()) {
             setProperty("legendFits", true);
             setProperty("legendLabels", QStringList{});
@@ -675,8 +695,7 @@ private:
             painter.setPen(QPen(entry.color, 2, entry.style));
             painter.drawLine(QPointF(legendX, legendY), QPointF(legendX + 18, legendY));
             auto textColor = palette().color(QPalette::Text);
-            if (entry.measured && !measuredLegend_->shown)
-                textColor = palette().color(QPalette::PlaceholderText);
+            if (entry.hidden) textColor = palette().color(QPalette::PlaceholderText);
             painter.setPen(textColor);
             const auto labelWidth = std::max(1, static_cast<int>(entryWidth) - 27);
             const auto label = painter.fontMetrics().elidedText(
@@ -686,11 +705,15 @@ private:
                 Qt::AlignLeft | Qt::AlignVCenter, label);
             visibleLabels.push_back(label);
             if (entry.measured) {
-                measuredLegendRect_ = QRectF(legendX - 2, legendY - 10,
+                measuredLegendRects_.emplace_back(legendX - 2, legendY - 10,
                     std::min(entryWidth, 27.0 + painter.fontMetrics().horizontalAdvance(label)), 20);
-                setProperty("measuredLegendRect", measuredLegendRect_);
             }
         }
+        QVariantList rects;
+        for (const auto& rect : measuredLegendRects_) rects.push_back(rect);
+        setProperty("measuredLegendRect",
+            measuredLegendRects_.empty() ? QRectF{} : measuredLegendRects_.front());
+        setProperty("measuredLegendRects", rects);
         setProperty("legendFits", true);
         setProperty("legendLabels", visibleLabels);
         setProperty("legendRect", QRectF(plotRect_.left(), legendY - 10, plotRect_.width(), 20));
@@ -940,8 +963,8 @@ private:
     int hoveredPoint_{-1};
     std::function<void(double)> xActivatedCallback_;
     std::function<void(double)> hoverCallback_;
-    std::optional<MeasuredLegend> measuredLegend_;
-    QRectF measuredLegendRect_;
+    std::vector<MeasuredLegend> measuredLegend_;
+    std::vector<QRectF> measuredLegendRects_;
     std::function<void()> measuredLegendClicked_;
 };
 
@@ -1312,10 +1335,19 @@ void SweepPlotsView::refreshPlots()
     const auto shownAs = measuredShownAs(measured_, feed_);
     const auto estimate = shownAs.estimate
         ? QStringLiteral(" · ") + measuredEstimateText() : QString{};
-    std::optional<MeasuredLegend> measuredLegend;
+    // The SWR plot has one measured entry; the impedance plot one each for R (dash-dot) and
+    // X (dotted), drawn the same way as their traces so the two can be told apart.
+    std::vector<MeasuredLegend> swrMeasuredLegend;
+    std::vector<MeasuredLegend> impedanceMeasuredLegend;
     if (measured_.data) {
-        measuredLegend = MeasuredLegend{measured_.data->name + estimate, measuredTraceColor(),
-            measured_.shown, shownAs.feedChanged ? measuredFeedChangedText() : QString{}};
+        const auto& name = measured_.data->name;
+        const auto toolTip = shownAs.feedChanged ? measuredFeedChangedText() : QString{};
+        swrMeasuredLegend.push_back({name + estimate, measuredTraceColor(), measured_.shown,
+            toolTip, Qt::DashDotLine});
+        impedanceMeasuredLegend.push_back({tr("%1 R%2").arg(name, estimate),
+            measuredTraceColor(), measured_.shown, toolTip, Qt::DashDotLine});
+        impedanceMeasuredLegend.push_back({tr("%1 X%2").arg(name, estimate),
+            measuredTraceColor(), measured_.shown, toolTip, Qt::DotLine});
     }
     auto measuredDrawn = 0;
     if (measured_.visible() && !result.feedpoints.empty()) {
@@ -1329,7 +1361,7 @@ void SweepPlotsView::refreshPlots()
         PlotSeries measuredResistance{tr("Measured R %1%2").arg(name, estimate), tr("Ω"),
             color, AxisSide::Left, {}, Qt::DashDotLine, false, false, true};
         PlotSeries measuredReactance{tr("Measured X %1%2").arg(name, estimate), tr("Ω"),
-            color, AxisSide::Right, {}, Qt::DashDotDotLine, false, false, true};
+            color, AxisSide::Right, {}, Qt::DotLine, false, false, true};
         auto gap = false;
         for (const auto& point : measured_.data->points) {
             if ((point.frequencyMHz < lowest && !nearlyEqual(point.frequencyMHz, lowest))
@@ -1359,8 +1391,8 @@ void SweepPlotsView::refreshPlots()
             impedanceSeries.insert(impedanceSeries.begin(), std::move(measuredResistance));
         }
     }
-    impedancePlot_->setMeasuredLegend(measuredLegend);
-    swrPlot_->setMeasuredLegend(measuredLegend);
+    impedancePlot_->setMeasuredLegend(std::move(impedanceMeasuredLegend));
+    swrPlot_->setMeasuredLegend(std::move(swrMeasuredLegend));
     std::ranges::stable_partition(impedanceSeries,
         [](const auto& series) { return series.reference; });
     std::ranges::stable_partition(swrSeries,

@@ -1081,7 +1081,8 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.
 - A sample whose impedance cannot be formed (Γ = 1, an ideal open, or one so close to it
   that the impedance overflows) is dropped. Every trace breaks there instead of joining
-  across it, and **Info…** counts the dropped samples.
+  across it, and **Info…** counts the dropped samples. A sample left alone between two
+  dropped ones still shows, as a marker of its own.
 - On the Smith chart it is a dash-dot trace of its own colour across the whole file (or
   the chosen range), even outside the model's frequencies, named in the legend by its file
   name. A diamond marks the measured sample that stands for **At:**, and the readout adds its
@@ -1097,10 +1098,11 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   never interpolated.
 - The SWR plot draws its SWR, and the impedance plot its R and X, for the current Z0, in the
   same style, within the model's frequency range only, so a wide analyzer sweep never
-  squashes the model's curve. Their legends have one entry for it, with the file name:
-  **click it to hide or show the file**.
-- **Measured ▾ → Show** (ticked) hides or shows it on every plot at once; the legend entry
-  then reads "(hidden)".
+  squashes the model's curve. The SWR plot's legend has one entry for it, with the file
+  name; the impedance plot's has two, "irl.s1p R" (dash-dot, like the trace) and
+  "irl.s1p X" (dotted). **Click any of them to hide or show the file**.
+- **Measured ▾ → Show** (ticked) hides or shows it on every plot at once; the legend entries
+  then read "(hidden)".
 - **Measured ▾ → Info…** opens a small window, which you can leave open beside the plot,
   with the file's name and folder, its frequency range, how many samples it has and how many
   were dropped, its format and Z0, where it was measured, and whether it is shown as measured

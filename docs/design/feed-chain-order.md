@@ -952,10 +952,12 @@ too, where users did not know it was there and could not hide it. Now:
   results column's thumbnail is a compact `SweepPlotsView` whose heading, and so its menu, is
   never shown.
 - The impedance plot now draws the file's R (left axis, dash-dot) and X (right axis,
-  dash-dot-dot) within the model's frequencies, as the SWR plot draws its SWR.
-- `SweepPlotWidget` gives the measured file one legend entry (`MeasuredLegend`), whatever
-  series it has: the file name, "(hidden)" and faded when hidden. A click on it calls back
-  to toggle Show; the series themselves have no entry of their own.
+  dotted) within the model's frequencies, as the SWR plot draws its SWR.
+- `SweepPlotWidget` gives the measured file its legend entries (`MeasuredLegend`, one per
+  measured trace, each with its pen style): one on the SWR plot, the file name; two on the
+  impedance plot, "<file> R" and "<file> X", each with the estimate suffix when it applies;
+  "(hidden)" and faded when hidden. A click on any of them calls back to toggle Show; the
+  series themselves have no entry of their own.
 - File → Load Measurement… calls `ResultsController::chooseMeasured(window)`.
 - Loading a file shows it (Show on), whatever the last one was.
 
@@ -1014,7 +1016,9 @@ and in `layoutChart`'s template lines (which also hold the note and warning line
 - (a) `measuredImpedances(file, &dropped)` counts the samples with no finite impedance and
   marks the next kept one `gapBefore` (not the first kept one). `SmithPoint::breakBefore`
   and `PlotSeries::breaksBefore` break the Smith and sweep traces there; a sample the planes
-  cannot move breaks them too. `drawLonePoints` treats a break as no neighbour.
+  cannot move breaks them too. `drawLonePoints`, on the sweep plots and the Smith chart,
+  splits each trace into its connected pieces and marks every piece of one point, so a
+  sample alone between two dropped ones is drawn, on screen and in an exported image.
 - (b) `analysis::finiteImpedance` guards `impedanceFromReflection` (Γ a hair from 1
   overflows) and `FeedPlanes::model`/`measured`, so no renderer is given inf or NaN.
 - (c) "Measured at": loading a file, or replacing one, keeps the session's choice and saves

@@ -888,43 +888,52 @@ void SmithChartWidget::drawEnds(QPainter& painter, const SmithTrace& trace,
     painter.setFont(font());
 }
 
-// A trace with one drawable point has no line: it gets a marker of its own, a dot for the
-// model, a hollow diamond for the overlay and a filled one for the measured file.
+// A piece of a trace with one drawable point has no line: it gets a marker of its own, a dot
+// for the model, a hollow diamond for the overlay and a filled one for the measured file. The
+// pieces are drawTrace's: a trace is cut at a point it cannot place and, for a measured file,
+// where samples were dropped (breakBefore), so a sample left alone between two gaps is still
+// drawn, as on the sweep plots.
 void SmithChartWidget::drawLonePoints(QPainter& painter)
 {
     auto model = 0;
     auto reference = 0;
     auto measured = 0;
+    QVariantList measuredPositions;
     for (const auto& trace : shown_) {
-        std::optional<QPointF> lone;
-        auto drawable = 0;
+        // Each piece's drawable points: one alone is a lone point.
+        std::vector<std::vector<QPointF>> pieces(1);
         for (const auto& point : trace.points) {
-            if (const auto at = place(point)) {
-                lone = at;
-                if (++drawable > 1) break;
+            const auto at = place(point);
+            if (!at || point.breakBefore) {
+                if (!pieces.back().empty()) pieces.emplace_back();
             }
+            if (at) pieces.back().push_back(*at);
         }
-        if (drawable != 1) continue;
-        const auto at = *lone;
-        if (trace.reference || trace.measured) {
-            auto color = trace.color;
-            if (trace.reference) color.setAlpha(170);
-            painter.setPen(trace.reference ? QPen(color, 2)
-                                           : QPen(palette().color(QPalette::Base), 1.5));
-            painter.setBrush(trace.reference ? QBrush(Qt::NoBrush) : QBrush(color));
-            painter.drawPolygon(QPolygonF{at + QPointF(0, -6.5), at + QPointF(6.5, 0),
-                at + QPointF(0, 6.5), at + QPointF(-6.5, 0)});
-            ++(trace.reference ? reference : measured);
-            continue;
+        for (const auto& piece : pieces) {
+            if (piece.size() != 1) continue;
+            const auto at = piece.front();
+            if (trace.reference || trace.measured) {
+                auto color = trace.color;
+                if (trace.reference) color.setAlpha(170);
+                painter.setPen(trace.reference ? QPen(color, 2)
+                                               : QPen(palette().color(QPalette::Base), 1.5));
+                painter.setBrush(trace.reference ? QBrush(Qt::NoBrush) : QBrush(color));
+                painter.drawPolygon(QPolygonF{at + QPointF(0, -6.5), at + QPointF(6.5, 0),
+                    at + QPointF(0, 6.5), at + QPointF(-6.5, 0)});
+                if (trace.measured) measuredPositions.push_back(at);
+                ++(trace.reference ? reference : measured);
+                continue;
+            }
+            painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
+            painter.setBrush(trace.color);
+            painter.drawEllipse(at, 5.0, 5.0);
+            ++model;
         }
-        painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
-        painter.setBrush(trace.color);
-        painter.drawEllipse(at, 5.0, 5.0);
-        ++model;
     }
     setProperty("loneMarkerCount", model);
     setProperty("loneReferenceMarkerCount", reference);
     setProperty("loneMeasuredMarkerCount", measured);
+    setProperty("loneMeasuredMarkerPositions", measuredPositions);
 }
 
 // The measured sample nearest the selected frequency, from the whole file, so the readout
