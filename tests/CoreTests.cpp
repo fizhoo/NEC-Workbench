@@ -7218,8 +7218,11 @@ void testMeasuredSamples()
     const auto parse = parseTouchstoneS1p("# MHz S RI R 50\n14.0 0 0\n14.1 0.1 0\n14.2 1 0\n"
                                           "14.3 0 0.1\n14.4 0 0\n");
     auto dropped = -1;
-    const auto points = parse.file ? measuredImpedances(*parse.file, &dropped)
+    std::vector<double> droppedMHz;
+    const auto points = parse.file ? measuredImpedances(*parse.file, &dropped, &droppedMHz)
                                    : std::vector<MeasuredImpedance>{};
+    expect(droppedMHz.size() == 1 && close(droppedMHz.front(), 14.2),
+        "Measured: a dropped sample's frequency is kept as a hole");
     expect(points.size() == 4 && dropped == 1 && !points[0].gapBefore && !points[1].gapBefore
             && points[2].gapBefore && close(points[2].frequencyMHz, 14.3) && !points[3].gapBefore,
         "Measured: a dropped sample is counted and the trace breaks after it");
@@ -7256,6 +7259,22 @@ void testMeasuredSamples()
     const auto above = near(14.6);
     expect(below.index == 0u && !below.covered && above.index == 3u && !above.covered,
         "Measured: outside the file nothing is covered");
+    // A dropped sample is a hole the valid ones' spacing counts: 14.0 and 14.2 with an ideal
+    // open at 14.1 cover 14.0–14.05 and 14.15–14.2, nothing nearer the open.
+    const std::vector<double> ends{14.0, 14.2};
+    const std::vector<double> openMHz{14.1};
+    const auto around = [&ends, &openMHz](double at) {
+        return measuredSampleNear(ends.size(),
+            [&ends](std::size_t index) { return ends[index]; }, at, openMHz);
+    };
+    expect(!around(14.1).covered && !around(14.07).covered && !around(14.13).covered,
+        "Measured: nearer a dropped sample than a valid one has no measurement");
+    expect(around(14.0).covered && around(14.2).covered && around(14.05).covered
+            && around(14.15).covered && close(around(14.04).deltaMHz, 0.04),
+        "Measured: within half the spacing to a dropped neighbour the sample stands");
+    const auto ignoredHoles = measuredSampleNear(ends.size(),
+        [&ends](std::size_t index) { return ends[index]; }, 14.1);
+    expect(ignoredHoles.covered, "Measured: with no holes given the old rule holds");
     const std::vector<double> one{14.1};
     const auto lone = [&one](double at) {
         return measuredSampleNear(1, [&one](std::size_t index) { return one[index]; }, at);

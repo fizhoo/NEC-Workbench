@@ -654,6 +654,7 @@ void SmithChartView::refreshChart()
             const auto at = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
                 point.impedance);
             if (!at) {
+                trace.holesMHz.push_back(point.frequencyMHz);
                 gap = true;
                 continue;
             }
@@ -662,6 +663,9 @@ void SmithChartView::refreshChart()
             trace.points.push_back(shown);
             gap = false;
         }
+        trace.holesMHz.insert(trace.holesMHz.end(), data.droppedFrequenciesMHz.begin(),
+            data.droppedFrequenciesMHz.end());
+        std::ranges::sort(trace.holesMHz);
         traces.push_back(std::move(trace));
     }
     chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_,

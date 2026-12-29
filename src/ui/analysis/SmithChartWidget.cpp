@@ -938,8 +938,8 @@ void SmithChartWidget::drawLonePoints(QPainter& painter)
 
 // The measured sample nearest the selected frequency, from the whole file, so the readout
 // follows At: outside the range too; null when no sample stands for At: (outside the file, or
-// farther from the nearest sample than half the sample spacing there: analysis::
-// measuredSampleNear). No interpolation: the sample's own values, with the gap to At:.
+// farther from the nearest sample than half the sample spacing there, dropped samples counting
+// as neighbours: analysis::measuredSampleNear). No interpolation: the sample's own values, with the gap to At:.
 auto SmithChartWidget::nearestMeasured(const SmithTrace& trace, double* deltaMHz,
     bool* covered) const -> const SmithPoint*
 {
@@ -948,7 +948,7 @@ auto SmithChartWidget::nearestMeasured(const SmithTrace& trace, double* deltaMHz
         return nullptr;
     const auto near = analysis::measuredSampleNear(trace.points.size(),
         [&trace](std::size_t index) { return trace.points[index].frequencyMHz; },
-        selectedFrequencyMHz_);
+        selectedFrequencyMHz_, trace.holesMHz);
     if (deltaMHz) *deltaMHz = near.deltaMHz;
     if (covered) *covered = near.covered;
     if (!near.index || !near.covered) return nullptr;

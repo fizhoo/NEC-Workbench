@@ -49,9 +49,10 @@ struct MeasuredImpedance {
 
 // Each point's impedance, from S11 and the file's reference, so it can be drawn against any
 // Z0. A point whose impedance is not finite (Γ = 1 exactly, an ideal open, or one that
-// overflows) is left out, counted in dropped, and the next point kept is marked gapBefore.
-[[nodiscard]] auto measuredImpedances(const TouchstoneFile& file, int* dropped = nullptr)
-    -> std::vector<MeasuredImpedance>;
+// overflows) is left out, counted in dropped, its frequency added to droppedMHz (ascending),
+// and the next point kept is marked gapBefore.
+[[nodiscard]] auto measuredImpedances(const TouchstoneFile& file, int* dropped = nullptr,
+    std::vector<double>* droppedMHz = nullptr) -> std::vector<MeasuredImpedance>;
 
 // The sample a readout at one frequency may show, from samples in ascending frequency.
 struct MeasuredSampleNear {
@@ -59,14 +60,18 @@ struct MeasuredSampleNear {
     std::optional<std::size_t> index{};
     // The frequency asked for less the nearest sample's (At: − sample), in MHz.
     double deltaMHz{};
-    // Whether the sample stands for that frequency: it lies within the file's range and no
-    // farther from the sample than half the sample spacing there, the smaller of the gaps to
-    // the sample's neighbours. In an even sweep that holds everywhere in range; across a hole
-    // (dropped samples, a sparse stretch) its middle is not covered. A file of one sample covers
-    // only its own frequency.
+    // Whether the sample stands for that frequency: it lies within the range of the samples
+    // and no farther from the sample than half the sample spacing there, the smaller of the
+    // gaps to the sample's neighbours in the file. Those neighbours include the holes: samples
+    // of the file that are not among these (dropped, or not shown), so a frequency nearer a
+    // hole than any sample has no measurement. In an even sweep with no holes that holds
+    // everywhere in range; across a sparse stretch its middle is not covered. A file of one
+    // sample covers only its own frequency.
     bool covered{};
 };
+// holesMHz: the frequencies of the file's samples that are not among these, ascending.
 [[nodiscard]] auto measuredSampleNear(std::size_t count,
-    const std::function<double(std::size_t)>& frequencyMHz, double atMHz) -> MeasuredSampleNear;
+    const std::function<double(std::size_t)>& frequencyMHz, double atMHz,
+    const std::vector<double>& holesMHz = {}) -> MeasuredSampleNear;
 
 }

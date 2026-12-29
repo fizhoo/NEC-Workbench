@@ -31,6 +31,8 @@ struct MeasuredData {
     std::vector<analysis::MeasuredImpedance> points;
     // Samples left out because their impedance is not finite (Γ = 1, an ideal open).
     int droppedCount{};
+    // Their frequencies, ascending: holes in the file, which no sample covers in a readout.
+    std::vector<double> droppedFrequenciesMHz{};
 
     // Reads and parses the file; nothing, with the reason in error, when it is refused.
     static auto load(const QString& path, QString& error) -> Pointer;

@@ -128,7 +128,8 @@ state while another is shown. The collapsible results column is on the right. Th
   it and turns S11 into impedances with the file's reference, dropping (and counting) samples
   with no finite impedance and marking where the trace breaks (`gapBefore`); its
   `measuredSampleNear` decides which sample, if any, stands for At: (inside the file and
-  within half the local sample spacing; no interpolation). `ui/analysis/MeasuredData` loads
+  within half the local sample spacing, dropped samples counting as neighbours; no
+  interpolation). `ui/analysis/MeasuredData` loads
   it and remembers it per saved model in the settings, with where it was measured and the feed
   system recorded with it (`nec::feedChainFingerprint`: canonical lines in electrical order and
   their hash, kept for alpha.8's measured-through network; only the hash is compared now).

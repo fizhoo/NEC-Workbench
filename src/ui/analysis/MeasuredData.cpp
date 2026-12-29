@@ -56,7 +56,8 @@ auto MeasuredData::load(const QString& path, QString& error) -> Pointer
     data->referenceImpedanceOhms = parse.file->referenceImpedanceOhms;
     data->frequencyUnit = QString::fromStdString(parse.file->frequencyUnit);
     data->format = QString::fromStdString(parse.file->format);
-    data->points = analysis::measuredImpedances(*parse.file, &data->droppedCount);
+    data->points = analysis::measuredImpedances(*parse.file, &data->droppedCount,
+        &data->droppedFrequenciesMHz);
     if (data->points.empty()) {
         error = QObject::tr("No point in the file has a finite impedance.");
         return nullptr;

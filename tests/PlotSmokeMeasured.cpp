@@ -631,6 +631,25 @@ auto lonePieces(QApplication& application) -> int
         check("marker in the export",
             isMeasured(exported.pixelColor((position.toPointF() * ratio).toPoint())));
     }
+
+    // The dropped sample is a hole: At: on it, or nearer it than a valid sample, has no
+    // measurement; At: on either valid sample is measured, with no Δ.
+    const auto readout = [&host] { return host.smith("readout").toString(); };
+    host.results.setFrequency(14.1);
+    check("no measurement at the open", readout().contains(
+        QStringLiteral("lone.s1p · no measurement at 14.100 MHz"))
+            && std::isnan(host.smith("measuredMarkerFrequencyMHz").toDouble()));
+    host.results.setFrequency(14.07);
+    check("no measurement nearer the open", readout().contains(
+        QStringLiteral("lone.s1p · no measurement at 14.070 MHz")));
+    for (const auto at : {14.0, 14.2}) {
+        host.results.setFrequency(at);
+        const auto text = readout();
+        check("measured on a valid sample", text.contains(QStringLiteral("lone.s1p · measured %1 MHz")
+                    .arg(at, 0, 'f', 3))
+                && !text.contains(QStringLiteral("lone.s1p · measured %1 MHz · Δ").arg(at, 0, 'f', 3))
+                && std::abs(host.smith("measuredMarkerFrequencyMHz").toDouble() - at) < 1e-9);
+    }
     QSettings{}.remove(QStringLiteral("results"));
     return check.result(__FILE__, __LINE__);
 }

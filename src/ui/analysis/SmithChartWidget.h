@@ -44,6 +44,10 @@ struct SmithTrace {
     QString note{};
     QString warning{};
     QString warningToolTip{};
+    // The measured file's: frequencies of its samples not on the trace (dropped, or not moved
+    // through the feed system), ascending. A readout nearer one of them than a sample has no
+    // measurement.
+    std::vector<double> holesMHz{};
 };
 
 struct SmithLivePoint {

@@ -996,13 +996,19 @@ Only the hash is compared in this PR; the lines are kept for alpha.8.
 
 ### 19.4 The readout's frequency
 
-`analysis::measuredSampleNear(count, frequency(i), at)`: the nearest sample by bisection (a
-tie goes to the lower one), the gap At: − sample, and whether it **covers** At:. Rule: At: is
-covered when it is inside [first, last] and no farther from the nearest sample than half the
-smaller of the gaps between that sample and its neighbours (a 1e-9 relative tolerance);
+`analysis::measuredSampleNear(count, frequency(i), at, holes)`: the nearest sample by
+bisection (a tie goes to the lower one), the gap At: − sample, and whether it **covers** At:.
+Rule: At: is covered when it is inside [first, last] and no farther from the nearest sample
+than half the smaller of the gaps between that sample and its neighbours in the original file
+(a 1e-9 relative tolerance). The neighbours include the **holes**: the frequencies of the
+file's samples that are not on the trace, dropped (`MeasuredData::droppedFrequenciesMHz`, from
+`measuredImpedances`) or not moved through the feed system (`SmithTrace::holesMHz`). So any
+At: nearer a dropped sample than a valid one reads "no measurement"; a file with nothing
+dropped keeps the plain rule;
 exactly on a sample is always covered, so a one-sample file covers its own frequency only. In
 an even sweep every frequency in range is covered (the bracketing interval is the spacing).
-Across a hole, left by dropped samples or a sparse stretch, the middle is not, which is where
+Around a dropped sample nothing nearer it than a valid sample is covered, and across a sparse
+stretch the middle is not, which is where
 the readout would otherwise show a far-away sample as if it were At:. No interpolation.
 
 The readout shows "file · measured 14.205 MHz · Δ +5 kHz" (Δ only when not zero;

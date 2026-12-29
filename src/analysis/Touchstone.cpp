@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numbers>
 
@@ -164,9 +165,10 @@ auto parseTouchstoneS1p(std::string_view text) -> TouchstoneParse
     return {std::move(file), {}};
 }
 
-auto measuredImpedances(const TouchstoneFile& file, int* dropped)
+auto measuredImpedances(const TouchstoneFile& file, int* dropped, std::vector<double>* droppedMHz)
     -> std::vector<MeasuredImpedance>
 {
+    if (droppedMHz) droppedMHz->clear();
     std::vector<MeasuredImpedance> result;
     auto skipped = 0;
     auto gap = false;
@@ -175,6 +177,7 @@ auto measuredImpedances(const TouchstoneFile& file, int* dropped)
             file.referenceImpedanceOhms);
         if (!impedance || !finite(*impedance)) {
             ++skipped;
+            if (droppedMHz) droppedMHz->push_back(point.frequencyMHz);
             gap = true;
             continue;
         }
@@ -187,7 +190,7 @@ auto measuredImpedances(const TouchstoneFile& file, int* dropped)
 }
 
 auto measuredSampleNear(std::size_t count, const std::function<double(std::size_t)>& frequencyMHz,
-    double atMHz) -> MeasuredSampleNear
+    double atMHz, const std::vector<double>& holesMHz) -> MeasuredSampleNear
 {
     MeasuredSampleNear result;
     if (count == 0 || !std::isfinite(atMHz)) return result;
@@ -217,6 +220,11 @@ auto measuredSampleNear(std::size_t count, const std::function<double(std::size_
     auto spacing = std::numeric_limits<double>::infinity();
     if (nearest > 0) spacing = std::min(spacing, sample - frequencyMHz(nearest - 1));
     if (nearest + 1 < count) spacing = std::min(spacing, frequencyMHz(nearest + 1) - sample);
+    // The holes either side of the sample are its neighbours too: the file's own spacing.
+    const auto above = std::ranges::upper_bound(holesMHz, sample);
+    if (above != holesMHz.end()) spacing = std::min(spacing, *above - sample);
+    const auto below = std::ranges::lower_bound(holesMHz, sample);
+    if (below != holesMHz.begin()) spacing = std::min(spacing, sample - *std::prev(below));
     result.covered = std::isfinite(spacing) && distance <= spacing / 2.0 + tolerance;
     return result;
 }

@@ -1093,8 +1093,11 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
   stands for **At:** when **At:** is inside the file's range and no farther from the sample
   than half the spacing between samples there (the smaller of the gaps to its two
-  neighbours). In an evenly spaced sweep that is everywhere in the file; where samples were
-  dropped, or the sweep is sparse, the middle of the hole has no measurement. Values are
+  neighbours in the file, dropped samples included). In an evenly spaced sweep with nothing
+  dropped that is everywhere in the file. A dropped sample is a hole: **At:** on it, or
+  nearer it than a valid sample, has no measurement (14.0, an ideal open at 14.1 and 14.2:
+  "no measurement at 14.100 MHz"). Where the sweep is sparse, the middle of the stretch has
+  no measurement too. Values are
   never interpolated.
 - The SWR plot draws its SWR, and the impedance plot its R and X, for the current Z0, in the
   same style, within the model's frequency range only, so a wide analyzer sweep never
