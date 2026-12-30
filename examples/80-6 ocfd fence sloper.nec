@@ -1,0 +1,44 @@
+CM Palomar Engineers 80-6 OCF dipole, sloping / bent installation, apex about 39.5 ft
+CM N0KTB's real installation (along a fence). examples/80-6 ocfd measured.s1p is an
+CM analyzer measurement of this antenna, taken at the radio end of the feed system below.
+CM Wire lengths are the published 95 ft (long side) and 40 ft (short side).
+CM
+CM   Feedpoint at X=0, Y=0. Short leg goes toward -X, long leg toward +X.
+CM
+CM   Short leg  40 ft straight, ending SHORT_RUN ft out from the feed and
+CM              SHORT_END ft above ground (both measured on site)
+CM   Feed height HGT_FT is worked out from those: 10 + sqr(40^2-27^2) = 39.5 ft
+CM   Long leg   first LONG1_FT sloping down LONG1_DEG, then a 90 degree right
+CM              turn (seen from above, walking away from the feed = toward -Y),
+CM              then the rest of the 95 ft sloping down to END_FT above ground
+CM
+CM   Wire 1 = long leg, first part (feed is on segment 1, at the apex)
+CM   Wire 2 = long leg after the turn        Wire 3 = short leg
+CM
+CM   Everything below the first SY block is worked out from it, so changing a
+CM   measurement keeps the wire lengths the same.
+CM   Average ground (dielectric 13, 0.005 S/m), #14 copper wire.
+CM   The wire's insulation is not modelled; the real antenna will resonate
+CM   a little lower than this shows.
+CM
+CM Feed system for NEC Workbench (4:1 balun at the feedpoint, then 100 ft of
+CM RG-8X to the radio, with its real loss and velocity factor):
+CM NECWB feed line RG-8X length=100ft
+CM NECWB match feedpoint balun 4:1
+CE
+SY LONG_FT=95, SHORT_FT=40, SHORT_RUN=27, SHORT_END=10
+SY HGT_FT=SHORT_END+sqr(SHORT_FT^2-SHORT_RUN^2)
+SY LONG1_FT=30, LONG1_DEG=40, END_FT=8
+SY FT=0.3048, RAD=0.000814
+SY TX=LONG1_FT*cos(LONG1_DEG), TZ=HGT_FT-LONG1_FT*sin(LONG1_DEG)
+SY REST=LONG_FT-LONG1_FT, RUN=sqr(REST^2-(TZ-END_FT)^2)
+GW 1 33 0 0 HGT_FT*FT TX*FT 0 TZ*FT RAD
+GW 2 72 TX*FT 0 TZ*FT TX*FT -RUN*FT END_FT*FT RAD
+GW 3 44 0 0 HGT_FT*FT -SHORT_RUN*FT 0 SHORT_END*FT RAD
+GE 1
+GN 2 0 0 0 13 0.005
+LD 5 0 0 0 5.8E7
+EX 0 1 1 0 1 0
+FR 0 506 0 0 3.5 0.1
+XQ 0
+EN

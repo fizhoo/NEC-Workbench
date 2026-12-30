@@ -107,7 +107,7 @@ jobs:
             Copy-Item README.md package/
             Copy-Item engines-bin/THIRD_PARTY_LICENSES.txt package/
             Copy-Item engines-bin/nec2c.exe, engines-bin/nec2c-build.txt, engines-bin/onec.exe, engines-bin/onec-build.txt package/solvers/
-            Copy-Item stage/share/nec-workbench/examples/*.nec package/examples/
+            Copy-Item stage/share/nec-workbench/examples/*.nec, stage/share/nec-workbench/examples/*.s1p package/examples/
             Copy-Item stage/share/nec-workbench/doc/*.md package/doc/
             windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler package/nec-workbench.exe
             # The cl.exe CMake found, whose toolset's redistributable and dumpbin are used.
@@ -167,7 +167,7 @@ jobs:
           foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "solvers/onec.exe", "solvers/onec-build.txt", "Qt6Svg.dll", "iconengines/qsvgicon.dll", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
             if (-not (Test-Path (Join-Path $check $file))) { throw "$file is missing" }
           }
-          $tracked = (git -c core.quotePath=off ls-files "examples/*.nec" | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object) -join "|"
+          $tracked = (git -c core.quotePath=off ls-files "examples/*.nec" "examples/*.s1p" | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object) -join "|"
           $shipped = (Get-ChildItem (Join-Path $check "examples") -File | ForEach-Object Name | Sort-Object) -join "|"
           if ($tracked -ne $shipped) { throw "examples/ holds $shipped, not $tracked" }
           # The executable's version resource, from the CMake version.

@@ -229,3 +229,22 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: #e9eff4; bord
 .credits { list-style: none; margin: 0; padding: 0; max-width: var(--measure); }
 .credits li { margin: 0 0 .9rem; padding-left: 1.1rem; border-left: 3px solid var(--grid-major); }
 .credits li:first-child { border-left-color: var(--wire); }
+
+/* Download: the file name under each button, the SmartScreen note, the community links */
+.download .file { font-family: var(--mono); font-size: .8rem; color: var(--ink-soft); margin: .45rem 0 1rem; overflow-wrap: anywhere; }
+.smartscreen { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 1rem; align-items: start; margin: 0 0 .7rem; padding: .9rem; background: var(--paper); border-radius: 4px; }
+.smartscreen figure { margin: 0; }
+.smartscreen img { border: 1px solid var(--grid-major); border-radius: 3px; background: var(--white); }
+.smartscreen p { margin: 0; font-size: .95rem; }
+.fine code { overflow-wrap: anywhere; }
+.band.statement .actions.community { margin: 1.6rem 0 0; }
+@media (max-width: 520px) {
+  .smartscreen { grid-template-columns: 1fr; }
+  .smartscreen figure { max-width: 260px; }
+  .site-nav { gap: .5rem 1rem; }
+  .actions .button { width: 100%; text-align: center; }
+}
+.band.statement .button { color: var(--ink); border-color: var(--white); }
+.band.statement .button:hover { background: var(--wire); border-color: var(--wire); color: var(--white); }
+@media (max-width: 900px) { .opt-detail { grid-template-columns: 1fr; } }
+.shot .caption-note { margin: .6rem 0 0; font-size: .92rem; color: var(--ink-soft); max-width: var(--measure); }

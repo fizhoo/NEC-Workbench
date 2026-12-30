@@ -34,23 +34,25 @@ runs every engine as a separate program, and can use others the user installs.
   metadata, editable run notes, read-only historical Run Review, and Open Run Folder
 - Impedance/SWR and 2D/3D radiation inspection, and a Smith chart of the feedpoint
   impedance with the selected frequency, live points and the historical overlay
-- A measured `.s1p` file over the model: whole on the Smith chart, as SWR on the SWR
-  plots within the model's frequencies, remembered for each saved model
+- A measured `.s1p` file over the model: whole on the Smith chart, as SWR and R/X on the
+  SWR and impedance plots within the model's frequencies, with one shared Measured ▾ menu
+  and an Info… window, remembered for each saved model
 - A feed system between the feedpoint and the radio (a balun or unun at either end of the
   line, and a lossy line from presets or datasheet figures), saved in the deck as
   `CM NECWB` lines and worked out after the solve; the Smith chart and SWR plots show
   either plane, the results column the SWR at the radio, and a measured file is compared
   at the same plane, moved through the feed system from where it was measured
 - A matching network in the feed system (series and shunt L and C with Q, resistors, a
-  transformer, series lines and open or short stubs, at the feedpoint or the radio end),
-  each part's path drawn on the Smith chart at the selected frequency and its value
-  draggable there, live without a new solve
+  transformer, series lines and open or short stubs, at the feedpoint end, the radio end
+  or anywhere along the line), each part's path drawn and labelled on the Smith chart at
+  the selected frequency, its value and position draggable there, live without a new
+  solve, with a parts strip under the chart
 - Currents on a 2D view of the antenna as magnitude, feed-relative phase, or an
   animated RF cycle, with a common straight-wire direction, along-wire plots, and a
   segment table; the 2D and 3D geometry views and the 3D pattern colour the wires by
   current
-- One labeled historical overlay selected from Run History and shown independently
-  in compatible impedance/SWR and radiation views
+- One labeled compared run (Compare with run…) shown independently in compatible
+  impedance/SWR, Smith chart and radiation views
 - Static adequacy checks, Average Gain Test, and segmentation convergence
 
 ### Optimization
@@ -95,8 +97,17 @@ examples and makes frequency stepping go up on Up and wheel-up in every frequenc
 `v0.1.0-alpha.6` puts File → Open Example… in the menu, opening the shipped examples as
 untitled copies, and adds 4nec2's math functions and a built-in `pi` to `SY` expressions.
 
+`v0.1.0-alpha.7` adds the Smith chart with a band filter and zoom, measured `.s1p` files on
+the Smith chart and the SWR and impedance plots, and a feed system between the feedpoint
+and the radio (balun, lossy feed line and matching parts placed anywhere along it), shown
+at the antenna or the radio and dragged on the Smith chart to match. It bundles OpenNEC
+2.5.1 and ships a real measurement of an 80–6 m OCF dipole as an example.
+
 Next steps:
 
+- Alpha 8: matching the real measured antenna, starting from its `.s1p` rather than the model
+- Automatic L, Pi and T network and stub matching for a chosen frequency
+- A network optimizer that tunes the matching parts across several bands
 - Optionally, exporting the feed system and matching network as NEC `TL`/`NT` cards (a
   lossless approximation) for other NEC programs
 - An engine adapter layer, so each engine's command, input, capabilities and model

@@ -21,7 +21,7 @@ cd ~
 git clone https://github.com/fizhoo/NEC-Workbench.git
 cd ~/NEC-Workbench
 
-python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.6 \
+python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.7 \
     --out ~/necworkbench-public --site-url https://necworkbench.fizhoo.com
 
 sudo mkdir -p /var/www/necworkbench
@@ -42,18 +42,25 @@ on its own.
 
 ```sh
 cd ~/NEC-Workbench && git pull
-python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.6 \
+python3 site/build.py --repo ~/NEC-Workbench --version 0.1.0-alpha.7 \
     --out ~/necworkbench-public --site-url https://necworkbench.fizhoo.com
 sudo rsync -a --delete ~/necworkbench-public/ /var/www/necworkbench/
 ```
 
 `--version` is shown on the pages, and the download buttons go to that release on
 GitHub, so build with a version that has been released. To make the online docs match a
-release exactly, check out its tag (`git checkout v0.1.0-alpha.6`) before building, and
+release exactly, check out its tag (`git checkout v0.1.0-alpha.7`) before building, and
 `git checkout main` afterwards.
 
-New screenshots are optional: replace the files in `site/assets/img/` with the same
-names and rebuild.
+Screenshots: the home page's are in `site/assets/img/`, and the doc pages show the
+user guide's own from `docs/images/`, which the build copies. Replace a file with the same
+name and rebuild; `build.py` warns about any image a page shows that isn't there.
+`docs/screenshots-alpha7.md` lists every shot, its size and how to set it up.
+
+The download buttons go straight to the release's files
+(`releases/download/v<version>/NEC-Workbench-<version>-windows-x64.zip` and
+`-x86_64.AppImage`, as the release workflow names them), so they work once that release is
+published.
 
 ## Licences
 

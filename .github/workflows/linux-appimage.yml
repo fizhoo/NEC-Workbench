@@ -141,7 +141,7 @@ jobs:
           # Qt SVG and its icon engine, which draws the SVG toolbar and tree icons.
           test -f squashfs-root/usr/plugins/iconengines/libqsvgicon.so
           ls squashfs-root/usr/lib/libQt6Svg.so.6
-          diff <(git -C "$GITHUB_WORKSPACE" -c core.quotePath=off ls-files 'examples/*.nec' | sed 's|^examples/||' | sort) \
+          diff <(git -C "$GITHUB_WORKSPACE" -c core.quotePath=off ls-files 'examples/*.nec' 'examples/*.s1p' | sed 's|^examples/||' | sort) \
             <(ls squashfs-root/usr/share/nec-workbench/examples | sort)
           diff <(printf '%s\n' nec-card-support.md nec-validation-reference.md user-guide.md) \
             <(ls squashfs-root/usr/share/nec-workbench/doc | sort)

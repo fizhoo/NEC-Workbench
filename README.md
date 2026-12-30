@@ -5,24 +5,37 @@ checking, running, and optimizing NEC antenna models. It comes with two solvers,
 run as a separate program: `nec2c`, the default, and OpenNEC. It can also use your own
 build of either (such as an OpenNEC built with BLAS) or 4nec2 NEC2dXS.
 
+**[Website](https://necworkbench.fizhoo.com)** ·
+**[User guide](docs/user-guide.md)** ·
+**[Latest release](https://github.com/fizhoo/NEC-Workbench/releases/latest)** ·
+**[Report a bug or ask for a feature](https://github.com/fizhoo/NEC-Workbench/issues)**
+
+![NEC Workbench matching N0KTB's 80–6 m OCF fence sloper on 20 m: Show at: Radio at 14.200 MHz, a 4:1 balun and 100 ft of RG-8X with an open RG-8X stub 8.52 ft long at 16 ft, bringing the SWR at the radio from 2.718 to 1.025 with 1.44 dB chain loss. The dash-dot trace is the real antenna as measured today, without the stub (about 2.9 at the radio at 14.2 MHz): a measured file isn't moved through parts added later.](docs/images/hero-smith-match.png)
+
+*The fence sloper example matched with one stub (SWR at radio 2.718 → 1.025). The dash-dot
+trace is N0KTB's measurement of the real antenna as it is today, without the stub; matching
+the measured antenna itself comes in Alpha 8.*
+
 ## Highlights
 
-- Raw and structured NEC editing over one authoritative source document
-- One resizable main window with a model tree, variable sliders, and properties pane
-  beside the geometry editor (synchronized 2D/3D wire editing, selection, units, and
-  snapping), with the NEC Deck (raw source) shown in its place
-- Structured sources, grounds, loads, transmission lines, frequencies, and requests
-- External-solver execution with live status, durable run artifacts, run notes, and history
-- SWR, impedance, and interactive 2D/3D radiation results
-- Currents drawn on the antenna as magnitude, phase relative to the feed, or an
-  animated RF cycle, plus along-wire plots and a segment table
-- One main window: toolbar, model tree, geometry editor, and a results column with key
-  numbers and live thumbnails that open full views in the center
-- An optional labeled historical overlay for impedance, SWR, and radiation results
-- Static model checks, Average Gain Test, and segmentation convergence studies
-- `SY` parameterization plus sweep, adaptive, Nelder–Mead, and Differential
-  Evolution optimization with impedance and directional objectives
-- Read-only semantic display for supported generated geometry and surface cards
+- Edit wires, sources, loads and every NEC card in tables, in 2D and 3D views, or as the raw
+  deck; all three stay in step, and unsupported cards are kept as written
+- `SY` variables become sliders: drag one and the antenna moves, with a live solve at the
+  selected frequency
+- SWR, impedance, 2D and 3D radiation patterns, and currents on the antenna, with another
+  run drawn dashed behind for comparison (**Compare with run…**)
+- **Smith chart** of the feedpoint impedance, with a band filter, zoom and pan
+- **Feed system**: a balun, a lossy feed line (RG-58, RG-8X, RG-213, LMR, window line or
+  your own) and matching parts, seen at the antenna or at the radio (**Show at**), with the
+  chain loss
+- **Drag-to-match**: place L, C, R, transformers, series lines and stubs anywhere along the
+  line, then drag their value or position on the Smith chart and watch the SWR at the radio
+- **Measured overlay**: your analyzer's `.s1p` on the Smith chart and the SWR and impedance
+  plots, measured at the antenna or at the radio
+- Optimizer: parameter sweep, adaptive search, Nelder–Mead and Differential Evolution
+  over SWR, impedance, gain, F/B and F/R goals, with candidate review before applying
+- Model checks, Average Gain Test and segmentation convergence
+- nec2c and OpenNEC bundled; Windows and Linux packages with nothing else to install
 
 NEC Workbench preserves unsupported or unknown source lines rather than silently
 discarding them. See the [card support matrix](docs/nec-card-support.md) for the
@@ -41,7 +54,7 @@ Most individual controls also provide tooltips in the application.
 
 ## Examples
 
-The [examples](examples) folder contains ready-to-run decks, also shipped in both packages
+The [examples](examples) folder contains ready-to-run decks and a sample measurement, also shipped in both packages
 (**File → Open Example…** starts there; each opens as an untitled copy, so save it to a
 folder of your own to keep your changes), including:
 
@@ -59,8 +72,14 @@ folder of your own to keep your changes), including:
 - `80-40m-trap-dipole.nec` — one dipole for two bands with parallel L-C traps (`LD 1`)
 - `20m-loaded-mobile-whip.nec` and `20m-whip-with-l-network.nec` — a short base-loaded
   whip with coil and wire loss, then matched to 50 Ω with an L-network (`NT`)
-- `80-6 ocfd.nec` and the `geometry-*` decks — an off-center feed and generated
-  `GM`/`GR`/`GX` geometry
+- `80-6 ocfd.nec` — an 80–6 m off-center-fed dipole, flat at 35 ft over real ground
+- `80-6 ocfd fence sloper.nec` — N0KTB's real installation of that antenna, sloping along a
+  fence, with its real feed system (4:1 balun, 100 ft of RG-8X); the
+  [matching walkthrough](docs/user-guide.md#matching-on-the-smith-chart) uses it on 20 m
+- `80-6 ocfd measured.s1p` — N0KTB's analyzer measurement of the fence sloper, taken at the
+  radio end of its feed system (**Measured ▾ → Load…**; see
+  [Comparing with an analyzer measurement](docs/user-guide.md#comparing-with-an-analyzer-measurement))
+- the `geometry-*` decks — generated `GM`/`GR`/`GX` geometry
 
 ## Build
 
@@ -91,7 +110,7 @@ ctest --test-dir build --output-on-failure
 ## Install
 
 Download the package for your system from the repository's **Releases** page. The
-current release is `0.1.0-alpha.6`. There is nothing else to install: each package
+current release is `0.1.0-alpha.7`. There is nothing else to install: each package
 contains the Qt runtime, the examples and two engines built from pinned upstream commits
 in `packaging/engines`: `nec2c` 1.3.3, the default, and OpenNEC 2.5.1 (`onec`), built with
 its own matrix code (no BLAS, no OpenMP), so it needs nothing else either.
@@ -100,8 +119,11 @@ where to get its source) and every other bundled library. Each release also carr
 corresponding nec2c and OpenNEC sources, each of which rebuilds offline (see `BUILDING.txt`
 in it), and `SHA256SUMS.txt`.
 
-Package names carry the version, such as `NEC-Workbench-0.1.0-alpha.6-windows-x64.zip`
-and `NEC-Workbench-0.1.0-alpha.6-x86_64.AppImage`.
+Package names carry the version, such as `NEC-Workbench-0.1.0-alpha.7-windows-x64.zip`
+and `NEC-Workbench-0.1.0-alpha.7-x86_64.AppImage`.
+To check a download against `SHA256SUMS.txt`: on Windows,
+`certutil -hashfile NEC-Workbench-<version>-windows-x64.zip SHA256`, and compare with its
+line; on Linux, `sha256sum -c --ignore-missing SHA256SUMS.txt` in the download folder.
 
 - **Windows:** extract `NEC-Workbench-<version>-windows-x64.zip` and run `nec-workbench.exe`;
   the Visual C++ runtime it needs is included. Keep
@@ -115,8 +137,8 @@ and `NEC-Workbench-0.1.0-alpha.6-x86_64.AppImage`.
 - **Linux:** make `NEC-Workbench-<version>-x86_64.AppImage` executable and run it:
 
   ```sh
-  chmod +x NEC-Workbench-0.1.0-alpha.6-x86_64.AppImage
-  ./NEC-Workbench-0.1.0-alpha.6-x86_64.AppImage
+  chmod +x NEC-Workbench-0.1.0-alpha.7-x86_64.AppImage
+  ./NEC-Workbench-0.1.0-alpha.7-x86_64.AppImage
   ```
 
   Without FUSE, run it with `--appimage-extract-and-run`.
