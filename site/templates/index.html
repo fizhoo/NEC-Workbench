@@ -13,7 +13,7 @@
     <p class="note">Version {{version}}, an early test release: please send <a href="https://github.com/fizhoo/NEC-Workbench/issues">feedback</a>. Two NEC-2 solvers, nec2c and OpenNEC, and the example models come with it, so there is nothing else to install.</p>
 
     <figure class="shot">
-      <img src="assets/img/workbench.webp" width="1600" height="1000"
+      <img src="assets/img/workbench.webp" width="1600" height="861"
            alt="NEC Workbench showing a 2 m three-element Yagi: the model tree and variable sliders on the left, the wires coloured by current in the centre, and SWR, azimuth, elevation and current plots on the right.">
       <figcaption>
         <ul class="reading" aria-label="Results for the 2 m three-element Yagi example at 145.2 MHz">
@@ -47,7 +47,7 @@
     <p class="intro">Two solvers are included: nec2c, the default, and OpenNEC. Pick either from the list beside Run, or point Workbench at your own build, such as an OpenNEC compiled with BLAS for large models.</p>
 
     <div class="feature">
-      <figure><img class="native" src="assets/img/variables.webp" width="460" height="500" loading="lazy" alt="The model tree with frequency, wires, sources, ground and requests, and below it six variable sliders for a Yagi."></figure>
+      <figure><img class="native" src="assets/img/variables.webp" width="460" height="510" loading="lazy" alt="The model tree with frequency, wires, sources, ground and requests, and below it six variable sliders for a Yagi."></figure>
       <div>
         <h3>Tune with sliders</h3>
         <p>Give a length a name in the deck and it becomes a slider. Drag it and the wires move as you go; let go and the deck changes once, as one step you can undo.</p>
@@ -88,7 +88,7 @@
     <p class="intro">Tell Workbench what sits between the antenna and the radio: a balun, the coax and any matching parts. The Smith chart draws the whole feed system from the antenna to the radio, part by part. Grab a stub or a capacitor and drag it: the SWR at the radio and the power lost in the coax follow as you move, with no new run.</p>
 
     <figure class="shot">
-      <img src="assets/img/smith-match.webp" width="1600" height="1000" loading="lazy"
+      <img src="assets/img/smith-match.webp" width="1600" height="857" loading="lazy"
            alt="The Smith chart for an 80–6 m off-center-fed dipole on 20 m, shown at the radio: the path runs from the antenna through a 4:1 balun, along 100 ft of RG-8X and through an open stub to the centre of the chart, with the parts strip underneath and an analyzer measurement drawn dash-dot.">
       <figcaption>
         <ul class="reading" aria-label="Matching the 80–6 m OCF dipole example at 14.25 MHz">
@@ -101,7 +101,7 @@
     </figure>
 
     <div class="feature opt-detail">
-      <figure><img class="native" src="assets/img/feed-system.webp" width="460" height="640" loading="lazy" alt="The Feed page: a 4:1 balun at the feedpoint, 100 ft of RG-8X cut into two slices by an open stub 18 ft from the antenna, listed from ANTENNA to RADIO."></figure>
+      <figure><img class="native" src="assets/img/feed-system.webp" width="460" height="772" loading="lazy" alt="The Feed page: a 4:1 balun at the feedpoint, 100 ft of RG-8X cut into two slices by an open stub 18 ft from the antenna, listed from ANTENNA to RADIO."></figure>
       <div>
         <h3>Feed systems, with the loss</h3>
         <p>Pick a balun ratio, a coax from the list (RG-58, RG-8X, RG-213, LMR, window line) or your own, and its length. Add L, C, a transformer or stubs at either end or anywhere along the line.</p>
@@ -110,7 +110,7 @@
     </div>
 
     <div class="feature">
-      <figure><img src="assets/img/measured-overlay.webp" width="780" height="520" loading="lazy" alt="SWR from 3 to 30 MHz at the radio: the model as a solid line and an analyzer measurement of a similar antenna as a dash-dot line."></figure>
+      <figure><img src="assets/img/measured-overlay.webp" width="780" height="579" loading="lazy" alt="SWR from 3 to 30 MHz at the radio: the model as a solid line and an analyzer measurement of a similar antenna as a dash-dot line."></figure>
       <div>
         <h3>Your analyzer's measurement on top</h3>
         <p>Load a <code>.s1p</code> file from your VNA or antenna analyzer and it shows on the Smith chart, the SWR plot and the impedance plot, right over the model.</p>
@@ -203,7 +203,7 @@
         <a class="button primary" href="{{windows_url}}">Download for Windows</a>
         <p class="file">{{windows_file}}</p>
         <div class="smartscreen">
-          <figure><img src="assets/img/smartscreen.webp" width="600" height="560" loading="lazy" alt="The Windows SmartScreen window after clicking More info: “Windows protected your PC”, with the app name and a Run anyway button."></figure>
+          <figure><img src="assets/img/smartscreen.webp" width="528" height="502" loading="lazy" alt="The Windows SmartScreen window after clicking More info: “Windows protected your PC”, with the app name and a Run anyway button."></figure>
           <p><strong>Windows may warn you the first time.</strong> The app isn't code-signed yet, so SmartScreen may say "Windows protected your PC". Click <strong>More info</strong>, then <strong>Run anyway</strong>. The source is <a href="https://github.com/fizhoo/NEC-Workbench">public on GitHub</a> if you'd like to see what you're running.</p>
         </div>
       </div>
