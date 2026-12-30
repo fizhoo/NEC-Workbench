@@ -1,8 +1,8 @@
 ! Real measurement by N0KTB at the radio end (analyzer where the rig connects):
-! 80-6 m OCF dipole through a 4:1 current balun and 100 ft of RG-8X.
-! The bundled "80-6 ocfd.nec" model is similar but not identical, so expect differences.
-! Compare at Show at: Radio with the feed system set to a 4:1 balun and 100 ft of RG-8X,
-! and set Measured at the radio.
+! 80-6 m OCF dipole installed as a sloper along a fence, through a 4:1 current balun
+! and 100 ft of RG-8X. The matching model is "80-6 ocfd fence sloper.nec" (same antenna,
+! same feed system). Open it, set Measured at the radio, and compare at Show at: Radio.
+! Wire insulation isn't modelled, so the real resonances sit a few percent lower.
 # HZ S RI R 50
 3000000 0.313897013 0.414393544
 3051536 0.379162758 0.271153539
