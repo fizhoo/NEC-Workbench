@@ -10,7 +10,11 @@ build of either (such as an OpenNEC built with BLAS) or 4nec2 NEC2dXS.
 **[Latest release](https://github.com/fizhoo/NEC-Workbench/releases/latest)** ·
 **[Report a bug or ask for a feature](https://github.com/fizhoo/NEC-Workbench/issues)**
 
-![NEC Workbench matching an off-center-fed dipole on the Smith chart: a 4:1 balun, 100 ft of RG-8X and an open stub, seen at the radio, with an analyzer measurement shown over the model](docs/images/hero-smith-match.png)
+![NEC Workbench matching N0KTB's 80–6 m OCF fence sloper on 20 m: Show at: Radio at 14.200 MHz, a 4:1 balun and 100 ft of RG-8X with an open RG-8X stub 8.52 ft long at 16 ft, bringing the SWR at the radio from 2.718 to 1.025 with 1.44 dB chain loss. The dash-dot trace is the real antenna as measured today, without the stub (about 2.9 at the radio at 14.2 MHz): a measured file isn't moved through parts added later.](docs/images/hero-smith-match.png)
+
+*The fence sloper example matched with one stub (SWR at radio 2.718 → 1.025). The dash-dot
+trace is N0KTB's measurement of the real antenna as it is today, without the stub; matching
+the measured antenna itself comes in Alpha 8.*
 
 ## Highlights
 
@@ -68,11 +72,13 @@ folder of your own to keep your changes), including:
 - `80-40m-trap-dipole.nec` — one dipole for two bands with parallel L-C traps (`LD 1`)
 - `20m-loaded-mobile-whip.nec` and `20m-whip-with-l-network.nec` — a short base-loaded
   whip with coil and wire loss, then matched to 50 Ω with an L-network (`NT`)
-- `80-6 ocfd.nec` — an 80–6 m off-center-fed dipole over real ground; the
+- `80-6 ocfd.nec` — an 80–6 m off-center-fed dipole, flat at 35 ft over real ground
+- `80-6 ocfd fence sloper.nec` — N0KTB's real installation of that antenna, sloping along a
+  fence, with its real feed system (4:1 balun, 100 ft of RG-8X); the
   [matching walkthrough](docs/user-guide.md#matching-on-the-smith-chart) uses it on 20 m
-- `80-6 ocfd measured.s1p` — a real analyzer measurement of a similar OCF dipole, taken by
-  N0KTB at the radio end of a 4:1 current balun and 100 ft of RG-8X (**Measured ▾ →
-  Load…**; see [Comparing with an analyzer measurement](docs/user-guide.md#comparing-with-an-analyzer-measurement))
+- `80-6 ocfd measured.s1p` — N0KTB's analyzer measurement of the fence sloper, taken at the
+  radio end of its feed system (**Measured ▾ → Load…**; see
+  [Comparing with an analyzer measurement](docs/user-guide.md#comparing-with-an-analyzer-measurement))
 - the `geometry-*` decks — generated `GM`/`GR`/`GX` geometry
 
 ## Build

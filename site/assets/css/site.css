@@ -247,3 +247,4 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: #e9eff4; bord
 .band.statement .button { color: var(--ink); border-color: var(--white); }
 .band.statement .button:hover { background: var(--wire); border-color: var(--wire); color: var(--white); }
 @media (max-width: 900px) { .opt-detail { grid-template-columns: 1fr; } }
+.shot .caption-note { margin: .6rem 0 0; font-size: .92rem; color: var(--ink-soft); max-width: var(--measure); }

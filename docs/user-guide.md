@@ -102,8 +102,9 @@ something else without being asked to save; once you edit it, Workbench asks bef
 leave it. **Save** on a copy works like **Save As**, starting in *NEC Workbench* in your
 Documents folder (created when needed) with the example's file name. An example is not
 added to **Open Recent** until you save it, and is not reopened at the next launch.
-The examples also include a real analyzer measurement, `80-6 ocfd measured.s1p`, which
-loads with **Measured ▾ → Load…** rather than Open Example; see
+The examples also include a real analyzer measurement, `80-6 ocfd measured.s1p`, of the
+antenna in `80-6 ocfd fence sloper.nec`; it loads with **Measured ▾ → Load…** rather than
+Open Example. See
 [Comparing with an analyzer measurement](#comparing-with-an-analyzer-measurement).
 
 At launch Workbench reopens the last model you had open. Turn this off with **File →
@@ -1093,8 +1094,8 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   values and frequency; a file of one point is a single diamond. Clicking it selects nothing,
   since its frequencies are not the model's.
 - The readout never pretends a sample is at **At:**. When the nearest sample is at another
-  frequency it says how far: "measured 14.205 MHz · Δ +5 kHz". When no sample stands for
-  **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
+  frequency it says how far, as **At:** minus the sample: "measured 14.195 MHz · Δ +5 kHz"
+  at 14.200 MHz. When no sample stands for **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
   stands for **At:** when **At:** is inside the file's range and no farther from the sample
   than half the spacing between samples there (the smaller of the gaps to its two
   neighbours in the file, dropped samples included). In an evenly spaced sweep with nothing
@@ -1173,60 +1174,61 @@ select it and drag its handles; see [Matching Network](#matching-network).
 
 #### Matching on the Smith chart
 
-A walkthrough with a shipped example: an 80–6 m off-center-fed dipole on 20 m, fed through a
-4:1 balun and 100 ft of RG-8X, matched with one stub along the coax. It takes about five
-minutes.
+A walkthrough with a shipped example: N0KTB's 80–6 m off-center-fed dipole, strung as a sloper
+along a fence and fed through a 4:1 balun and 100 ft of RG-8X, matched on 20 m with one stub
+along the coax. It takes about five minutes. The pictures were taken with OpenNEC 2.5.1;
+nec2c gives the same numbers to the digits shown here.
 
-1. **Open the example and run it.** **File → Open Example…**, choose `80-6 ocfd.nec`, and
-   press **Run** (`F5`). It sweeps 3 to 50 MHz in 250 kHz steps.
-2. **Pick the frequency.** In **At:** at the top of the results column choose **14.250
-   MHz**. On its own, the antenna is about 415 − j145 Ω there: SWR about 9 on 50 Ω coax.
-3. **Set up the feed system.** Click **Feed** in the model tree. Under **Network**, click
-   **+** and choose **Balun**: it starts as 4:1 with no loss, which is what we want. Set
-   **Line** to **RG-8X** and **Length** to 100 ft (30.48 m if the app shows meters).
-
-   ![The Feed page with a 4:1 balun, 100 ft of RG-8X and an open stub 18 ft along the line](images/guide-feed-page.png)
-
+1. **Open the example and run it.** **File → Open Example…**, choose
+   `80-6 ocfd fence sloper.nec`, and press **Run** (`F5`). It sweeps 3.5 to 54 MHz in
+   100 kHz steps.
+2. **Pick the frequency.** In **At:** at the top of the results column choose **14.200
+   MHz**. On its own, the antenna is about 367 − j372 Ω there: SWR 14.955 on 50 Ω coax.
+3. **Look at the feed system.** Click **Feed** in the model tree. This example already has
+   the real installation's feed system: **Line** RG-8X, **Length** 100 ft, and under
+   **Network** the balun **B1**, 4:1 at the feedpoint. (For your own model, **+** → **Balun**
+   adds one, starting at 4:1 with no loss.)
 4. **Look at it from the radio.** In the results column, click **MORE VIEWS → Smith
    chart**. Set **Show at** to **Radio**, and the range to **20 m**. The path runs from
-   **ANT** (the antenna) through **B1** (the balun) and along the coax to **RADIO**. The
-   results column now reads **SWR at radio 1.92**, with the antenna's own SWR beside it in
-   small text, and the readout's **Chain loss** is about 1.4 dB: the coax is working hard
-   with a mismatch on it.
+   **ANT** (the antenna) through **B1** and along the coax to **RADIO**. The results column
+   reads **SWR at radio 2.718**, with the antenna's own SWR beside it in small text, and the
+   chain loss is **2.01 dB**: with that mismatch on it, 100 ft of RG-8X loses a lot more
+   than its matched loss.
 5. **Add a stub along the line.** On the Feed page, with **B1** selected, click **+** and
-   choose **Open stub**. Set its **At** to **Along line**, **Distance** to 15 ft, and its
-   **Line** to **RG-8X**; leave its **Length** at 3 ft. The SWR at the radio drops to
-   about 1.7.
-6. **Drag it toward the center.** The stub, **OS2**, is selected on the chart too, drawn
-   heavier with two handles. Drag the **square** (its position along the line) and watch
-   the **RADIO** end of the path move; then drag the **circle** (its length). Work the two
-   in turn to bring **RADIO** to the middle of the chart, keeping an eye on **SWR at radio**
-   in the results column and **Chain loss** in the readout. Around 18 ft from the antenna
-   and 6.2 ft long, the SWR at the radio is about 1.01 and the chain loss falls to about
-   1.2 dB: matching near the antenna takes the mismatch off most of the coax. You can type
-   values in the Feed page's fields instead; the ↑ and ↓ keys there step a length or
-   distance by 0.1 ft.
+   choose **Open stub**. Set its **At** to **Along line** and **Distance** to 16 ft. A new
+   stub's **Line** starts as RG-213, whatever the main line is, so set it to **RG-8X**;
+   leave its **Length** at 3 ft. The SWR at the radio drops to about 2.2.
 
-   ![The Smith chart at Show at: Radio, with the open stub selected and its handles showing](images/guide-smith-drag.png)
+   ![The Feed page: the 4:1 balun B1 at the feedpoint, 100 ft of RG-8X cut into slices of 16 ft and 84 ft by OS2, an open RG-8X stub 8.52 ft long at 16 ft from the antenna, with OS2's fields below](images/guide-feed-page.png)
+
+6. **Drag it toward the center.** The stub, **OS2**, is selected on the chart too, drawn
+   heavier with two handles. Drag the **circle** (its length) and watch the **RADIO** end of
+   the path move toward the middle of the chart; the **square** moves it along the line.
+   Keep an eye on **SWR at radio** in the results column and **Chain loss** in the readout.
+   At 8.52 ft long, 16 ft from the antenna, the SWR at the radio is **1.025** and the
+   chain loss falls to **1.44 dB**: matching near the antenna takes the mismatch off most of
+   the coax. You can type values in the Feed page's fields instead; the ↑ and ↓ keys there
+   step a length or distance by 0.1 ft.
+
+   ![The Smith chart at Show at: Radio on 20 m: OS2 selected, its path from the end of the first 16 ft of coax curving to RADIO at the center, the tooltip "Drag: OS2 position along RG-8X" on its square handle, the readout showing SWR 1.03 and chain loss 1.44 dB at 14.200 MHz, and the parts strip ANT → B1 4:1 → 16 ft → OS2 8.52 ft → 84 ft → RADIO](images/guide-smith-drag.png)
 
 7. **Try Esc and Undo.** Press **Esc** in the middle of a drag: the stub goes back where it
    was and nothing is written. After you let go, each drag is one step: **Undo**
    (`Ctrl+Z`) takes it back and **Redo** puts it back.
-8. **Check the band.** Step **At:** to 14.000 and 14.500 MHz: the SWR at the radio is
-   about 1.8 and 1.6. A stub match is a narrow one; set the range to **All** to see the
-   rest of the sweep.
+8. **Check the band.** Step **At:** through 20 m: the SWR at the radio is about 1.39 at
+   14.000, 1.18 at 14.100 and 1.16 at 14.300 MHz. A stub match is a narrow one; set the range
+   to **All** to see the rest of the sweep.
 9. **Lock it in by saving.** **Save** (`Ctrl+S`) asks where to keep your copy, starting in
    `Documents/NEC Workbench`. The feed system and the stub are saved in the deck as
    `CM NECWB` comment lines, which other NEC programs read past.
 
 #### Comparing with an analyzer measurement
 
-The examples include a real measurement of a similar antenna: `80-6 ocfd measured.s1p`,
-measured by N0KTB with an analyzer at the radio end of 100 ft of RG-8X and a 4:1 current
-balun. Compare it with the model from the walkthrough above.
+The examples include N0KTB's measurement of this very antenna: `80-6 ocfd measured.s1p`,
+taken with an analyzer at the radio end of the same 4:1 current balun and 100 ft of RG-8X.
 
 1. **Match the measured setup.** The measurement has no stub, so select **OS2** on the Feed
-   page and click **−** (or Undo back to the balun and the line).
+   page and click **−** (or reopen the example).
 2. **Load the file.** On the Smith chart click **Measured ▾ → Load…** (or **File → Load
    Measurement…**) and open `80-6 ocfd measured.s1p` from the examples: on Windows the
    `examples` folder beside `nec-workbench.exe`. On Linux the examples are inside the
@@ -1237,28 +1239,35 @@ balun. Compare it with the model from the walkthrough above.
    line)**. Your own files: choose **at the antenna** if the analyzer was connected
    straight to the feedpoint.
 4. **Compare at the radio.** With **Show at: Radio**, the file is shown exactly as
-   measured, and the model goes through the same balun and coax, so the two are what the
-   radio sees. At 14.250 MHz the readout's measured line says
-   "measured 14.235 MHz · Δ −15.15 kHz": the nearest measured sample, never an interpolated
-   one. The measured SWR there is about 2.9 against the model's 1.9. Open the SWR plot
-   (and the impedance plot) from the results column: the measurement is drawn there too,
-   dash-dot, and clicking its legend entry hides or shows it.
+   measured, and the model goes through the same balun and coax, so both are what the radio
+   sees. At 14.200 MHz the readout's measured line says
+   "measured 14.183 MHz · Δ +16.69 kHz": the nearest measured sample (Δ is **At:** minus the
+   sample's frequency), never an interpolated one. Open the SWR plot (and the impedance
+   plot) from the results column: the measurement is drawn there too, dash-dot, and clicking
+   its legend entry hides or shows it.
 
-   ![The SWR plot at Show at: Radio with the model and the measured file across the HF bands](images/guide-measured-swr.png)
+   ![SWR and impedance at the radio from 3.5 to 54 MHz for the fence sloper: the model as a solid line with markers and N0KTB's measurement as a dash-dot line, the same dips in the same order, the measured ones a little lower in frequency](images/guide-measured-swr.png)
 
-5. **What "estimate" means.** Switch to **Show at: Antenna**. The file is now moved back
+5. **What you see.** Model and measurement agree closely band by band: at 14.200 MHz the
+   SWR at the radio is 2.72 in the model and 2.87 measured, at 18.100 MHz 1.40 and 1.57, at
+   7.100 MHz 1.86 and 1.78. Each band's dip has about the same depth in both (1.55 and 1.56
+   on 40 m, 1.15 and 1.08 on 17 m), but the real antenna's sit about 4–8% lower in frequency
+   (40 m 7.30 → 6.97 MHz, 20 m 14.60 → 13.46 MHz, 15 m 22.0 → 20.3 MHz; less on 17 m and
+   10 m): the wire's insulation, which slows the wave on it, isn't in the model. That is the
+   kind of thing a measurement tells you to change in a model.
+6. **The measurement is the antenna as it is.** Add the stub back and the model's trace
+   moves to the center, but the measured one stays where it was: a file measured at the radio
+   is shown exactly as measured, and Workbench does not move it through parts added after you
+   measured. So the measured trace is your antenna today, without the stub (about SWR 2.9 at
+   the radio at 14.200 MHz). Matching the measured antenna itself is planned for Alpha 8.
+7. **What "estimate" means.** Switch to **Show at: Antenna**. The file is now moved back
    through the feed system to the feedpoint, and labelled **estimate: backed out through
    the current feed system**: Workbench can only use the balun and coax as you've described
    them, not the real ones. If you change the feed system after loading the file, such as
    adding a stub, the readout also warns that the feed system has changed since the file was
    loaded. **Show at: Radio** is where a file measured at the radio is exact.
-6. **Measured ▾ → Info…** shows the file's range, samples, format and where it was
+8. **Measured ▾ → Info…** shows the file's range, samples, format and where it was
    measured.
-
-The model and this measurement differ by design: the bundled model is similar but not
-identical (wire lengths, height, ground, and a real balun and coax are never quite their
-datasheets). Close agreement on one band and not another is a hint about what to change in
-the model.
 
 ### Currents
 

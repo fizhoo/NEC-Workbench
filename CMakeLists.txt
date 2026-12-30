@@ -421,6 +421,7 @@ if(NECWB_BUILD_GUI)
         "examples/40m-vertical-elevated-radials.nec"
         "examples/80-40m-trap-dipole.nec"
         "examples/80-6 ocfd.nec"
+        "examples/80-6 ocfd fence sloper.nec"
         "examples/80-6 ocfd measured.s1p"
         "examples/dipole.nec"
         "examples/geometry-gm-array.nec"

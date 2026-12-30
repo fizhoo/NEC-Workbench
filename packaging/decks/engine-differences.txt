@@ -17,6 +17,13 @@
 20m-whip-with-l-network.nec # the same LD 0 whip behind an NT L-network: about 0.14%
 80-40m-trap-dipole.nec # LD 1 traps: about 0.04%, largest near the trap resonance
 #
+# Wire conductivity (LD 5 on every segment, here copper): the fence sloper differs by up to
+# about 0.14% in feed impedance, largest at the highest |Z| (939.81 vs 939.83 ohms, R 233.000
+# vs 233.215), median 0.009%. Without its LD 5 card the deck agrees within the tolerance
+# (largest 0.007%), with Sommerfeld or reflection-coefficient ground alike, so it is the loss,
+# not the ground. Listed by the name the deck is written under (spaces become _).
+80-6_ocfd_fence_sloper.nec # LD 5 copper wire on every segment: up to about 0.14% at high |Z|
+#
 # Not a difference in results, noted here: OpenNEC prints "Some segments have
 # been loaded more than once; 3 segments duplicated. Tag 1, LD cards 0 and 0 ..." on stderr
 # for loaded-dipole-perfect-ground.nec, whose LD 5 0 0 0 (wire conductivity on every
