@@ -4,10 +4,11 @@
 <section class="hero paper">
   <div class="inner">
     <h1>Antenna modeling with NEC, on one screen</h1>
-    <p class="lede">NEC Workbench is a free program for building, running and tuning NEC antenna models. Edit the wires, drag a variable and watch the antenna move, then read SWR, gain and patterns right beside it.</p>
+    <p class="lede">NEC Workbench is a free program for building, running and tuning NEC antenna models. Edit the wires, drag a variable and watch the antenna move, then read SWR, gain and patterns right beside it, and match it on the Smith chart for what your radio sees.</p>
     <div class="actions">
       <a class="button primary" href="#download">Download for Windows or Linux</a>
       <a class="button" href="docs/user-guide.html">Read the user guide</a>
+      <a class="button" href="https://github.com/fizhoo/NEC-Workbench">Source on GitHub</a>
     </div>
     <p class="note">Version {{version}}, an early test release: please send <a href="https://github.com/fizhoo/NEC-Workbench/issues">feedback</a>. Two NEC-2 solvers, nec2c and OpenNEC, and the example models come with it, so there is nothing else to install.</p>
 
@@ -32,6 +33,10 @@
     <h2>Open source, and meant to stay that way</h2>
     <p>NEC Workbench is not trying to replace 4nec2, EZNEC Pro or AutoEZ. They are good tools that many of us learned on, but they are closed source: only their authors can fix them, extend them or keep them running on new computers.</p>
     <p>NEC Workbench is open source under the GNU GPL. The goal is a modeling program the amateur radio community maintains and improves together, so it keeps working long after any one person moves on. Found a problem or want a feature? <a href="https://github.com/fizhoo/NEC-Workbench/issues">Open an issue</a>, or send a change on <a href="https://github.com/fizhoo/NEC-Workbench">GitHub</a>.</p>
+    <div class="actions community">
+      <a class="button" href="https://github.com/fizhoo/NEC-Workbench">NEC Workbench on GitHub</a>
+      <a class="button" href="https://github.com/fizhoo/NEC-Workbench/issues">Report a bug or ask for a feature</a>
+    </div>
   </div>
 </section>
 
@@ -77,7 +82,45 @@
   </div>
 </section>
 
-<section class="band paper" id="optimizer">
+<section class="band paper" id="matching">
+  <div class="inner">
+    <h2>Match it on the Smith chart</h2>
+    <p class="intro">Tell Workbench what sits between the antenna and the radio: a balun, the coax and any matching parts. The Smith chart draws the whole feed system from the antenna to the radio, part by part. Grab a stub or a capacitor and drag it: the SWR at the radio and the power lost in the coax follow as you move, with no new run.</p>
+
+    <figure class="shot">
+      <img src="assets/img/smith-match.webp" width="1600" height="1000" loading="lazy"
+           alt="The Smith chart for an 80–6 m off-center-fed dipole on 20 m, shown at the radio: the path runs from the antenna through a 4:1 balun, along 100 ft of RG-8X and through an open stub to the centre of the chart, with the parts strip underneath and an analyzer measurement drawn dash-dot.">
+      <figcaption>
+        <ul class="reading" aria-label="Matching the 80–6 m OCF dipole example at 14.25 MHz">
+          <li><span class="what">80–6 m OCF dipole</span> at 14.25 MHz, 4:1 balun, 100 ft RG-8X</li>
+          <li>SWR at radio <b>1.92 → 1.01</b></li>
+          <li>Chain loss <b>1.44 → 1.23 dB</b></li>
+          <li>Open stub <b>6.2 ft at 18 ft</b></li>
+        </ul>
+      </figcaption>
+    </figure>
+
+    <div class="feature opt-detail">
+      <figure><img class="native" src="assets/img/feed-system.webp" width="460" height="640" loading="lazy" alt="The Feed page: a 4:1 balun at the feedpoint, 100 ft of RG-8X cut into two slices by an open stub 18 ft from the antenna, listed from ANTENNA to RADIO."></figure>
+      <div>
+        <h3>Feed systems, with the loss</h3>
+        <p>Pick a balun ratio, a coax from the list (RG-58, RG-8X, RG-213, LMR, window line) or your own, and its length. Add L, C, a transformer or stubs at either end or anywhere along the line.</p>
+        <p>Switch <strong>Show at</strong> between the antenna and the radio. Beside the SWR, the chain loss shows when a low SWR is really loss in the coax.</p>
+      </div>
+    </div>
+
+    <div class="feature">
+      <figure><img src="assets/img/measured-overlay.webp" width="780" height="520" loading="lazy" alt="SWR from 3 to 30 MHz at the radio: the model as a solid line and an analyzer measurement of a similar antenna as a dash-dot line."></figure>
+      <div>
+        <h3>Your analyzer's measurement on top</h3>
+        <p>Load a <code>.s1p</code> file from your VNA or antenna analyzer and it shows on the Smith chart, the SWR plot and the impedance plot, right over the model.</p>
+        <p>Say whether you measured at the antenna or at the radio, and compare like with like. A real measurement of an 80–6 m OCF dipole comes with the examples to try it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="optimizer">
   <div class="inner">
     <h2>Let the optimizer tune it</h2>
     <p class="intro">Tell the optimizer what a good antenna means: lowest SWR across the band, SWR under 2 with the most gain, best front-to-back, or a mix you weight yourself. Tick the variables it may change, give each a range, and it builds and solves candidate antennas until it finds the best one. It runs in its own window, so the model stays in view while it works.</p>
@@ -106,7 +149,7 @@
   </div>
 </section>
 
-<section class="band" id="coming">
+<section class="band paper" id="coming">
   <div class="inner">
     <h2>What's coming</h2>
     <p class="intro">These are plans, not promises. Want one of these sooner, or have an idea that isn't here? Say so on <a href="https://github.com/fizhoo/NEC-Workbench/issues">GitHub</a>.</p>
@@ -115,9 +158,9 @@
       <div class="plan">
         <h3>Next up</h3>
         <ul>
-          <li>Smith chart of the feedpoint impedance</li>
-          <li>Measured <code>.s1p</code> files overlaid on the Smith chart</li>
-          <li>Matching: transmission-line, stub and L-network matching from the feedpoint impedance</li>
+          <li>Matching your real antenna: design the match from your measured <code>.s1p</code>, not only the model</li>
+          <li>Automatic matching: L, Pi and T networks and stubs proposed for the frequency you pick</li>
+          <li>A network optimizer that tunes the matching parts across several bands</li>
           <li>NEC-4 and NEC-5: run a licensed copy you supply</li>
           <li>A faster optimizer that solves several candidates at once</li>
         </ul>
@@ -148,35 +191,43 @@
   </div>
 </section>
 
-<section class="band paper" id="download">
+<section class="band" id="download">
   <div class="inner">
     <h2>Download</h2>
-    <p class="intro">The current release is {{version}}. Downloads come from the project's GitHub Releases page, where older versions and checksums are kept too.</p>
+    <p class="intro">Version {{version}}. Free, with nothing else to install: the solvers, the examples and the user guide are inside.</p>
 
     <div class="downloads">
       <div class="download">
         <h3>Windows</h3>
         <p>For 64-bit Windows 10 and 11. Unzip the folder anywhere and run <code>nec-workbench.exe</code>. Keep the files together: the solvers are in <code>solvers</code> and the examples in <code>examples</code>.</p>
-        <p>The program isn't digitally signed yet, so Windows may say "Windows protected your PC" the first time. Click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
-        <a class="button primary" href="{{release_url}}">Get the Windows ZIP</a>
+        <a class="button primary" href="{{windows_url}}">Download for Windows</a>
+        <p class="file">{{windows_file}}</p>
+        <div class="smartscreen">
+          <figure><img src="assets/img/smartscreen.webp" width="600" height="560" loading="lazy" alt="The Windows SmartScreen window after clicking More info: “Windows protected your PC”, with the app name and a Run anyway button."></figure>
+          <p><strong>Windows may warn you the first time.</strong> The app isn't code-signed yet, so SmartScreen may say "Windows protected your PC". Click <strong>More info</strong>, then <strong>Run anyway</strong>. The source is <a href="https://github.com/fizhoo/NEC-Workbench">public on GitHub</a> if you'd like to see what you're running.</p>
+        </div>
       </div>
       <div class="download">
         <h3>Linux</h3>
-        <p>An AppImage for 64-bit Linux, built on Ubuntu 22.04; it needs a distribution of similar age or newer.</p>
-        <p>Everything is inside the AppImage, including nec2c, OpenNEC, the examples and the user guide: use <strong>File → Open Example…</strong> (also on the start panel) and <strong>Help → User Guide</strong>.</p>
-        <p>Make the AppImage executable first (<strong>Properties</strong> → <strong>Permissions</strong> → <strong>Allow executing file as program</strong>, or <code>chmod +x</code>), then run it; otherwise double-clicking it opens it as a disk image and asks for your password.</p>
-        <a class="button primary" href="{{release_url}}">Get the AppImage</a>
+        <p>An AppImage for 64-bit Linux, built on Ubuntu 22.04; it needs a distribution of similar age or newer. Everything is inside, including the examples and the user guide: use <strong>File → Open Example…</strong> and <strong>Help → User Guide</strong>.</p>
+        <a class="button primary" href="{{linux_url}}">Download for Linux</a>
+        <p class="file">{{linux_file}}</p>
+        <p>Make it executable first (<strong>Properties</strong> → <strong>Permissions</strong> → <strong>Allow executing file as program</strong>, or <code>chmod +x</code>), then run it; otherwise double-clicking it opens it as a disk image and asks for your password.</p>
       </div>
     </div>
 
     <div class="fine">
+      <p><a href="{{release_url}}">All files and checksums for {{version}}</a> · <a href="{{releases_url}}">older versions</a></p>
+      <p><strong>Checking a download</strong> (optional): each release has <a href="{{sums_url}}"><code>SHA256SUMS.txt</code></a>.<br>
+        Windows: <code>certutil -hashfile {{windows_file}} SHA256</code>, then compare with its line.<br>
+        Linux: <code>sha256sum -c --ignore-missing SHA256SUMS.txt</code> in the download folder.</p>
       <p>There's no macOS version yet, but one is coming. You can build from source on any platform Qt 6 supports; the steps are in the <a href="https://github.com/fizhoo/NEC-Workbench#build">README</a>.</p>
       <p>This is an early test release, so expect the layout to change. If something goes wrong, please <a href="https://github.com/fizhoo/NEC-Workbench/issues">open an issue</a> with the deck that shows it.</p>
     </div>
   </div>
 </section>
 
-<section class="band" id="docs">
+<section class="band paper" id="docs">
   <div class="inner">
     <h2>Documentation</h2>
     <ul class="doclist">
@@ -187,7 +238,7 @@
   </div>
 </section>
 
-<section class="band paper" id="built-on">
+<section class="band" id="built-on">
   <div class="inner">
     <h2>Built on</h2>
     <p class="intro">NEC Workbench is the program you work in; the antenna calculations come from NEC-2 engines that run beside it.</p>

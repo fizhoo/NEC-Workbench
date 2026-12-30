@@ -100,6 +100,18 @@ def banner_html(version: str, mode: str) -> str:
             'report what breaks</a>.</div></div>')
 
 
+def missing_images(out: Path) -> list:
+    """Every local <img src> on the built pages whose file is not in the output."""
+    missing = []
+    for page in sorted(out.rglob("*.html")):
+        for src in re.findall(r'<img[^>]*\ssrc="([^"]+)"', read(page)):
+            if re.match(r"^(https?:|data:)", src):
+                continue
+            if not (page.parent / html.unescape(src)).is_file():
+                missing.append((page.relative_to(out).as_posix(), src))
+    return missing
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -122,11 +134,19 @@ def main() -> None:
     version = options.version.lstrip("v")
     tag = "v" + version
     repo_url = "https://github.com/fizhoo/NEC-Workbench"
+    # The release's files, named as the release workflow names them (release.yml).
+    download = f"{repo_url}/releases/download/{tag}"
     common = {
         "version": html.escape(version),
         "year": str(datetime.date.today().year),
         "site_url": options.site_url.rstrip("/"),
         "release_url": f"{repo_url}/releases/tag/{tag}",
+        "releases_url": f"{repo_url}/releases",
+        "windows_url": f"{download}/NEC-Workbench-{version}-windows-x64.zip",
+        "linux_url": f"{download}/NEC-Workbench-{version}-x86_64.AppImage",
+        "sums_url": f"{download}/SHA256SUMS.txt",
+        "windows_file": html.escape(f"NEC-Workbench-{version}-windows-x64.zip"),
+        "linux_file": html.escape(f"NEC-Workbench-{version}-x86_64.AppImage"),
         "banner": banner_html(version, options.banner),
     }
     head = read(TEMPLATES / "_head.html")
@@ -137,6 +157,9 @@ def main() -> None:
         shutil.rmtree(out)
     (out / "docs").mkdir(parents=True)
     shutil.copytree(ASSETS, out / "assets")
+    # The docs' own screenshots, which the doc pages link to as images/<name>.
+    if (docs_dir / "images").is_dir():
+        shutil.copytree(docs_dir / "images", out / "docs" / "images")
 
     # Home page
     page_head = fill(head, {**common, "root": "", "docs_current": "",
@@ -181,7 +204,10 @@ def main() -> None:
         page = page.replace("{{source_url}}", f"{repo_url}/blob/{tag}/docs/{name}")
         (out / "docs" / (name[:-3] + ".html")).write_text(page, encoding="utf-8")
 
-    print(f"Built {out} for {version}")
+    missing = missing_images(out)
+    for page, src in missing:
+        print(f"warning: {page} shows {src}, which is not there yet", file=sys.stderr)
+    print(f"Built {out} for {version}" + (f" ({len(missing)} images missing)" if missing else ""))
 
 
 if __name__ == "__main__":

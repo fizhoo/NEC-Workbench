@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 project(NecWorkbench VERSION 0.1.0 LANGUAGES CXX)
 
 # Pre-release label shown to users (About box); leave empty for a final release.
-set(NECWB_VERSION_LABEL "alpha.6")
+set(NECWB_VERSION_LABEL "alpha.7")
 if(NECWB_VERSION_LABEL)
     set(NECWB_DISPLAY_VERSION "${PROJECT_VERSION}-${NECWB_VERSION_LABEL}")
 else()
@@ -421,6 +421,7 @@ if(NECWB_BUILD_GUI)
         "examples/40m-vertical-elevated-radials.nec"
         "examples/80-40m-trap-dipole.nec"
         "examples/80-6 ocfd.nec"
+        "examples/80-6 ocfd measured.s1p"
         "examples/dipole.nec"
         "examples/geometry-gm-array.nec"
         "examples/geometry-gr-array.nec"

@@ -15,8 +15,9 @@ focuses on workflow and behavior that is not obvious from an individual control.
 1. Create or open a `.nec` model from the start panel, the toolbar, or the File menu.
 2. Edit wires in the geometry editor or the properties pane, and cards in the **NEC
    Deck** (Deck in the model tree).
-3. Click Frequency, Ground, Requests, Z0, Sources, or Loads in the model tree to set them
-   up in the properties pane, and pick the engine in the list beside Run.
+3. Click Frequency, Ground, Requests, Z0, Sources, Loads, or Feed (the balun, coax and
+   matching parts to the radio) in the model tree to set them up in the properties pane,
+   and pick the engine in the list beside Run.
 4. Run **Check Model** (`F7`) and resolve the blocking errors listed under **Problems**.
 5. Select **Run Analysis** (`F5`).
 6. Read the key numbers and thumbnails in the results column; click a thumbnail to
@@ -101,6 +102,9 @@ something else without being asked to save; once you edit it, Workbench asks bef
 leave it. **Save** on a copy works like **Save As**, starting in *NEC Workbench* in your
 Documents folder (created when needed) with the example's file name. An example is not
 added to **Open Recent** until you save it, and is not reopened at the next launch.
+The examples also include a real analyzer measurement, `80-6 ocfd measured.s1p`, which
+loads with **Measured ▾ → Load…** rather than Open Example; see
+[Comparing with an analyzer measurement](#comparing-with-an-analyzer-measurement).
 
 At launch Workbench reopens the last model you had open. Turn this off with **File →
 Reopen Last Model at Startup**, or hold `Shift` while it starts to skip it once. If that
@@ -370,9 +374,9 @@ These fields are NEC integers, so an expression there must come to a whole numbe
 - A fractional value is an error at that field, and is never rounded: with
   `segments=20`, `feed` is 10.5 and Model Check reports `EX field 3, feed = 10.5, must be
   a whole number`. A count too large for a NEC integer, or an expression that does not
-  give a finite number, is an error too. NEC Workbench has no `int()` or `fix()`
-  function: 4nec2 lists both, but its help does not say how they round, so they are not
-  guessed at.
+  give a finite number, is an error too. To round on purpose, use `int()` (rounds down)
+  or `fix()` (drops the fraction), as in 4nec2: see
+  [Expressions, Functions and pi](#expressions-functions-and-pi).
 - NEC's special values keep their meaning: tag 0 with segments 0 on an `LD` loads every
   segment, and segment -1 on the first `TL` or `NT` of a group clears earlier ones,
   however they are written.
@@ -1167,6 +1171,95 @@ column's R, X and SWR follow it. At the radio:
 At either plane, the feed system's path at **At:** is drawn part by part; click a part to
 select it and drag its handles; see [Matching Network](#matching-network).
 
+#### Matching on the Smith chart
+
+A walkthrough with a shipped example: an 80–6 m off-center-fed dipole on 20 m, fed through a
+4:1 balun and 100 ft of RG-8X, matched with one stub along the coax. It takes about five
+minutes.
+
+1. **Open the example and run it.** **File → Open Example…**, choose `80-6 ocfd.nec`, and
+   press **Run** (`F5`). It sweeps 3 to 50 MHz in 250 kHz steps.
+2. **Pick the frequency.** In **At:** at the top of the results column choose **14.250
+   MHz**. On its own, the antenna is about 415 − j145 Ω there: SWR about 9 on 50 Ω coax.
+3. **Set up the feed system.** Click **Feed** in the model tree. Under **Network**, click
+   **+** and choose **Balun**: it starts as 4:1 with no loss, which is what we want. Set
+   **Line** to **RG-8X** and **Length** to 100 ft (30.48 m if the app shows meters).
+
+   ![The Feed page with a 4:1 balun, 100 ft of RG-8X and an open stub 18 ft along the line](images/guide-feed-page.png)
+
+4. **Look at it from the radio.** In the results column, click **MORE VIEWS → Smith
+   chart**. Set **Show at** to **Radio**, and the range to **20 m**. The path runs from
+   **ANT** (the antenna) through **B1** (the balun) and along the coax to **RADIO**. The
+   results column now reads **SWR at radio 1.92**, with the antenna's own SWR beside it in
+   small text, and the readout's **Chain loss** is about 1.4 dB: the coax is working hard
+   with a mismatch on it.
+5. **Add a stub along the line.** On the Feed page, with **B1** selected, click **+** and
+   choose **Open stub**. Set its **At** to **Along line**, **Distance** to 15 ft, and its
+   **Line** to **RG-8X**; leave its **Length** at 3 ft. The SWR at the radio drops to
+   about 1.7.
+6. **Drag it toward the center.** The stub, **OS2**, is selected on the chart too, drawn
+   heavier with two handles. Drag the **square** (its position along the line) and watch
+   the **RADIO** end of the path move; then drag the **circle** (its length). Work the two
+   in turn to bring **RADIO** to the middle of the chart, keeping an eye on **SWR at radio**
+   in the results column and **Chain loss** in the readout. Around 18 ft from the antenna
+   and 6.2 ft long, the SWR at the radio is about 1.01 and the chain loss falls to about
+   1.2 dB: matching near the antenna takes the mismatch off most of the coax. You can type
+   values in the Feed page's fields instead; the ↑ and ↓ keys there step a length or
+   distance by 0.1 ft.
+
+   ![The Smith chart at Show at: Radio, with the open stub selected and its handles showing](images/guide-smith-drag.png)
+
+7. **Try Esc and Undo.** Press **Esc** in the middle of a drag: the stub goes back where it
+   was and nothing is written. After you let go, each drag is one step: **Undo**
+   (`Ctrl+Z`) takes it back and **Redo** puts it back.
+8. **Check the band.** Step **At:** to 14.000 and 14.500 MHz: the SWR at the radio is
+   about 1.8 and 1.6. A stub match is a narrow one; set the range to **All** to see the
+   rest of the sweep.
+9. **Lock it in by saving.** **Save** (`Ctrl+S`) asks where to keep your copy, starting in
+   `Documents/NEC Workbench`. The feed system and the stub are saved in the deck as
+   `CM NECWB` comment lines, which other NEC programs read past.
+
+#### Comparing with an analyzer measurement
+
+The examples include a real measurement of a similar antenna: `80-6 ocfd measured.s1p`,
+measured by N0KTB with an analyzer at the radio end of 100 ft of RG-8X and a 4:1 current
+balun. Compare it with the model from the walkthrough above.
+
+1. **Match the measured setup.** The measurement has no stub, so select **OS2** on the Feed
+   page and click **−** (or Undo back to the balun and the line).
+2. **Load the file.** On the Smith chart click **Measured ▾ → Load…** (or **File → Load
+   Measurement…**) and open `80-6 ocfd measured.s1p` from the examples: on Windows the
+   `examples` folder beside `nec-workbench.exe`. On Linux the examples are inside the
+   AppImage, so download the file from
+   [GitHub](https://github.com/fizhoo/NEC-Workbench/raw/main/examples/80-6%20ocfd%20measured.s1p)
+   instead.
+3. **Say where it was measured.** **Measured ▾ → Measured at the radio (through the feed
+   line)**. Your own files: choose **at the antenna** if the analyzer was connected
+   straight to the feedpoint.
+4. **Compare at the radio.** With **Show at: Radio**, the file is shown exactly as
+   measured, and the model goes through the same balun and coax, so the two are what the
+   radio sees. At 14.250 MHz the readout's measured line says
+   "measured 14.235 MHz · Δ −15.15 kHz": the nearest measured sample, never an interpolated
+   one. The measured SWR there is about 2.9 against the model's 1.9. Open the SWR plot
+   (and the impedance plot) from the results column: the measurement is drawn there too,
+   dash-dot, and clicking its legend entry hides or shows it.
+
+   ![The SWR plot at Show at: Radio with the model and the measured file across the HF bands](images/guide-measured-swr.png)
+
+5. **What "estimate" means.** Switch to **Show at: Antenna**. The file is now moved back
+   through the feed system to the feedpoint, and labelled **estimate: backed out through
+   the current feed system**: Workbench can only use the balun and coax as you've described
+   them, not the real ones. If you change the feed system after loading the file, such as
+   adding a stub, the readout also warns that the feed system has changed since the file was
+   loaded. **Show at: Radio** is where a file measured at the radio is exact.
+6. **Measured ▾ → Info…** shows the file's range, samples, format and where it was
+   measured.
+
+The model and this measurement differ by design: the bundled model is similar but not
+identical (wire lengths, height, ground, and a real balun and coax are never quite their
+datasheets). Close agreement on one band and not another is a hint about what to change in
+the model.
+
 ### Currents
 
 The full Currents view has three tabs. **Antenna** draws the segment currents on a 2D
@@ -1270,7 +1363,7 @@ Azimuth steps are judged by their true spacing, which shrinks toward the zenith:
 azimuth step at El 80° is only about 1.7° apart, so a high-angle peak is not flagged
 for it. The note still quotes the RP step as entered.
 
-**Add Cuts Through Peak** (Analysis › Requests) adds 1° cuts through the peak. After
+**Add Cuts Through Peak** (on the Requests page) adds 1° cuts through the peak. After
 the next run the finer sample wins and the note disappears.
 
 **Which peak is which?** Each label says how much of the pattern it searched:
