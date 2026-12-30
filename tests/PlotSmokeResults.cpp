@@ -1649,7 +1649,7 @@ auto smithChart(QApplication& application) -> int
     paint(view);
     const auto overlayShown = property("referenceTraceCount").toInt() == 1
         && property("traceCount").toInt() == 1
-        && property("readout").toString().contains(QStringLiteral("Overlay run 1"));
+        && property("readout").toString().contains(QStringLiteral("Compared run 1"));
     view.setReferenceVisible(false);
     paint(view);
     const auto overlayHidden = property("referenceTraceCount").toInt() == 0;
@@ -2103,9 +2103,11 @@ auto measuredFile(QApplication& application) -> int
         && property("traceCount").toInt() == 1
         && property("legendLabels").toStringList().contains(QStringLiteral("dipole.s1p"))
         && status.contains(QStringLiteral("dipole.s1p")) && remove->isEnabled();
-    // At 14.1 MHz the nearest measured point is 14.11 MHz: the readout has both values.
+    // At 14.1 MHz the nearest measured point is 14.11 MHz: the readout has both values, and
+    // says how far the sample is from At:.
     const auto followsAt = std::abs(property("measuredMarkerFrequencyMHz").toDouble() - 14.11) < 1e-9
-        && property("readout").toString().contains(QStringLiteral("dipole.s1p · 14.110 MHz"))
+        && property("readout").toString().contains(
+            QStringLiteral("dipole.s1p · measured 14.110 MHz · Δ −10 kHz"))
         && property("readout").toString().contains(QStringLiteral("SWR 1.50"))
         && property("readout").toString().contains(QStringLiteral("SWR 1.00"));
     results.setFrequency(14.2);
@@ -2287,7 +2289,7 @@ auto feedPlanesTuning(QApplication& application) -> int
         for (const auto& [expected, when] : {std::pair{test.before, "before"}, std::pair{test.after, "after"}}) {
             if (when == std::string_view("after")) tune(9.0);
             const std::array found{swrOf(QStringLiteral("flat.s1p")), swrOf({}),
-                swrOf(QStringLiteral("Overlay old"))};
+                swrOf(QStringLiteral("Compared old"))};
             for (std::size_t index = 0; index < found.size(); ++index) {
                 if (found[index] == QString::fromLatin1(expected[index])) continue;
                 std::fprintf(stderr, "feed planes tuning: shown at %s, measured at %s, %s tuning: %s "
@@ -2398,7 +2400,7 @@ auto feedSystemPlanes(QApplication& application) -> int
     application.processEvents();
     paint(*chart);
     const auto measuredAtRadio = measuredAt->isEnabled() && measuredAt->isChecked()
-        && property("readout").contains(QStringLiteral("radio.s1p · 14.100 MHz"))
+        && property("readout").contains(QStringLiteral("radio.s1p · measured 14.100 MHz"))
         && property("readout").contains(QStringLiteral("SWR 1.50"))
         && QSettings{}.value(atRadioKey).toMap().value(modelPath).toBool();
     plane->setCurrentIndex(0);
@@ -4152,9 +4154,10 @@ auto feedNetworkList(QApplication& application) -> int
             == QStringLiteral("Series C at 80 ft is past the end of the 66 ft line: worked out at 66 ft")
         && selectPart(list, QStringLiteral("C6"))
         && note->text() == list->item(9)->toolTip();
-    // How far a part along the line is from the radio.
+    // How far a part along the line is from the radio. Alone at its place, it can still move
+    // to the places on either side.
     const auto remaining = selectPart(list, QStringLiteral("OS3"))
-        && note->text() == QStringLiteral("56 ft from the radio") && !up->isEnabled() && !down->isEnabled();
+        && note->text() == QStringLiteral("56 ft from the radio") && up->isEnabled() && down->isEnabled();
     // Selecting rows writes nothing.
     const auto clicksWrite = commits == 0 && deckText == original && !deck.isModified();
 
@@ -4164,7 +4167,8 @@ auto feedNetworkList(QApplication& application) -> int
     // The balun moved ahead of the series L: written in the ordered spelling, the other lines
     // where they were; and back.
     selectPart(list, QStringLiteral("B2"));
-    const auto balunButtons = up->isEnabled() && !down->isEnabled();
+    // Last at the feedpoint: ↓ would take it onto the line, at 10 ft.
+    const auto balunButtons = up->isEnabled() && down->isEnabled();
     up->click();
     application.processEvents();
     const auto balunUp = commits == 1 && rows().startsWith(QStringLiteral("ANTENNA B1 L2 |"))
@@ -4179,7 +4183,8 @@ auto feedNetworkList(QApplication& application) -> int
     // Two parts at one distance: the shunt C after the shunt L, written in that order; the
     // shunt C's value, finer than its box shows, untouched.
     selectPart(list, QStringLiteral("C4"));
-    const auto sameDistanceButtons = !up->isEnabled() && down->isEnabled();
+    // First at 25 ft: ↑ would take it to 10 ft.
+    const auto sameDistanceButtons = up->isEnabled() && down->isEnabled();
     down->click();
     application.processEvents();
     const auto swapped = commits == 3 && rows() == QStringLiteral("ANTENNA L1 B2 | OS3 | L4 C5 | C6 T7 RADIO")

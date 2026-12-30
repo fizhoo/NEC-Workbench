@@ -7,6 +7,8 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <numbers>
 
 namespace necwb::analysis {
@@ -102,13 +104,13 @@ auto parseTouchstoneS1p(std::string_view text) -> TouchstoneParse
             else options.erase(options.begin());
             for (std::size_t index = 0; index < options.size(); ++index) {
                 const auto option = lower(options[index]);
-                if (option == "hz") megahertzPerUnit = 1.0e-6;
-                else if (option == "khz") megahertzPerUnit = 1.0e-3;
-                else if (option == "mhz") megahertzPerUnit = 1.0;
-                else if (option == "ghz") megahertzPerUnit = 1.0e3;
-                else if (option == "ma") format = Format::MagnitudeAngle;
-                else if (option == "db") format = Format::DecibelAngle;
-                else if (option == "ri") format = Format::RealImaginary;
+                if (option == "hz") { megahertzPerUnit = 1.0e-6; file.frequencyUnit = "Hz"; }
+                else if (option == "khz") { megahertzPerUnit = 1.0e-3; file.frequencyUnit = "kHz"; }
+                else if (option == "mhz") { megahertzPerUnit = 1.0; file.frequencyUnit = "MHz"; }
+                else if (option == "ghz") { megahertzPerUnit = 1.0e3; file.frequencyUnit = "GHz"; }
+                else if (option == "ma") { format = Format::MagnitudeAngle; file.format = "MA"; }
+                else if (option == "db") { format = Format::DecibelAngle; file.format = "DB"; }
+                else if (option == "ri") { format = Format::RealImaginary; file.format = "RI"; }
                 else if (option == "s") continue;
                 else if (option == "y" || option == "z" || option == "h" || option == "g") {
                     return refuse(lineNumber, "this file holds " + std::string(1,
@@ -163,14 +165,67 @@ auto parseTouchstoneS1p(std::string_view text) -> TouchstoneParse
     return {std::move(file), {}};
 }
 
-auto measuredImpedances(const TouchstoneFile& file) -> std::vector<MeasuredImpedance>
+auto measuredImpedances(const TouchstoneFile& file, int* dropped, std::vector<double>* droppedMHz)
+    -> std::vector<MeasuredImpedance>
 {
+    if (droppedMHz) droppedMHz->clear();
     std::vector<MeasuredImpedance> result;
+    auto skipped = 0;
+    auto gap = false;
     for (const auto& point : file.points) {
-        if (const auto impedance = impedanceFromReflection(point.reflection,
-                file.referenceImpedanceOhms))
-            result.push_back({point.frequencyMHz, *impedance});
+        const auto impedance = impedanceFromReflection(point.reflection,
+            file.referenceImpedanceOhms);
+        if (!impedance || !finite(*impedance)) {
+            ++skipped;
+            if (droppedMHz) droppedMHz->push_back(point.frequencyMHz);
+            gap = true;
+            continue;
+        }
+        // A gap before the first kept sample is no break: there is nothing to join it to.
+        result.push_back({point.frequencyMHz, *impedance, gap && !result.empty()});
+        gap = false;
     }
+    if (dropped) *dropped = skipped;
+    return result;
+}
+
+auto measuredSampleNear(std::size_t count, const std::function<double(std::size_t)>& frequencyMHz,
+    double atMHz, const std::vector<double>& holesMHz) -> MeasuredSampleNear
+{
+    MeasuredSampleNear result;
+    if (count == 0 || !std::isfinite(atMHz)) return result;
+    // The first sample at or above the frequency, by bisection: the samples ascend.
+    std::size_t low = 0;
+    std::size_t high = count;
+    while (low < high) {
+        const auto middle = low + (high - low) / 2;
+        if (frequencyMHz(middle) < atMHz) low = middle + 1;
+        else high = middle;
+    }
+    auto nearest = low;
+    if (low == count
+        || (low > 0 && atMHz - frequencyMHz(low - 1) <= frequencyMHz(low) - atMHz))
+        nearest = low - 1;
+    const auto sample = frequencyMHz(nearest);
+    result.index = nearest;
+    result.deltaMHz = atMHz - sample;
+    // A tolerance for At: and a sample that are the same frequency written two ways.
+    const auto tolerance = 1.0e-9 * std::max(1.0, std::abs(atMHz));
+    const auto distance = std::abs(result.deltaMHz);
+    if (distance <= tolerance) {
+        result.covered = true;
+        return result;
+    }
+    if (atMHz < frequencyMHz(0) || atMHz > frequencyMHz(count - 1)) return result;
+    auto spacing = std::numeric_limits<double>::infinity();
+    if (nearest > 0) spacing = std::min(spacing, sample - frequencyMHz(nearest - 1));
+    if (nearest + 1 < count) spacing = std::min(spacing, frequencyMHz(nearest + 1) - sample);
+    // The holes either side of the sample are its neighbours too: the file's own spacing.
+    const auto above = std::ranges::upper_bound(holesMHz, sample);
+    if (above != holesMHz.end()) spacing = std::min(spacing, *above - sample);
+    const auto below = std::ranges::lower_bound(holesMHz, sample);
+    if (below != holesMHz.begin()) spacing = std::min(spacing, sample - *std::prev(below));
+    result.covered = std::isfinite(spacing) && distance <= spacing / 2.0 + tolerance;
     return result;
 }
 

@@ -4,6 +4,7 @@
 #include "analysis/FeedChain.h"
 #include "analysis/OptimizationObjective.h"
 #include "ui/analysis/MeasuredData.h"
+#include "ui/analysis/MeasuredMenu.h"
 #include "ui/analysis/ResultData.h"
 
 #include <QWidget>
@@ -58,8 +59,10 @@ public:
     void clearReferenceResults();
     void setReferenceVisible(bool visible);
     void setReferenceControlVisible(bool visible);
-    // A measured file's SWR, drawn within the model's frequencies.
-    void setMeasured(MeasuredData::Pointer measured);
+    // The measured file's R, X and SWR, drawn within the model's frequencies while it is shown.
+    void setMeasured(const MeasuredState& measured);
+    // What Measured ▾ in the heading and a click on the measured legend entry ask for.
+    void setMeasuredActions(MeasuredActions actions);
     void setSelectedFrequency(double frequencyMHz);
     void setReferenceImpedance(double ohms);
     // The feed chain and the planes; the Plane combo shows with a chain, and at the radio only
@@ -83,12 +86,14 @@ private:
     QCheckBox* referenceControl_{};
     QComboBox* swrScaleControl_{};
     QComboBox* planeControl_{};
+    MeasuredMenu* measuredMenu_{};
+    MeasuredActions measuredActions_;
     SweepPlotWidget* impedancePlot_{};
     SweepPlotWidget* swrPlot_{};
     QSplitter* splitter_{};
     ResultData::Pointer data_;
     ResultData::Pointer referenceData_;
-    MeasuredData::Pointer measured_;
+    MeasuredState measured_;
     analysis::FeedPlanes feed_;
     std::function<void(analysis::ReferencePlane, analysis::ReferencePlane)> planeChanged_;
     // Follows Setup's Z0, which can change after the run without a new one.

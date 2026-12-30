@@ -232,10 +232,10 @@ void ResultFullView::setFeedSelection(model::FeedSelection selection)
     smith_->setFeedSelection(selection);
 }
 
-void ResultFullView::setMeasuredCallbacks(std::function<void()> load,
-    std::function<void()> remove)
+void ResultFullView::setMeasuredActions(MeasuredActions actions)
 {
-    smith_->setMeasuredCallbacks(std::move(load), std::move(remove));
+    sweep_->setMeasuredActions(actions);
+    smith_->setMeasuredActions(std::move(actions));
 }
 
 void ResultFullView::setFrequencyActivatedCallback(std::function<void(double)> callback)

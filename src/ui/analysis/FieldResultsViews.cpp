@@ -695,8 +695,8 @@ protected:
         if (!referenceSamples_.empty()) {
             // Each pattern is normalized to its own peak.
             const auto overlayText = settings_.scale == analysis::RadiationScale::Normalized
-                ? tr("Overlay — %1 · %2").arg(referenceLabel_, referenceText(referenceMaxGain))
-                : tr("Overlay — %1").arg(referenceLabel_);
+                ? tr("Compared run — %1 · %2").arg(referenceLabel_, referenceText(referenceMaxGain))
+                : tr("Compared run — %1").arg(referenceLabel_);
             const auto label = painter.fontMetrics().elidedText(
                 overlayText, Qt::ElideRight, std::max(80, width() / 2));
             const auto left = width() - painter.fontMetrics().horizontalAdvance(label) - 34;
@@ -1010,7 +1010,7 @@ protected:
                     .sampleStep = std::nullopt}).text));
         }
         if (referenceMaximum)
-            status += tr(" · Historical overlay %1 shown dashed").arg(referenceLabel_);
+            status += tr(" · Compared run %1 shown dashed").arg(referenceLabel_);
         painter.drawText(10, 22, fontMetrics().elidedText(status + tr(" · Shift/middle-drag to pan"),
             Qt::ElideRight, width() - 20));
         if (hasRadiation) {
@@ -1514,7 +1514,7 @@ RadiationPatternView::RadiationPatternView(QWidget* parent) : QWidget(parent)
     exportDataButton_ = new QPushButton(tr("CSV…"), this);
     exportDataButton_->setToolTip(tr("Export pattern data as CSV"));
     exportDataButton_->setObjectName(QStringLiteral("radiation2DExportData"));
-    referenceControl_ = new QCheckBox(tr("Show Historical Overlay"), this);
+    referenceControl_ = new QCheckBox(tr("Show Compared Run"), this);
     referenceControl_->setObjectName(QStringLiteral("radiation2DShowReference"));
     referenceControl_->setChecked(false);
     referenceControl_->setEnabled(false);
@@ -1845,8 +1845,8 @@ void RadiationPatternView::refresh()
     }
     const auto referenceText = !referenceData_ || !referenceControl_->isChecked() ? QString{}
         : !referenceValues.empty()
-            ? tr(" · Historical overlay %1 shown dashed").arg(referenceLabel_)
-            : tr(" · Historical overlay %1 unavailable: exact frequency/grid differs")
+            ? tr(" · Compared run %1 shown dashed").arg(referenceLabel_)
+            : tr(" · Compared run %1 unavailable: exact frequency/grid differs")
                 .arg(referenceLabel_);
     plot_->setCut(vertical, angle);
     const auto cutName = plot_->cutName();
@@ -2089,7 +2089,7 @@ Radiation3DView::Radiation3DView(QWidget* parent) : QWidget(parent)
     seeThroughControl_->setObjectName(QStringLiteral("radiation3DSeeThrough"));
     seeThroughControl_->setToolTip(tr("Show the antenna and the far side through a shaded surface"));
     seeThroughControl_->setChecked(QSettings{}.value(QStringLiteral("radiation3D/seeThrough"), true).toBool());
-    referenceControl_ = new QCheckBox(tr("Show Historical Overlay"), this);
+    referenceControl_ = new QCheckBox(tr("Show Compared Run"), this);
     referenceControl_->setObjectName(QStringLiteral("radiation3DShowReference"));
     referenceControl_->setChecked(false);
     referenceControl_->setEnabled(false);
@@ -2262,9 +2262,9 @@ void Radiation3DView::refresh()
             text += tr(" · Partial coverage; request Full 3D Pattern for a complete surface.");
         if (referenceData_ && referenceControl_->isChecked())
             text += referenceRadiation.empty()
-                ? tr(" · Historical overlay %1 unavailable: exact frequency/grid differs")
+                ? tr(" · Compared run %1 unavailable: exact frequency/grid differs")
                       .arg(referenceLabel_)
-                : tr(" · Historical overlay %1 shown dashed").arg(referenceLabel_);
+                : tr(" · Compared run %1 shown dashed").arg(referenceLabel_);
         summary_->setText(text);
     } else {
         summary_->setToolTip({});
@@ -2362,7 +2362,7 @@ RadiationPerformanceView::RadiationPerformanceView(QWidget* parent)
     direction->addWidget(forwardAzimuth_);
     direction->addWidget(usePatternPeak_);
     direction->addStretch();
-    referenceControl_ = new QCheckBox(tr("Show Historical Overlay"), this);
+    referenceControl_ = new QCheckBox(tr("Show Compared Run"), this);
     referenceControl_->setObjectName(QStringLiteral("radiationPerformanceShowReference"));
     referenceControl_->setChecked(false);
     referenceControl_->setEnabled(false);

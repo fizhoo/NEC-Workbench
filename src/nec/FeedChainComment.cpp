@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <span>
@@ -908,6 +909,44 @@ auto writeChain(std::string_view source, const std::optional<model::FeedChain>& 
     return result;
 }
 
+}
+
+auto feedChainHash(const std::vector<std::string>& lines) -> std::string
+{
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto add = [&hash](unsigned char byte) {
+        hash ^= byte;
+        hash *= 1099511628211ULL;
+    };
+    for (const auto& line : lines) {
+        for (const auto character : line) add(static_cast<unsigned char>(character));
+        add('\n');
+    }
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string text(16, '0');
+    for (auto index = 15; index >= 0; --index) {
+        text[static_cast<std::size_t>(index)] = digits[hash & 0xF];
+        hash >>= 4;
+    }
+    return text;
+}
+
+auto feedChainFingerprint(const std::optional<model::FeedChain>& chain) -> FeedChainFingerprint
+{
+    FeedChainFingerprint result;
+    if (chain && !chain->empty()) {
+        // The parts listed in electrical order, without ids, so list order and ids never count.
+        auto canonical = *chain;
+        canonical.match.clear();
+        for (const auto index : model::electricalOrder(*chain)) {
+            auto part = chain->match[index];
+            part.id = 0;
+            canonical.match.push_back(std::move(part));
+        }
+        result.lines = feedChainLines(canonical, true);
+    }
+    result.hash = feedChainHash(result.lines);
+    return result;
 }
 
 }

@@ -26,7 +26,11 @@ jobs:
           sudo apt-get install --yes ninja-build cmake qt6-base-dev qt6-svg-dev \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNECWB_BUILD_TESTS=ON
+        # Ubuntu's GCC warns about aggregate members left out of an initializer; those
+        # warnings fail this build (NECWB_WARNINGS_AS_ERRORS), so they cannot slip back in.
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNECWB_BUILD_TESTS=ON
+          -DNECWB_WARNINGS_AS_ERRORS=ON
       - name: Qt version
         run: dpkg-query --show qt6-base-dev qt6-svg-dev
       - name: Build

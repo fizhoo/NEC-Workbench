@@ -76,7 +76,12 @@ ResultsController::ResultsController(QWidget* parent)
         setFrequency(frequency);
     });
     fullView_->setBackCallback([this] { if (showFullView_) showFullView_(false); });
-    fullView_->setMeasuredCallbacks([this] { chooseMeasured(); }, [this] { removeMeasured(); });
+    fullView_->setMeasuredActions({
+        [this] { chooseMeasured(fullView_); },
+        [this](bool shown) { setMeasuredShown(shown); },
+        [this](analysis::ReferencePlane measuredAt) { setMeasuredAt(measuredAt); },
+        [this] { removeMeasured(); },
+    });
     fullView_->setPlaneChangedCallback(
         [this](analysis::ReferencePlane shown, analysis::ReferencePlane measuredAt) {
             setPlanes(shown, measuredAt);
@@ -286,8 +291,12 @@ auto ResultsController::loadMeasured(const QString& path) -> QString
                     formatDecimal(data->points.back().frequencyMHz),
                     formatReferenceImpedance(data->referenceImpedanceOhms)));
     }
-    measuredFiles::remember(modelPath_, path);
+    // A new file, or one in place of another, is shown; it keeps where the last one was
+    // measured, and that is saved with it, so this session and the next agree.
+    state_.measured.shown = true;
     setMeasured(std::move(data));
+    recordMeasuredFeed();
+    rememberMeasured();
     return {};
 }
 
@@ -295,6 +304,43 @@ void ResultsController::removeMeasured()
 {
     measuredFiles::forget(modelPath_);
     setMeasured(nullptr);
+    // The next file starts measured at the antenna, as it does after reopening.
+    setPlanes(state_.feed.shown, analysis::ReferencePlane::Feedpoint);
+}
+
+void ResultsController::setMeasuredShown(bool shown)
+{
+    if (!state_.measured.data || state_.measured.shown == shown) return;
+    state_.measured.shown = shown;
+    ++state_.measuredVersion;
+    refresh();
+}
+
+void ResultsController::setMeasuredAt(analysis::ReferencePlane measuredAt)
+{
+    if (state_.feed.measuredAt == measuredAt) return;
+    setPlanes(state_.feed.shown, measuredAt);
+    if (!state_.measured.data) return;
+    recordMeasuredFeed();
+    rememberMeasured();
+}
+
+void ResultsController::recordMeasuredFeed()
+{
+    if (!state_.measured.data) return;
+    state_.measured.feedAtLoad = nec::feedChainFingerprint(state_.feed.chain);
+    ++state_.measuredVersion;
+    refresh();
+}
+
+void ResultsController::rememberMeasured()
+{
+    if (!state_.measured.data) return;
+    measuredFiles::remember(modelPath_, state_.measured.data->path);
+    measuredFiles::rememberMeasuredAtRadio(modelPath_,
+        state_.feed.measuredAt == analysis::ReferencePlane::Radio);
+    measuredFiles::rememberFeedSystem(modelPath_, state_.measured.data->path,
+        state_.measured.feedAtLoad);
 }
 
 void ResultsController::openModel(const QString& modelPath)
@@ -316,7 +362,18 @@ void ResultsController::openModel(const QString& modelPath)
         }
         return;
     }
+    const auto feed = measuredFiles::feedSystem(modelPath, remembered);
+    state_.measured.shown = true;
     setMeasured(std::move(data));
+    if (feed) {
+        state_.measured.feedAtLoad = *feed;
+        ++state_.measuredVersion;
+        refresh();
+    } else {
+        // Saved before the feed system was kept with the file: the deck's, as it opens.
+        recordMeasuredFeed();
+        rememberMeasured();
+    }
 }
 
 void ResultsController::modelSavedAs(const QString& modelPath)
@@ -325,10 +382,8 @@ void ResultsController::modelSavedAs(const QString& modelPath)
     modelPath_ = modelPath;
     fullView_->modelSavedAs(modelPath);
     // The saved model replaces whatever was at that path, measured file association included.
-    if (state_.measured) {
-        measuredFiles::remember(modelPath_, state_.measured->path);
-        measuredFiles::rememberMeasuredAtRadio(modelPath_,
-            state_.feed.measuredAt == analysis::ReferencePlane::Radio);
+    if (state_.measured.data) {
+        rememberMeasured();
     } else {
         measuredFiles::forget(modelPath_);
     }
@@ -385,8 +440,6 @@ void ResultsController::setFeedHoveredCallback(std::function<void(model::FeedSel
 void ResultsController::setPlanes(analysis::ReferencePlane shown,
     analysis::ReferencePlane measuredAt)
 {
-    if (state_.measured && state_.feed.measuredAt != measuredAt)
-        measuredFiles::rememberMeasuredAtRadio(modelPath_, measuredAt == analysis::ReferencePlane::Radio);
     if (state_.feed.shown == shown && state_.feed.measuredAt == measuredAt) return;
     state_.feed.shown = shown;
     state_.feed.measuredAt = measuredAt;
@@ -396,21 +449,23 @@ void ResultsController::setPlanes(analysis::ReferencePlane shown,
 
 void ResultsController::setMeasured(MeasuredData::Pointer measured)
 {
-    if (!measured && !state_.measured) return;
-    state_.measured = std::move(measured);
+    if (!measured && !state_.measured.data) return;
+    state_.measured.data = std::move(measured);
+    if (!state_.measured.data) state_.measured.feedAtLoad = {};
     ++state_.measuredVersion;
     refresh();
 }
 
-void ResultsController::chooseMeasured()
+void ResultsController::chooseMeasured(QWidget* parent)
 {
-    const auto folder = state_.measured ? QFileInfo(state_.measured->path).path()
+    if (parent == nullptr) parent = fullView_;
+    const auto folder = state_.measured.data ? QFileInfo(state_.measured.data->path).path()
         : modelPath_.isEmpty() ? QString{} : QFileInfo(modelPath_).path();
-    const auto path = QFileDialog::getOpenFileName(fullView_, QObject::tr("Show Measured File"),
+    const auto path = QFileDialog::getOpenFileName(parent, QObject::tr("Load Measurement"),
         folder, QObject::tr("Touchstone one-port (*.s1p *.S1P);;All files (*)"));
     if (path.isEmpty()) return;
     if (const auto error = loadMeasured(path); !error.isEmpty()) {
-        QMessageBox::warning(fullView_, QObject::tr("Measured File Not Shown"),
+        QMessageBox::warning(parent, QObject::tr("Measured File Not Shown"),
             QObject::tr("%1 cannot be shown.\n\n%2").arg(QFileInfo(path).fileName(), error));
     }
 }

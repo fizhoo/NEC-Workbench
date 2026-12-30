@@ -1,7 +1,8 @@
 # Feed-chain order: positioned parts on one physical feedline
 
 Status: approved design (2026-12-19), written down with PR A (2026-12-23); PR B's specifics
-in §15, PR C's in §16, PR D's in §17, the alpha.7 polish in §18.
+in §15, PR C's in §16, PR D's in §17, the alpha.7 polish in §18, the shared measurement and
+↑/↓ across places in §19.
 This file is the reference for PR A to PR D. Start from it after a context reset: it records
 what was decided, what is built, and what is still to build. Where the code and this file
 disagree, the file says what was agreed; fix whichever one is wrong, and say so in the PR.
@@ -13,8 +14,10 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 | PR B (#42) | Physical Feed page list, family labels in electrical order, Feed page → chart selection | merged (84191d1) |
 | PR C (#43) | Selection-first chart interaction and position dragging | merged (2e1da7e) |
 | PR D (#44) | Family colours, labels, ANT/RADIO markers, arrows, network strip | merged (c38dfe4) |
-| Polish | First-user fixes before alpha.7: strip after a run, spin boxes, Show at, summary, legend, tooltips, hover, colours (§18) | open, not merged |
-| Later | Contextual g = 1 circle; lossy inverse value tuning; measured-through snapshot | not started |
+| Polish (#47) | First-user fixes before alpha.7: strip after a run, spin boxes, Show at, summary, legend, tooltips, hover, colours (§18) | merged (be99d72) |
+| Measured | Last before alpha.7: one shared measurement on every frequency plot, Info…, estimate label, readout Δf, dropped samples, ↑/↓ across places, caption placement, "Compare with run…" (§19) | open, not merged |
+| alpha.8 | Measured-antenna matching: a frozen measured-through network, "Match against: Measured" (§19.8) | not started |
+| Later | Contextual g = 1 circle; lossy inverse value tuning | not started |
 
 Each PR is authorised separately. Do only the authorised one, open it into main, do not
 merge, and stop for review.
@@ -369,7 +372,7 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
    ┃   RG-213      41 ft     25–66 ft
    T5  Transformer 2:1       Radio
    RADIO
- [+ ▾] [−] [↑] [↓]        ↑↓: same place only
+ [+ ▾] [−] [↑] [↓]        ↑↓: same place, then the next place (§19.6)
 ── C4  Shunt C ─────────────────────────
  Value [ 120   ] pF     Q [ Ideal ]
  At    ( ) Feedpoint end
@@ -379,7 +382,8 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
 
 - The balun is a row like any part; its ratio and loss are its fields. The separate balun
   controls at the top go away.
-- ↑/↓ swap only with the neighbour at the same place (same endpoint, or same distance), the
+- (Changed in §19.6: at the edge of its place a part now moves to the next place.)
+  ↑/↓ swap only with the neighbour at the same place (same endpoint, or same distance), the
   balun included; that is the only way to reorder equal positions.
 - `+` inserts after the selection at the same place; with nothing selected, last at the
   feedpoint. A second balun cannot be added (the menu item is disabled while one exists).
@@ -461,6 +465,9 @@ ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RA
 
 ## 11. Measured and historical overlays
 
+(The historical overlay is called the **compared run** in the UI since §19: "Compare with
+run…". "Measured" always means an analyzer file.)
+
 Four networks are distinct: (a) the network present when a measurement was made, (b) the
 network being tuned, (c) the network used for de-embedding, (d) the plane shown. Today
 (b) = (c).
@@ -472,8 +479,12 @@ network being tuned, (c) the network used for de-embedding, (d) the plane shown.
   measured-at × shown combinations, before and after a chain edit.
 - The historical overlay is moved through the current feed system too: it compares antennas,
   not feed systems. No historical feed-system comparison is planned.
-- Later: a "measured through" chain snapshot taken when a file is tagged, so a measurement is
-  de-embedded through the network it was measured with.
+- Since §19 the feed system is recorded with the file when it is loaded or its "measured
+  at" changes (its canonical lines and their hash, saved per model and file). This PR uses
+  only the hash, to label the misleading view and warn when the feed system has changed;
+  the math is unchanged.
+- alpha.8: those lines become the frozen "measured through" network, so a measurement is
+  de-embedded through the network it was measured with (§19.8).
 
 PR A must keep those tests passing unchanged; positioned parts change nothing in how planes
 are chosen.
@@ -592,6 +603,32 @@ hint shown once; hover both ways with no selection or Undo change; palette disti
 contrast on both sets; Parts labelled and the controls fitting 430 px; the strip with a feed
 system and no results.
 
+### 12.7 Measured (core and smoke, §19)
+
+Core (`tests/CoreTests.cpp`): `testMeasuredSamples` (dropped samples counted, `gapBefore`,
+option line kept, `measuredSampleNear` in a hole, at the edges, outside, one sample, none;
+`finiteImpedance` and the planes never passing a non-finite value); `testFeedChainFingerprint`
+(same network listed differently gives the same lines and hash, electrical order, a changed
+part changes the hash, no chain, the saved FNV-1a values); `testFeedPartSteps` (↑ from the
+radio to the feedpoint place by place and ↓ back, landing last and first, distance and unit
+taken from the parts there, the deck round trip, no line, an empty line, disabled ends).
+
+Smoke, group `measured` (`tests/PlotSmokeMeasured.cpp`): one measurement on the Smith chart,
+SWR plot, impedance plot and thumbnail, loaded from the Smith chart's and the sweep plots'
+Load… (a real file dialog answered by the test) and from File → Load Measurement…; Show
+from either menu and a click on either legend entry hiding and showing it everywhere;
+Remove; the renamed "Compare with run…" controls and no "Overlay" left in the window; Info…
+contents in every measured-at × Show at case, not modal, closing with its view and on
+Remove; the estimate label in the readout, legends and summary tooltip, the changed-feed-
+system warning and its tooltip, the recorded lines and hash saved and reloaded, re-recorded
+when "measured at" changes; Δf, "no measurement" in a hole and outside the file, the
+per-trace "outside range"; dropped samples breaking the Smith, SWR and impedance traces and
+counted in Info…, no inf or nan; the load / at radio / remove / load / reopen sequence and the
+replace sequence; ↑/↓ on the Feed page with and without a line, one commit a press, the
+disabled ends, the tooltips, At following; the selected-frequency caption inside the plot
+area and clear of the legend at three sizes and three cursor positions. `results`: the
+measured readout lines and the Feed page's ↑/↓ enabled states follow the new rules.
+
 ## 13. Ownership
 
 | Concern | Owner |
@@ -604,8 +641,14 @@ system and no results.
 | Drag transaction, selection bridge | `SmithChartView`, `ResultsController` |
 | Rendering, hit testing, strip | `SmithChartWidget`, `NetworkStrip` |
 | Feed page | `FeedChainEditor`, `MatchNetworkEditor` |
+| ↑/↓ across places | `model/FeedChainEdit` (`stepPart`, `canStepPart`) |
+| The one measurement, shown/hidden, recorded feed system | `ResultsController` (`ResultState::measured`, a `MeasuredState`) |
+| Measured ▾ and Info… | `ui/analysis/MeasuredMenu` (one class, on the Smith chart and the sweep plots) |
+| Coverage rule, dropped samples | `analysis/Touchstone` (`measuredSampleNear`, `measuredImpedances`) |
+| Feed-system fingerprint | `nec/FeedChainComment` (`feedChainFingerprint`, `feedChainHash`) |
 
-MainWindow gets no new logic.
+MainWindow gets no new logic (File → Load Measurement… is one action calling
+`ResultsController::chooseMeasured`).
 
 ## 14. PR A specifics
 
@@ -886,3 +929,136 @@ A first-time user's report on the Smith chart and Feed page (#45, #46 and ten mo
 - **Colours**: see §9.
 - **Tests**: §12.6. Every #40–#44 smoke test passes unchanged except where they read the
   summary's SWR, which now spans two labels.
+
+## 19. Shared measurement, ↑/↓ across places (last PR before alpha.7)
+
+Measured-antenna matching (a frozen measured-through network, "Match against: Measured") is
+deliberately not here: it is alpha.8 (§19.8).
+
+### 19.1 One measurement for every frequency plot
+
+The `.s1p` file was loaded only from the Smith chart's Measured ▾ but drawn on the SWR plots
+too, where users did not know it was there and could not hide it. Now:
+
+- `ResultState::measured` is a `MeasuredState` (`ui/analysis/MeasuredData.h`): the file
+  (`MeasuredData`), `shown`, and the feed system recorded with it (`feedAtLoad`).
+  `ResultsController` owns it; no chart does. Every change bumps `measuredVersion`, and
+  `applyResultState` hands the state to each view as before.
+- `MeasuredMenu` (`ui/analysis/MeasuredMenu`) is the one Measured ▾: Load…, Show (checkable),
+  Measured at the antenna (feedpoint) / Measured at the radio (through the feed line), Info…,
+  Remove. Its object names take a prefix: `smith…` on the Smith chart, `sweep…` in the sweep
+  plots' heading (one control for the SWR and impedance plots, which are one view). Both
+  call the same `MeasuredActions`, which `ResultsController` gives `ResultFullView`. The
+  results column's thumbnail is a compact `SweepPlotsView` whose heading, and so its menu, is
+  never shown.
+- The impedance plot now draws the file's R (left axis, dash-dot) and X (right axis,
+  dotted) within the model's frequencies, as the SWR plot draws its SWR.
+- `SweepPlotWidget` gives the measured file its legend entries (`MeasuredLegend`, one per
+  measured trace, each with its pen style): one on the SWR plot, the file name; two on the
+  impedance plot, "<file> R" and "<file> X", each with the estimate suffix when it applies;
+  "(hidden)" and faded when hidden. A click on any of them calls back to toggle Show; the
+  series themselves have no entry of their own.
+- File → Load Measurement… calls `ResultsController::chooseMeasured(window)`.
+- Loading a file shows it (Show on), whatever the last one was.
+
+### 19.2 Info…
+
+`MeasuredInfoPopup`: a `Qt::Tool` frame, not modal, no permanent panel. `measuredInfoLines`
+gives its lines: file name and folder, frequency range, samples and how many were dropped,
+format (unit, RI/MA/DB) and file Z0 (`TouchstoneFile::frequencyUnit`/`format`), where it was
+measured, and how it is shown (as measured; moved forward to the radio; moved to the antenna
+as an estimate; "(hidden)"), plus the changed-feed-system warning. Each menu owns its pop-up;
+it follows the state while its view is on screen and closes when the view is hidden
+(`MeasuredMenu::hideEvent`) or the file is removed, as only the view on screen is kept up to
+date.
+
+### 19.3 The estimate label and the changed feed system
+
+`measuredShownAs(state, planes)`: `moved` (measured at ≠ shown, with a chain), `estimate`
+(measured at the radio, shown at the antenna) and `feedChanged` (an estimate, and
+`feedChainFingerprint(planes.chain).hash` ≠ the recorded hash). With `estimate` the Smith
+chart's trace gets `note` = "estimate: backed out through the current feed system" (legend
+line and a readout line), the sweep legends and series names add it, and the sweep summary
+and its tooltip say it. With `feedChanged` the readout adds `warning` ("feed system changed
+since this file was loaded: the estimate includes parts that weren't there"), whose tooltip
+(over the readout) points to Show at: Radio; the sweep legend entry's tooltip and the summary
+tooltip carry it too. Nothing is blocked; the math is unchanged.
+
+The fingerprint (`nec::feedChainFingerprint`) is the chain's canonical lines: the parts in
+electrical order, ids cleared, the balun spelled as a match line among them
+(`feedChainLines(…, orderedBalun = true)`), so equal chains (==) give equal lines; and
+`feedChainHash`, 16 hex digits of FNV-1a 64 over the lines, each ended by `\n` (saved, so it
+must never change). No chain has no lines. It is recorded at load, when "measured at"
+changes, and, for a file remembered before this PR, when the model opens with the deck's
+chain. `measuredFiles::rememberFeedSystem` saves `{file, hash, lines}` per model under
+`results/measuredFeedSystem`; `feedSystem(model, file)` reads it back only for the same file.
+Only the hash is compared in this PR; the lines are kept for alpha.8.
+
+### 19.4 The readout's frequency
+
+`analysis::measuredSampleNear(count, frequency(i), at, holes)`: the nearest sample by
+bisection (a tie goes to the lower one), the gap At: − sample, and whether it **covers** At:.
+Rule: At: is covered when it is inside [first, last] and no farther from the nearest sample
+than half the smaller of the gaps between that sample and its neighbours in the original file
+(a 1e-9 relative tolerance). The neighbours include the **holes**: the frequencies of the
+file's samples that are not on the trace, dropped (`MeasuredData::droppedFrequenciesMHz`, from
+`measuredImpedances`) or not moved through the feed system (`SmithTrace::holesMHz`). So any
+At: nearer a dropped sample than a valid one reads "no measurement"; a file with nothing
+dropped keeps the plain rule;
+exactly on a sample is always covered, so a one-sample file covers its own frequency only. In
+an even sweep every frequency in range is covered (the bracketing interval is the spacing).
+Around a dropped sample nothing nearer it than a valid sample is covered, and across a sparse
+stretch the middle is not, which is where
+the readout would otherwise show a far-away sample as if it were At:. No interpolation.
+
+The readout shows "file · measured 14.205 MHz · Δ +5 kHz" (Δ only when not zero;
+`formatFrequencyDelta` rounds to whole hertz first, then Hz, kHz or MHz), or "file · no
+measurement at 14.200 MHz" with no values and no diamond. "outside range" is worked out per
+entry from its own frequency, the model's at At: and the measured sample's own, in the readout
+and in `layoutChart`'s template lines (which also hold the note and warning lines).
+
+### 19.5 Data fixes
+
+- (a) `measuredImpedances(file, &dropped)` counts the samples with no finite impedance and
+  marks the next kept one `gapBefore` (not the first kept one). `SmithPoint::breakBefore`
+  and `PlotSeries::breaksBefore` break the Smith and sweep traces there; a sample the planes
+  cannot move breaks them too. `drawLonePoints`, on the sweep plots and the Smith chart,
+  splits each trace into its connected pieces and marks every piece of one point, so a
+  sample alone between two dropped ones is drawn, on screen and in an exported image.
+- (b) `analysis::finiteImpedance` guards `impedanceFromReflection` (Γ a hair from 1
+  overflows) and `FeedPlanes::model`/`measured`, so no renderer is given inf or NaN.
+- (c) "Measured at": loading a file, or replacing one, keeps the session's choice and saves
+  it with the file; Remove forgets the file and sets the choice back to the antenna in the
+  session as in the settings; reopening reads it back. Before, Remove forgot the saved value
+  but kept the session's, so a file loaded next was "at the radio" now and "at the antenna"
+  after reopening. `setPlanes` (Show at) no longer saves anything; `setMeasuredAt` saves.
+
+### 19.6 ↑/↓ across places
+
+`model::stepPart(chain, id, step)`: `movePart` (the swap within a place, unchanged) when it
+can; otherwise the part moves to the neighbouring stop. Stops, from the antenna:
+Feedpoint, each distance along the line a part occupies (only where a line of some length
+holds it, `distance ≤ length`, plus the part's own), Radio; no line or no part along it makes
+Feedpoint and Radio neighbours. It lands last at the new stop going ↑ and first going ↓
+(inserted after the last, or before the first, part listed there; a stop with no parts keeps
+its list position), taking the distance and its unit from the parts there. `canStepPart` is
+false only for the first part at the feedpoint end (↑) and the last at the radio end (↓). The
+Feed page calls them, refreshes the selected part's fields (At follows), and commits once
+per press. Tooltips: "Move toward the antenna (set At to place it anywhere along the line)"
+and "Move toward the radio (…)".
+
+### 19.7 The selected-frequency caption
+
+`SweepPlotWidget::selectedCaptionRect`: inside the plot area, 3 px under its top, beside the
+cursor line (right of it, else left), clamped between the plot's sides, on a translucent
+background; nothing when the plot is too narrow for it. Tick labels and axis titles are
+outside the plot area and the legend above it, so it can overlap none of them at any size.
+`selectedCaptionRect` and `legendRect` are widget properties for the test.
+
+### 19.8 alpha.8: measured-antenna matching (not in this PR)
+
+The saved lines are the network the file was measured through. alpha.8 will de-embed a file
+measured at the radio through those lines rather than the current chain, and offer "Match
+against: Measured" on the Smith chart, so tuning a network against a real antenna needs no
+reload.
+

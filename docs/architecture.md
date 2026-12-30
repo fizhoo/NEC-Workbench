@@ -105,13 +105,14 @@ a full result view, the NEC Deck (raw source), the Average Gain Test, or
 Segmentation Convergence. `WorkbenchLayout` keeps them all in one stack, so each keeps its
 state while another is shown. The collapsible results column is on the right. The results (`ui/results`) are:
 
-- `ResultsController`, which owns the displayed run, the overlay, the stale flag, and
+- `ResultsController`, which owns the displayed run, the compared run (the historical overlay,
+  "Compare with run…" in the UI), the measurement, the stale flag, and
   the one selected solve and frequency (`ResultState`), and brings everything else up to
   date. It keeps the whole run and gives every view the selected solve
   (`analysis::resultForSolve`), the last by default; `SolveSelector` beside the frequency
   picks another and shows only when the run has more than one.
 - `ResultsColumn`: `KeyNumberStrip` (the frequency selector and key numbers), the
-  overlay control, four `ResultThumbnail`s, and the More Views list.
+  Compare / Compare with run… control (`HistoricalOverlayControl`), four `ResultThumbnail`s, and the More Views list.
 - `ResultFullView`: one existing result view with all its controls in the center. The
   full views keep the last full run; only the Smith chart (`ui/analysis/SmithChartView`)
   also takes the live feedpoints (`ResultState::liveFeedpoints`, given while the last solve
@@ -123,12 +124,28 @@ state while another is shown. The collapsible results column is on the right. Th
   `amateurBandPresets` share) that the shown solve reaches. `SmithChartWidget` draws only
   the points in range but reads out At: from all of them. The range is kept per model path
   for the session (`ResultsController::openModel` and `modelSavedAs` pass the path on).
-- A measured `.s1p` file: the Qt-free `analysis/Touchstone` parses it and turns S11 into
-  impedances with the file's reference; `ui/analysis/MeasuredData` loads it and remembers
-  it per saved model in the settings. `ResultsController` owns the one shown
-  (`ResultState::measured`) and the model path it belongs to (`openModel`, `modelSavedAs`);
-  the Smith chart draws it whole and `SweepPlotsView` its SWR within the model's
-  frequencies, in the column's thumbnail and the full view alike.
+- A measured `.s1p` file, the one **measurement**: the Qt-free `analysis/Touchstone` parses
+  it and turns S11 into impedances with the file's reference, dropping (and counting) samples
+  with no finite impedance and marking where the trace breaks (`gapBefore`); its
+  `measuredSampleNear` decides which sample, if any, stands for At: (inside the file and
+  within half the local sample spacing, dropped samples counting as neighbours; no
+  interpolation). `ui/analysis/MeasuredData` loads
+  it and remembers it per saved model in the settings, with where it was measured and the feed
+  system recorded with it (`nec::feedChainFingerprint`: canonical lines in electrical order and
+  their hash, kept for alpha.8's measured-through network; only the hash is compared now).
+  `ResultsController` owns it as `ResultState::measured`, a `MeasuredState` (the file, Show,
+  the recorded feed system) together with the model path it belongs to (`openModel`,
+  `modelSavedAs`); no chart owns it. `ui/analysis/MeasuredMenu` is the one Measured ▾ (Load…,
+  Show, Measured at, Info…, Remove), placed on the Smith chart and in the sweep plots' heading,
+  both calling the controller's `MeasuredActions`; File › Load Measurement… calls
+  `ResultsController::chooseMeasured`. Its Info… is a small non-modal `MeasuredInfoPopup` that
+  closes with its view. The Smith chart draws the file whole, and `SweepPlotsView` its SWR and
+  its R and X within the model's frequencies, in the column's thumbnail and the full view
+  alike, every trace broken at dropped samples; `SweepPlotWidget`'s legend has one entry for
+  it, which a click shows or hides everywhere. `measuredShownAs` says when a file measured at
+  the radio is shown at the antenna, backed out through the current feed system: an estimate,
+  so labelled, with a warning in the readout once the feed system differs from the one
+  recorded. `analysis::finiteImpedance` keeps every impedance given to a plot finite.
 - The feed system (balun, line and matching network between the feedpoint and the radio) is
   post-solve circuit math, tied to the deck but never given to a solver; its design, for
   this and the next pull requests, is `docs/design/feed-chain-order.md`. `model/FeedChain`
@@ -177,8 +194,9 @@ state while another is shown. The collapsible results column is on the right. Th
   (`analysis::networkRows`: the parts, the balun among them, and the main line's slices as
   read-only rows), labelled by family in that order (`model::partLabels`, which the Smith
   chart and the model tree use too), with the selected part's fields under it. Every list
-  edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ only
-  with the neighbour at the same place, the place moved next to the line); a slice row
+  edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ with
+  the neighbour at the same place and, at the edge of a place, to the next place along:
+  Feedpoint, each occupied distance, Radio (`stepPart`), the place moved next to the line); a slice row
   selects the main line. The page owns the parts' ids: it sends its chain to `ResultsController::previewFeedChain`,
   which takes the ids of an equal chain (`model::adoptPartIds`), so the chart's paths carry
   them through any re-read of the deck. The page's `FeedSelection` goes to `ResultsController::
@@ -275,9 +293,9 @@ order of `ui/layoutVersion`: version 1 removes what the earlier separate windows
 window state saved; version 2 drops a saved nec2c or OpenNEC path that is only what the
 PATH gives, so the bundled engines are found first.
 
-The historical-overlay controller selects at most one archived run
-and never changes the active result; the results column's one overlay control decides
-whether to display it. Its feedpoints match the current run's by source and frequency
+The historical-overlay controller selects at most one archived run (the "compared run": the UI
+says "Compare with run…" so that "Measured" only ever means an analyzer file) and never changes
+the active result; the results column's one Compare control decides whether to display it. Its feedpoints match the current run's by source and frequency
 (`analysis::matchingReferenceFeedpoints`), the one rule for the overlay status, the sweep
 plots and the Smith chart.
 

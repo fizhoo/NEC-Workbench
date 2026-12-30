@@ -26,6 +26,8 @@ struct SmithPoint {
     std::complex<double> impedance;
     // The feed chain's loss there, read out when a chain is set.
     std::optional<double> chainLossDb;
+    // The line does not join this point to the one before: samples were dropped between them.
+    bool breakBefore{};
 };
 
 struct SmithTrace {
@@ -37,6 +39,15 @@ struct SmithTrace {
     // selected, since its frequencies are not the model's. Its points are in ascending
     // frequency, as the file's are.
     bool measured{};
+    // The measured file's: what the legend and the readout add to its name ("estimate: …"),
+    // and a warning line for the readout with its tooltip.
+    QString note{};
+    QString warning{};
+    QString warningToolTip{};
+    // The measured file's: frequencies of its samples not on the trace (dropped, or not moved
+    // through the feed system), ascending. A readout nearer one of them than a sample has no
+    // measurement.
+    std::vector<double> holesMHz{};
 };
 
 struct SmithLivePoint {
@@ -165,6 +176,13 @@ private:
     struct ReadoutEntry {
         QString label;
         SmithPoint point;
+        // The measured file's: its sample nearest At:, how far from At: it is, whether it stands
+        // for At: at all (analysis::measuredSampleNear), and the trace's note and warning.
+        bool measured{};
+        bool covered{true};
+        double deltaMHz{};
+        QString note{};
+        QString warning{};
     };
 
     // A handle of the selected part: which, and whether it can be dragged (a position on a line
@@ -234,7 +252,10 @@ private:
     auto drawTrace(QPainter& painter, const SmithTrace& trace) -> int;
     void drawEnds(QPainter& painter, const SmithTrace& trace, const std::vector<QPointF>& placed);
     void drawLonePoints(QPainter& painter);
-    [[nodiscard]] auto nearestMeasured(const SmithTrace& trace) const -> const SmithPoint*;
+    // The measured sample that stands for At: (nothing where none does: outside the file, or in
+    // a hole of it), and how far it is from At:.
+    [[nodiscard]] auto nearestMeasured(const SmithTrace& trace, double* deltaMHz = nullptr,
+        bool* covered = nullptr) const -> const SmithPoint*;
     void drawMeasuredMarker(QPainter& painter);
     void drawSelectedMarkers(QPainter& painter);
     void drawLivePoints(QPainter& painter);

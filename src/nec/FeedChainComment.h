@@ -77,6 +77,22 @@ struct FeedChainRead {
 // line, among the others in list order.
 [[nodiscard]] auto feedChainLines(const model::FeedChain& chain, bool orderedBalun = false)
     -> std::vector<std::string>;
+// A feed system as the measured file remembers it (docs/design/feed-chain-order.md §19): its
+// canonical lines, the parts in electrical order and the balun spelled as a match line among
+// them, so two chains that are the same network (==) give the same lines; and a hash of them
+// that tells whether the feed system has changed since. No chain, or an empty one, has no lines
+// and the hash of nothing.
+struct FeedChainFingerprint {
+    std::vector<std::string> lines{};
+    std::string hash{};
+    auto operator==(const FeedChainFingerprint&) const -> bool = default;
+};
+[[nodiscard]] auto feedChainFingerprint(const std::optional<model::FeedChain>& chain)
+    -> FeedChainFingerprint;
+// The hash of some canonical lines: 16 hex digits of a 64-bit FNV-1a over the lines, each
+// ended by a newline. Stable across platforms and runs, as it is saved.
+[[nodiscard]] auto feedChainHash(const std::vector<std::string>& lines) -> std::string;
+
 // The source with its feed and match lines changed to say the chain, or removed for nothing or
 // an empty chain, changing as few lines as it can: a line that says the same keeps its text, a
 // changed one is replaced where it stands, and a new one goes beside its neighbours. A feed or

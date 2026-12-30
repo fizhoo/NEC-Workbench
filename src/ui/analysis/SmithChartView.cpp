@@ -126,36 +126,8 @@ SmithChartView::SmithChartView(QWidget* parent)
     addShowAtItems(plane_);
     for (auto* box : {source_, range_, swrCircle_, plane_}) shrinkable(box);
 
-    // Measured ▾: load, where it was measured, remove.
-    measuredButton_ = new QToolButton(this);
-    measuredButton_->setObjectName(QStringLiteral("smithMeasured"));
-    measuredButton_->setText(tr("Measured"));
-    measuredButton_->setPopupMode(QToolButton::InstantPopup);
-    measuredButton_->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
-    auto* measuredMenu = new QMenu(measuredButton_);
-    auto* load = measuredMenu->addAction(tr("Load…"));
-    load->setObjectName(QStringLiteral("smithLoadMeasured"));
-    load->setToolTip(tr("Show a measured .s1p file (S11) over the model"));
-    measuredMenu->addSeparator();
-    auto* atGroup = new QActionGroup(measuredMenu);
-    measuredAtFeedpoint_ = measuredMenu->addAction(tr("Measured at the antenna (feedpoint)"));
-    measuredAtFeedpoint_->setObjectName(QStringLiteral("smithMeasuredAtFeedpoint"));
-    measuredAtRadio_ = measuredMenu->addAction(tr("Measured at the radio (through the feed line)"));
-    measuredAtRadio_->setObjectName(QStringLiteral("smithMeasuredAtRadio"));
-    for (auto* action : {measuredAtFeedpoint_, measuredAtRadio_}) {
-        action->setCheckable(true);
-        action->setToolTip(tr("Where the analyzer was connected. At the antenna: straight to the "
-                              "feedpoint, so the file is the antenna alone. At the radio: at the "
-                              "radio end, through the feed line and the rest of the feed system. "
-                              "Workbench moves the file through the feed system when it is shown "
-                              "at the other end."));
-        atGroup->addAction(action);
-    }
-    measuredMenu->setToolTipsVisible(true);
-    measuredMenu->addSeparator();
-    removeMeasured_ = measuredMenu->addAction(tr("Remove"));
-    removeMeasured_->setObjectName(QStringLiteral("smithRemoveMeasured"));
-    measuredButton_->setMenu(measuredMenu);
+    // Measured ▾: the one shared measurement, as on the sweep plots.
+    measuredMenu_ = new MeasuredMenu(QStringLiteral("smith"), this);
 
     // Export ▾: the chart as an image, its values as CSV.
     auto* exportButton = new QToolButton(this);
@@ -179,7 +151,7 @@ SmithChartView::SmithChartView(QWidget* parent)
     controls->addWidget(range_);
     controls->addWidget(fit_);
     controls->addWidget(swrCircle_);
-    controls->addWidget(measuredButton_);
+    controls->addWidget(measuredMenu_);
     // The network strip under the chart, shown or collapsed to nothing; there only with a feed
     // system.
     networkToggle_ = new QToolButton(this);
@@ -240,11 +212,9 @@ SmithChartView::SmithChartView(QWidget* parent)
     const auto planePicked = [this] {
         if (!planeChanged_) return;
         planeChanged_(static_cast<analysis::ReferencePlane>(plane_->currentData().toInt()),
-            measuredAtRadio_->isChecked() ? analysis::ReferencePlane::Radio
-                                          : analysis::ReferencePlane::Feedpoint);
+            feed_.measuredAt);
     };
     connect(plane_, &QComboBox::activated, this, planePicked);
-    connect(atGroup, &QActionGroup::triggered, this, planePicked);
     connect(range_, &QComboBox::activated, this, [this] { rangePicked(); });
     connect(fit_, &QToolButton::clicked, this, [this] { chart_->toggleFit(); });
     chart_->setPathDraggedCallback([this](int part, PathHandle handle,
@@ -253,9 +223,6 @@ SmithChartView::SmithChartView(QWidget* parent)
         pathDragged(part, handle, target, stage);
     });
     chart_->setPathClickedCallback([this](std::optional<int> part) { pathClicked(part); });
-    connect(load, &QAction::triggered, this, [this] { if (loadMeasured_) loadMeasured_(); });
-    connect(removeMeasured_, &QAction::triggered, this,
-        [this] { if (removeMeasuredRequested_) removeMeasuredRequested_(); });
     connect(exportImage, &QAction::triggered, this, &SmithChartView::exportImage);
     connect(exportData, &QAction::triggered, this, &SmithChartView::exportData);
     refreshPlaneControls();
@@ -310,13 +277,9 @@ void SmithChartView::setLivePoints(std::vector<analysis::FeedpointResult> points
     refreshSources();
 }
 
-void SmithChartView::setMeasured(MeasuredData::Pointer measured)
+void SmithChartView::setMeasured(const MeasuredState& measured)
 {
-    measured_ = std::move(measured);
-    removeMeasured_->setEnabled(measured_ != nullptr);
-    removeMeasured_->setText(measured_ ? tr("Remove %1").arg(measured_->name) : tr("Remove"));
-    measuredButton_->setToolTip(measured_ ? tr("Showing %1").arg(measured_->name)
-                                           : tr("Show a measured .s1p file (S11) over the model"));
+    measured_ = measured;
     refreshPlaneControls();
     refreshChart();
 }
@@ -415,12 +378,8 @@ void SmithChartView::setPlaneChangedCallback(
 void SmithChartView::refreshPlaneControls()
 {
     plane_->setCurrentIndex(plane_->findData(static_cast<int>(feed_.shown)));
-    (feed_.measuredAt == analysis::ReferencePlane::Radio ? measuredAtRadio_ : measuredAtFeedpoint_)
-        ->setChecked(true);
     plane_->setVisible(feed_.hasChain());
-    // Where it was measured matters only with a feed system to move it through.
-    for (auto* action : {measuredAtFeedpoint_, measuredAtRadio_})
-        action->setEnabled(feed_.hasChain() && measured_ != nullptr);
+    measuredMenu_->setState(measured_, feed_);
 }
 
 auto SmithChartView::fedSource() const -> std::optional<std::pair<int, int>>
@@ -464,10 +423,9 @@ void SmithChartView::setFrequencyActivatedCallback(std::function<void(double)> c
     chart_->setFrequencyActivatedCallback(std::move(callback));
 }
 
-void SmithChartView::setMeasuredCallbacks(std::function<void()> load, std::function<void()> remove)
+void SmithChartView::setMeasuredActions(MeasuredActions actions)
 {
-    loadMeasured_ = std::move(load);
-    removeMeasuredRequested_ = std::move(remove);
+    measuredMenu_->setActions(std::move(actions));
 }
 
 void SmithChartView::setExportedCallback(std::function<void(const QString&)> callback)
@@ -667,7 +625,7 @@ void SmithChartView::refreshChart()
             if (const auto at = shownPoint(point, fed)) live.push_back({index, *at});
         }
         if (!referenceVisible_ || !referenceData_) continue;
-        SmithTrace overlay{tr("Overlay %1%2").arg(referenceLabel_,
+        SmithTrace overlay{tr("Compared %1%2").arg(referenceLabel_,
                                several ? QStringLiteral(" ") + sourceName(source.first, source.second)
                                        : QString{}),
             color, {}, true};
@@ -679,14 +637,35 @@ void SmithChartView::refreshChart()
         if (!overlay.points.empty()) traces.push_back(std::move(overlay));
     }
     // The whole file, whichever source is picked: it measured one port.
-    if (measured_) {
-        SmithTrace trace{measured_->name,
+    if (measured_.visible()) {
+        const auto& data = *measured_.data;
+        SmithTrace trace{data.name,
             chartTraceColor(ChartTrace::Measured, isDarkBackground(chart_->palette())), {}, false, true};
-        for (const auto& point : measured_->points) {
-            if (const auto at = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
-                    point.impedance))
-                trace.points.push_back({point.frequencyMHz, *at, std::nullopt});
+        const auto shownAs = measuredShownAs(measured_, feed_);
+        if (shownAs.estimate) trace.note = measuredEstimateText();
+        if (shownAs.feedChanged) {
+            trace.warning = measuredFeedChangedText();
+            trace.warningToolTip = measuredFeedChangedToolTip();
         }
+        // The trace breaks at dropped samples, and at any it cannot move through the feed system.
+        auto gap = false;
+        for (const auto& point : data.points) {
+            gap = gap || point.gapBefore;
+            const auto at = feed_.measured(point.frequencyMHz, referenceImpedanceOhms_,
+                point.impedance);
+            if (!at) {
+                trace.holesMHz.push_back(point.frequencyMHz);
+                gap = true;
+                continue;
+            }
+            SmithPoint shown{point.frequencyMHz, *at, std::nullopt};
+            shown.breakBefore = gap && !trace.points.empty();
+            trace.points.push_back(shown);
+            gap = false;
+        }
+        trace.holesMHz.insert(trace.holesMHz.end(), data.droppedFrequenciesMHz.begin(),
+            data.droppedFrequenciesMHz.end());
+        std::ranges::sort(trace.holesMHz);
         traces.push_back(std::move(trace));
     }
     chart_->setTraces(std::move(traces), std::move(live), referenceImpedanceOhms_,

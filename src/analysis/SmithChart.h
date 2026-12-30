@@ -12,7 +12,14 @@ namespace necwb::analysis {
 // Nothing when Z0 is not positive or Z = −Z0, where Γ has no finite value.
 [[nodiscard]] auto reflectionCoefficient(std::complex<double> impedance,
     double referenceImpedance) -> std::optional<std::complex<double>>;
-// Z = Z0 (1 + Γ) / (1 − Γ). Nothing for Γ = 1 (an open) or a Z0 that is not positive.
+// The impedance when both its parts are finite, else nothing: every impedance a plot is given
+// passes through this, so no renderer ever sees an infinity or a NaN.
+[[nodiscard]] auto finiteImpedance(std::complex<double> impedance)
+    -> std::optional<std::complex<double>>;
+[[nodiscard]] auto finiteImpedance(std::optional<std::complex<double>> impedance)
+    -> std::optional<std::complex<double>>;
+// Z = Z0 (1 + Γ) / (1 − Γ). Nothing for Γ = 1 (an open), a Γ so near 1 that Z overflows, or a
+// Z0 that is not positive.
 [[nodiscard]] auto impedanceFromReflection(std::complex<double> reflection,
     double referenceImpedance) -> std::optional<std::complex<double>>;
 // (1 + |Γ|) / (1 − |Γ|); infinite for |Γ| ≥ 1, which a passive load never reaches but a

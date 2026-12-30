@@ -1177,6 +1177,12 @@ void MainWindow::createMenusAndToolbar()
     fileMenu->addAction(saveAsAction_);
     fileMenu->addAction(revertAction_);
     fileMenu->addSeparator();
+    // The analyzer file the Smith chart and sweep plots share (their Measured ▾ → Load…).
+    auto* loadMeasurement = fileMenu->addAction(tr("Load &Measurement…"));
+    loadMeasurement->setObjectName(QStringLiteral("loadMeasurementAction"));
+    connect(loadMeasurement, &QAction::triggered, this,
+        [this] { resultsController_->chooseMeasured(this); });
+    fileMenu->addSeparator();
     fileMenu->addAction(exitAction_);
 
     auto* editMenu = menuBar()->addMenu(tr("&Edit"));
@@ -2950,7 +2956,7 @@ void MainWindow::pinSelectedRunReference()
     resultReferenceController_.pin(*record);
     updateResultReference();
     statusBar()->showMessage(tr(
-        "Historical overlay selected: %1. Turn it on with Overlay in the results column.")
+        "Chosen to compare: %1. Turn it on with Compare in the results column.")
         .arg(resultReferenceController_.label()), 7000);
 }
 
@@ -2960,7 +2966,7 @@ void MainWindow::chooseResultReference(QWidget* anchor)
     auto eligibleCount = 0;
     const auto* selectedReference = resultReferenceController_.record();
     if (selectedReference != nullptr) {
-        auto* clearAction = menu.addAction(tr("Clear Historical Overlay"));
+        auto* clearAction = menu.addAction(tr("Stop Comparing"));
         connect(clearAction, &QAction::triggered, this, [this] { clearResultReference(); });
         menu.addSeparator();
     }
@@ -2984,7 +2990,7 @@ void MainWindow::chooseResultReference(QWidget* anchor)
             resultReferenceController_.pin(record);
             updateResultReference();
             statusBar()->showMessage(tr(
-                "Historical overlay selected. Turn it on with Overlay in the results column."),
+                "Run chosen to compare. Turn it on with Compare in the results column."),
                 6000);
         });
         ++eligibleCount;
