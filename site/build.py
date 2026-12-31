@@ -28,7 +28,8 @@ ASSETS = HERE / "assets"
 # Pages built from the repository's docs/ folder: file, short title, description.
 DOCS = [
     ("user-guide.md", "User guide",
-     "How to use NEC Workbench: the main window, editing models, running analyses and reading results."),
+     "How to use NEC Workbench: the main window, editing models, running analyses, reading results "
+     "and matching on the Smith chart."),
     ("nec-card-support.md", "NEC card support",
      "Which NEC cards NEC Workbench reads, edits and passes to the solver."),
     ("nec-validation-reference.md", "Validation reference",

@@ -32,8 +32,9 @@ runs every engine as a separate program, and can use others the user installs.
 - Normal runs and temporary quick sweeps without rewriting the authored model
 - Durable run history with authored source, generated solver deck, output, logs,
   metadata, editable run notes, read-only historical Run Review, and Open Run Folder
-- Impedance/SWR and 2D/3D radiation inspection, and a Smith chart of the feedpoint
-  impedance with the selected frequency, live points and the historical overlay
+- Impedance/SWR and 2D/3D radiation inspection, and a Smith chart of the
+  impedance at the antenna or the radio with the selected frequency, live points and the
+  compared run
 - A measured `.s1p` file over the model: whole on the Smith chart, as SWR and R/X on the
   SWR and impedance plots within the model's frequencies, with one shared Measured ▾ menu
   and an Info… window, remembered for each saved model

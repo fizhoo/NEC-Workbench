@@ -590,63 +590,31 @@ short parallel wire to put the load across the port instead.
 ### Feed System
 
 The **Feed** row in the model tree describes what lies between the antenna's feedpoint and
-the radio, so the results can show what the radio sees. It opens a compact page: the source
-and the one main line on top, and under them the **Network**, the whole feed system as one
-list from the antenna to the radio.
+the radio, so the results can show what the radio sees. Its page has:
 
-- **Source**, for a deck with more than one source: which one the feed system feeds.
-  **First source** feeds the lowest wire tag and segment.
-- **Line**: None, a preset, or Custom, and its **Length** in feet or meters, following the
-  geometry's display unit (feet for feet and inches). The presets, from their datasheets:
-  RG-58 (Belden 8240), RG-8X (Belden 9258), RG-213 (Belden 8267), LMR-400 and LMR-240 (Times
-  Microwave) and 450 Ω window line (ARRL Handbook, dry); hover one for its Z0, velocity
-  factor and loss. **Custom** asks for Z0, the velocity factor and the matched loss in
-  dB/100 ft at one frequency, which then grows as √f (conductor loss); tick **Second
-  point** to give a loss at another frequency, which splits it between √f and f
-  (dielectric loss). Choosing Custom after a preset starts from that preset's figures.
-- **Network**: the balun and the matching parts, between **ANTENNA** and **RADIO**,
-  described [below](#matching-network).
+| Field | What it sets |
+|---|---|
+| **Source** | Which source the feed system feeds; shown when the deck has more than one. **First source** is the lowest wire tag and segment. |
+| **Line** | **None**, a preset, or **Custom**. Hover a preset for its Z0, velocity factor and loss. |
+| **Length** | The line's length, in feet or meters to match the geometry's unit. |
+| **Network** | The balun and matching parts, listed from **ANTENNA** to **RADIO**; see [Matching Network](#matching-network). |
 
-The line is worked out as a lossy line, its characteristic impedance complex at HF as
-real coax is, so a mismatched line loses more than its matched loss. It is all calculated
-after the solve: every change shows at once on the Smith chart, the SWR plots and the
-results column, with no new run, and the results never go stale for it. The page writes
-the deck when you leave a field, make a choice, or pause, as one Undo step. A value still
-being typed counts as a change: Save is ready at once and saves it.
+The presets use datasheet figures: RG-58 (Belden 8240), RG-8X (Belden 9258), RG-213 (Belden
+8267), LMR-400 and LMR-240 (Times Microwave) and 450 Ω window line (ARRL Handbook, dry).
+**Custom** starts from the last preset's figures and takes Z0, velocity factor and matched
+loss in dB/100 ft at one frequency, scaled as √f. Tick **Second point** to add a loss at
+another frequency, which splits it into √f (conductor) and f (dielectric) parts.
 
-The feed system is saved in the deck as comment lines in its opening comment block, which
-every NEC program reads past and no solver is given:
-
-```
-CM NECWB feed balun 4:1 at=radio loss=0.2dB
-CM NECWB feed line custom z0=450 vf=0.91 length=66ft
-CM NECWB feed loss 0.08dB/100ft@10MHz 0.27dB/100ft@100MHz
-CM NECWB feed source 1 11
-```
-
-A deck with no comment block gets one, ending in `CE`. The results stay current, and
-removing the feed system takes the block away again.
-
-The lines can be edited in the NEC Deck as well; Model Check warns about one it cannot read,
-about a source no `EX` card excites, which then feeds the first source, and about a part
-along the line where the line cannot hold it. A line
-Workbench cannot read, such as one a newer version wrote, is kept as it is and where it is
-when the Feed page writes the deck; the page changes only the lines whose meaning it
-changes, so a line you wrote your own way, or in another order, keeps its spelling and its
-place until you change what it says. A new match part goes beside the parts next to it in
-the network, so the order you wrote them in stays the order they apply. A feed item written
-twice counts as its last line says, and that is the line an edit changes; a `loss` line for
-a preset line, which has no effect, stays until the line becomes Custom. A value written
-more finely than its field shows, such as a 4.37123:1 ratio, is kept exactly until you
-change that field. Choosing None for the line and removing every part, the balun included,
-removes them.
+The feed system is worked out after the solve, as a lossy line with a complex Z0, so a
+mismatched line loses more than its matched loss. Every change shows at once on the
+[Smith chart](#smith-chart), the SWR and impedance plots and the results column. It needs no
+new run and never makes the results stale. Edits are written to the deck when you leave a
+field, make a choice or pause, each as one Undo step. **Save** includes a value you are still
+typing.
 
 #### Matching Network
 
-The **Network** list on the Feed page is the feed system as it is wired, from **ANTENNA** at
-the top to **RADIO** at the bottom, in the order it is worked out. Each part sits at the
-**Feedpoint end** (between the feedpoint and the line), **Along line** at a **Distance** from
-the antenna, or the **Radio end** (between the line and the radio):
+The **Network** list is the feed system as it is wired, in the order it is worked out:
 
 ```
 ANTENNA
@@ -661,161 +629,83 @@ T5   Transformer 2 : 1 · Radio
 RADIO
 ```
 
-Each part is labeled by its kind and its place in that order, as the Smith chart labels its
-path: **L** inductor, **C** capacitor, **R** resistor, **T** transformer, **B** balun, **OS**
-and **SS** open and shorted stub, **TL** series line. The gray **┃** rows are the main line,
-cut into slices at the parts along it; they are worked out from the line and the parts and
-cannot be edited themselves: selecting one selects the line, highlights all of it on the Smith
-chart and puts the cursor in **Length**.
+The labels give the kind of part and its place in the order: **L** inductor, **C** capacitor,
+**R** resistor, **T** transformer, **B** balun, **OS** and **SS** open and shorted stub, **TL**
+series line. The gray **┃** rows are slices of the main line. They can't be edited; selecting
+one highlights the whole line on the Smith chart and puts the cursor in **Length**.
 
-Every length and distance on the page, in the list and in the fields, is shown in the
-app's length unit; the deck keeps each one as written, in its own unit. The mouse wheel
-scrolls the page and changes a field only after you click into it.
+**+** adds a part after the selected one, at the same place, or last at the feedpoint end if
+nothing is selected. **−** removes the selected part. A feed system holds one balun. Select a
+part to edit its fields:
 
-A distance is measured from the antenna along the feed line only: a series line in the
-network does not count. Under it the page shows how far the part is from the radio. The
-distance is kept as you set it whatever the line's length: a part past the line's end is
-worked out at the end, and with no line (or a line of length 0) every part along it is
-worked out at the feedpoint end, after the feedpoint parts; its row turns red with ⚠, its
-tooltip and the note under its distance say so, as Model Check does, and nothing is deleted
-or rewritten. A part the deck gives a value it cannot have, such as a ratio of 0, a negative
-capacitance or a stub with a Z0 of 0, stays in the list in red with ⚠ and its fields say why;
-Model Check reports it, and the feed system is not worked out (no values at the radio) until
-you change it. Parts at the same place apply in list order, the balun included: a stub just
-before the balun and one just after it are different circuits.
+| Field | Applies to | Notes |
+|---|---|---|
+| **At** | Every part | **Feedpoint end**, **Along line** or **Radio end** |
+| **Distance** | Parts along the line | From the antenna, along the main line only; the distance to the radio shows beneath |
+| **Value** | L, C, R, transformer, balun | µH, pF, Ω, or an impedance ratio, **antenna side : radio side**: a 4:1 balun turns 200 Ω into 50 Ω at the radio |
+| **Q** | L, C | Unloaded Q, the same at every frequency; **Ideal** for no loss |
+| **Loss** | Balun | A fixed loss in dB, treated as a matched pad on its radio side |
+| **Line**, **Length** | Stubs, series lines | A new one is RG-213, 1 m (3 ft) long. **Custom** adds **Z0**, **VF** and **Loss** in dB/100 ft, scaled as √f |
 
-- **+** adds a part after the selected one, at the same place (with nothing selected, last at
-  the feedpoint end): **Series L**, **Shunt L**, **Series C**, **Shunt C**, **Series R**,
-  **Shunt R**, a **Transformer** (an ideal one, ratio antenna side : radio side), a **Series
-  line**, an **Open stub** or **Shorted stub** (a line in shunt), or the **Balun**. A feed
-  system has one balun: while it has one, Balun is grayed out. **−** removes the selected
-  part.
-- **↑** moves the selected part toward the antenna and **↓** toward the radio. Among parts at
-  the same place (the same end, or the same distance along the line) they swap it with its
-  neighbor; that is the only way to change the order of parts at one place, the balun
-  included, and the order is saved. A part already first (↑) or last (↓) at its place moves
-  to the next place along: from **Radio** to the nearest distance along the line where a
-  part already sits, and on to the next one, then **Feedpoint**, landing last at its new place
-  going toward the antenna and first going toward the radio. With no line, Feedpoint and
-  Radio are next to each other. To put a part anywhere else along the line, set its **At**.
-  Each press is one Undo step. ↑ is grayed out only for the very first part, first at the
-  feedpoint end, and ↓ only for the very last, last at the radio end.
-- Below the list are the selected part's fields: **At**, its **Value** (µH, pF, Ω or the
-  ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss resistance X/Q;
-  **Ideal** for none, Q stays the same at every frequency). The balun's **Value** is its ratio,
-  **antenna side : radio side** as impedances (a 4:1 balun turns a 200 Ω antenna into 50 Ω at
-  the radio), and its **Loss** a fixed loss in dB, taken as a matched pad on its radio side,
-  matched to the line's Z0 at the feedpoint end or along the line, and to the chart's Z0 at the
-  radio end or with no line. A pad that sees a different impedance loses more than its rating,
-  and not a little: a 6 dB pad matched to 50 Ω into 500 Ω takes 10.6 dB. A line or stub has a
-  **Line** type and **Length**; a Custom one has **Z0**, **VF** and a **Loss** in dB/100 ft
-  scaled as √f, 0 for a lossless line. A new stub starts 1 m (3 ft) long. At length 0 an open
-  stub does nothing and a shorted one shorts the line: the radio then sees 0 Ω, and the strip
-  shows its SWR as ∞. Changing **At** moves the part next to the line at its new end; along
-  the line it keeps the distance it had, or starts at 0.
-- The part selected on the page is drawn heavier on the Smith chart with its handles; a part
-  clicked on the chart, or dragged there, is selected on the page. **Esc** in the list (or on
-  the chart, with no drag under way) clears the selection on both.
+**↑** moves the selected part toward the antenna and **↓** toward the radio. They swap it with
+its neighbor at the same place, then step to the next place that holds a part. Order matters:
+a stub just before the balun and one just after it are different circuits.
 
-On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
-drawn part by part from the feedpoint impedance (marked **ANT**) to the radio's (**RADIO**),
-each part with its label from the Feed page and a small arrowhead at its radio end. Each
-family has its own color, the same on the chart, the network strip and the Feed page's
-rows: the main line gray, a balun or transformer reddish purple, an inductor green, a
-capacitor orange, a resistor vermillion (red-orange), a stub blue, and a series line gray and
-dashed. They are bold, color-blind-friendly hues (from the Okabe-Ito set), and a dark theme
-uses lighter shades of the same. The labels carry the meaning, so the colors are never the
-only cue. Pointing at a part lights its path, its chip in the strip and its row on the Feed
-page, and its tooltip names it and its direction ("Feed line RG-213, 0–10 ft from the antenna
-(antenna → radio)", "SS2 Shorted stub RG-213 4 ft, at 10 ft (antenna → radio)"); pointing at
-any slice of the main line lights them all. Pointing at a row on the Feed page or a chip in
-the strip lights its path on the chart the same way. Pointing never selects anything and
-never makes an Undo step. If ANT and RADIO fall on the same spot (a matched or very short
-system), their labels go on opposite sides of it.
+A row that needs attention turns red with ⚠, and Model Check reports it:
 
-The first time a feed system's path is drawn, a small note at the bottom of the chart
-explains it: "The path shows how your feed system moves the antenna's impedance to the
-radio: ANT is the antenna, RADIO is what your radio sees. Select a part to drag it." Close
-it with its ×; it is not shown again.
+- **A distance past the end of the line** is kept, and the part is worked out at the end. With
+  no line, or one of length 0, it is worked out at the feedpoint end, after the parts there.
+- **An impossible value**, such as a ratio of 0, a negative capacitance or a stub with a Z0 of
+  0, leaves no values at the radio until you change it.
 
-A small legend in a free corner of the chart, clear of the readout and the markers, tells
-the curves apart: the whole sweep ("whole sweep at radio" or "at antenna"), the measured
-file when one is shown, and the path ("feed system at 14.000 MHz", the **At:** frequency).
-The readout keeps its own room beside or above the chart, whichever leaves the chart
-larger, so it never covers a marker or a path, and a line too long for a narrow pane wraps.
-Click a part's
-path or label to select it (here and on the Feed page; clicking again where parts overlap
-goes to the next one); a click selects and changes nothing. The selected part is drawn
-heavier inside a white outline, and the readout adds a line for it: the impedance going in
-on its antenna side, coming out on its radio side, and the power it loses
-(`C3 · 45.6 − j71.6 Ω → 16.1 − j47.8 Ω · loss 0.00 dB`). Only the selected part shows its
-handles, and the tooltip says which one is under the pointer:
+Other details:
 
-- a **circle** at its radio-side end, for its value: a series part slides along its
-  constant-resistance circle, a shunt part along its constant-conductance circle, a line or
-  stub changes length (keeping the half-wave turns it has), a transformer its ratio;
-- a **square** at its antenna-side end, for a part along the line: dragging it moves the part
-  along the main line, following the line's real, lossy path from where the part is (it never
-  jumps a half wavelength to another turn of the spiral). It stops at the next part along the
-  line, or at either end of the line, so parts never pass each other; reorder them on the Feed
-  page. Where the line is matched at the part, moving it hardly changes anything on the chart:
-  the square is hollow, cannot be dragged, and the tooltip says to set the position on the
-  Feed page.
+- The balun's pad is matched to the line's Z0 at the feedpoint end or along the line, and to
+  the chart's Z0 at the radio end or with no line. Into any other impedance it loses more than
+  its rating: a 6 dB pad matched to 50 Ω loses 10.6 dB into 500 Ω.
+- At length 0 an open stub does nothing. A shorted one shorts the line: the radio sees 0 Ω and
+  the SWR reads ∞.
+- Changing **At** puts the part next to the line at its new end. A part moved along the line
+  keeps the distance it had, or starts at 0.
+- A field's arrows, and the `↑` and `↓` keys in it, step a length or distance by 0.1 ft or 0.01 m, a loss by 0.01 dB, and a value
+  or Q by one in its second-largest digit (100 pF by 10 pF). The mouse wheel changes a field
+  only after you click into it.
 
-Where the two handles sit on top of each other (an open stub of no length, for one), a press
-takes the value and **Shift**+press the position, as the tooltip says. The drag starts only
-once the pointer has moved a few pixels, so a click on a handle changes nothing. Clicks on
-the trace's points, panning, the wheel, double-click Fit and the Measured menu work as
-before.
-The handle keeps the spot where you gripped it, and bringing the pointer back to where you
-pressed puts the part back exactly as it was. The readout, the SWR plots, the strip
-and the Feed page follow while you drag, with no new run, and releasing writes the deck as
-one Undo step; a drag that ends with nothing changed writes nothing. **Esc** while
-dragging puts the network back as it was, writes nothing, and leaves the deck saved or
-unsaved as it was before the drag, an edit still waiting on the Feed page included; a drag
-cut short, as when another window takes the focus, is canceled the same way. Saving during
-a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
-lossy stub the handle lands slightly off it. A drag works from what it began with: a live
-solve arriving during it does not move the part. What a drag writes is rounded: a distance or
-a line's length to 0.01 ft (or 0.001 m, in the unit it is written in), a value to 4
-significant digits, and the chart works with that rounded value too. A value typed on the
-Feed page is kept exactly as typed. On the Feed page the arrows and the **↑**/**↓** keys
-step a length or distance by 0.1 ft or 0.01 m, a part's value or Q by one in its
-second-largest digit (100 pF by 10 pF, 4.7 µH by 0.1 µH), and a loss by 0.01 dB.
+#### Feed System Lines in the Deck
 
-Under the chart, the **network strip** shows the feed system in one line, from the antenna to
-the radio: `ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO`. Each
-part is a chip with its color and label; the lengths between them are the main line's
-slices. Point at a chip to light its path on the chart, and click it to select it, here, on
-the chart and on the Feed page. That reaches parts whose paths sit on top of each other or
-have no length to click, such as a stub of length 0. With a chip focused, **←** and **→**
-select the part before or after it, and **Esc** clears the selection. A long network or a
-narrow window scrolls the strip sideways (the wheel, or **‹** **›** at its ends), keeping the
-selected chip in view; it never takes a second line. It follows every run, sweep, live
-re-run, Feed page edit, Undo and Redo; before the first run it already lists the parts. The
-**Parts** button in the chart's controls hides or shows it, remembered between sessions;
-with no feed system there is neither strip nor button. **Export ▾ Image…** adds the same line as a
-caption under the chart, cut short with … where it is wider than the image.
-
-The network is saved as `CM NECWB match` lines, each place's parts in order from the
-antenna toward the radio; a place is `feedpoint`, `radio`, or a distance such as `10ft` or
-`3.2m`:
+The feed system is saved as comment lines in the deck's opening comment block, which other
+NEC programs read past and no solver is given:
 
 ```
+CM NECWB feed balun 4:1 at=radio loss=0.2dB
+CM NECWB feed line custom z0=450 vf=0.91 length=66ft
+CM NECWB feed loss 0.08dB/100ft@10MHz 0.27dB/100ft@100MHz
+CM NECWB feed source 1 11
 CM NECWB match feedpoint series-l 1.2uH q=200
 CM NECWB match 10ft open-stub RG-213 length=2.4ft
 CM NECWB match 25ft shunt-c 120pF
 CM NECWB match radio short-stub custom z0=50 vf=0.66 loss=0.5dB/100ft@10MHz length=1.6m
 ```
 
-The kinds are `series-l`, `shunt-l`, `series-c`, `shunt-c`, `series-r`, `shunt-r`,
-`transformer`, `line`, `open-stub`, `short-stub` and `balun`; values take units (`pH` to
-`H`, `pF` to `F`, `ohm` or `kohm`, a ratio such as `2.25:1`). The balun is written as a
-`feed balun` line while it sits last at the feedpoint end or first at the radio end, as
-every older deck has it, and otherwise as a match line among the others, such as
-`CM NECWB match 10ft balun 4:1 loss=0.2dB` or a `match feedpoint balun` written ahead of
-a feedpoint part. Older versions of Workbench cannot read a distance or a balun match line:
-they report it and keep it as it is.
+A `match` line names its place (`feedpoint`, `radio`, or a distance such as `10ft` or `3.2m`),
+then its kind: `series-l`, `shunt-l`, `series-c`, `shunt-c`, `series-r`, `shunt-r`,
+`transformer`, `line`, `open-stub`, `short-stub` or `balun`. Values take units: `pH` to `H`,
+`pF` to `F`, `ohm` or `kohm`, or a ratio such as `2.25:1`. Lines at the same place apply in
+order from the antenna.
+
+You can edit these lines in the NEC Deck:
+
+- The Feed page rewrites only the lines whose meaning it changes. It keeps your order, your
+  units and any value finer than its field shows.
+- A line it can't read, such as one from a newer version, stays as it is, and Model Check warns.
+- If `feed source` names a source that no `EX` card excites, Model Check warns and the first
+  source is used.
+- A feed item written twice counts as its last line says.
+- The balun is a `feed balun` line while it is last at the feedpoint end or first at the radio
+  end, and a `match` line anywhere else. Older versions of Workbench keep a distance or a balun
+  `match` line but can't use it.
+- A deck with no comment block gets one, ending in `CE`. Setting **Line** to None and removing
+  every part removes all of the lines.
 
 ### Frequency
 
@@ -966,11 +856,9 @@ windows open. From top to bottom it shows:
   removing the `FR` would solve both. Run with explicit pattern frequencies runs such a
   deck as written.
 - **R**, **X**, **SWR** with its Z0, **Gain** with its direction, **F/B**, and **F/R**
-  at the selected frequency. With a [feed system](#feed-system) set, R, X and SWR are those
-  at the end chosen by **Show at** on the Smith chart or SWR plots, and say so ("SWR at
-  radio 1.08"); beside the SWR, in small text, is the other end's ("antenna 32.8") and, when
-  it is 1 dB or more, the chain loss ("chain loss 15.50 dB"), so a low SWR bought with loss
-  shows at a glance. The minimum SWR is searched over the same end. Then the band's minimum
+  at the selected frequency. With a [feed system](#feed-system), R, X and SWR are at the end
+  chosen by [**Show at**](#feed-system-and-matching) and say so ("SWR at radio 1.08"), with the
+  other end's SWR and any chain loss of 1 dB or more in small text beside it. The minimum SWR is searched over the same end. Then the band's minimum
   SWR and peak gain. Gain and F/B
   use the peak at the selected frequency as forward. F/R is the strongest sample more
   than 90° behind that peak at the same elevation; it reads **—** when the run has no
@@ -1011,263 +899,6 @@ directions, the one with the same RP number when there are several; the line ben
 the 2D and 3D views use the same rule. Feedpoint values match by source (wire and segment)
 and frequency, for the line beneath, the sweep plots and the Smith chart alike. Use
 **Stop Comparing** in that menu to remove the selection.
-
-### Smith Chart
-
-**Smith chart** in More Views plots the feedpoint impedance of the shown solve across its
-frequencies on an impedance Smith chart, normalized to the current Z0, which the title
-names ("Smith · Z0 50 Ω") and which follows Setup's Z0 like the SWR plot. The grid has
-circles of constant resistance and arcs of constant reactance, labeled in normalized
-units (1.0 is Z0); the combo beside it draws a constant-SWR circle (1.5, 2 or 3, or
-none), and Workbench remembers the choice.
-
-- A square marks the start of the sweep and an arrowhead its end, each labeled with its
-  frequency, so the direction of travel is clear. A solve of one frequency is a single
-  marker.
-- A ring marks the frequency selected in **At:**. Click a point of the trace to select its
-  frequency everywhere.
-- The corner readout shows the selected frequency, or the point under the pointer: the
-  frequency, R + jX, |Γ| and its angle, SWR and return loss.
-- With more than one feedpoint, each has its own trace and color and a legend names
-  them; the picker beside the SWR circle shows one of them alone.
-- A live point is a hollow marker over the last full run's trace, and the readout shows
-  its values when it is at the selected frequency. The trace itself stays the full
-  run's.
-- A shown compared run is drawn dashed in the trace's color, and the readout adds
-  its values at the selected frequency. A compared run of a single matching frequency is a
-  hollow diamond.
-- A negative resistance reflects more than it receives (|Γ| > 1), which is outside the
-  chart: such a point is drawn on the rim with an open triangle pointing out, and a note
-  under the chart counts them. Its SWR reads ∞ and its return loss is negative.
-
-A wide sweep circles the chart once per resonance. The **range** combo (**All** at
-first) shows less of it at once:
-
-- It lists each amateur band (160 m to 2 m, IARU Region 2 / US edges) that holds at least
-  one frequency of the shown solve; hover an entry for its edges. **Custom…** asks for a
-  start and stop in MHz, and the range then gets an entry of its own.
-- The range applies to every trace: the model, the compared run, live markers and
-  the measured file. The start and end labels and the arrowhead follow it, and a band of one
-  frequency is a single marker.
-- When a value read out is outside the range, the readout still shows it, marked "outside
-  range". Each line goes by its own frequency: the model's at **At:**, a measured file's at
-  its own sample, so one can be in range while the other is not.
-- Workbench remembers the range for each model until it closes. Another model starts at
-  **All**. A remembered band that the current run doesn't reach shows as **All** until a
-  run reaches it again.
-
-To zoom, use the mouse wheel: the chart zooms around the pointer. Drag from an empty part
-of the chart to pan; a click on a trace point still selects its frequency. **Fit** (or a
-double-click) zooms to the traces with a small margin, never further out than the whole
-chart. Pressed again when the chart is already fitted, it shows the whole chart. Picking
-another range fits the chart to it. Grid labels that would overlap are left out, so the
-ones shown stay readable at any zoom.
-
-**Export ▾ → Image…** saves the chart as PNG or JPEG, as zoomed, as the last full run:
-without live markers or their readout. **Export ▾ → CSV…** saves every feedpoint of the full run in the range,
-with R, X, Z0, |Γ|, its angle, SWR and return loss. With a range other than **All**, the
-status bar names it after either export.
-
-#### Measured Data
-
-A **measurement** is a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer, shown
-over the model. There is one at a time, shared by the Smith chart, the SWR plot and the
-impedance plot: load it from **Measured ▾ → Load…** on the Smith chart or the sweep plots
-(the same menu on each), or from **File → Load Measurement…**. Loading another file replaces
-it.
-
-The option line may give the frequency in Hz, kHz, MHz or GHz, the values as RI, MA or DB,
-and any reference `R`; lines starting with `!` are comments. Lines may end in LF, CR LF or CR
-alone. A file of Y, Z, H or G parameters, a Touchstone 2 file, or a line Workbench cannot read
-is refused, and the message says which line and why: that includes a negative MA magnitude
-and a value too large to convert (a frequency, a dB magnitude or an angle).
-
-- The measured S11 becomes an impedance using the file's own reference, then is drawn
-  against the chart's Z0, so a 75 Ω file sits correctly on a 50 Ω chart.
-- A sample whose impedance cannot be formed (Γ = 1, an ideal open, or one so close to it
-  that the impedance overflows) is dropped. Every trace breaks there instead of joining
-  across it, and **Info…** counts the dropped samples. A sample left alone between two
-  dropped ones still shows, as a marker of its own.
-- On the Smith chart it is a dash-dot trace of its own color across the whole file (or
-  the chosen range), even outside the model's frequencies, named in the legend by its file
-  name. A diamond marks the measured sample that stands for **At:**, and the readout adds its
-  values and frequency; a file of one point is a single diamond. Clicking it selects nothing,
-  since its frequencies are not the model's.
-- The readout never pretends a sample is at **At:**. When the nearest sample is at another
-  frequency it says how far, as **At:** minus the sample: "measured 14.195 MHz · Δ +5 kHz"
-  at 14.200 MHz. When no sample stands for **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
-  stands for **At:** when **At:** is inside the file's range and no farther from the sample
-  than half the spacing between samples there (the smaller of the gaps to its two
-  neighbors in the file, dropped samples included). In an evenly spaced sweep with nothing
-  dropped that is everywhere in the file. A dropped sample is a hole: **At:** on it, or
-  nearer it than a valid sample, has no measurement (14.0, an ideal open at 14.1 and 14.2:
-  "no measurement at 14.100 MHz"). Where the sweep is sparse, the middle of the stretch has
-  no measurement too. Values are
-  never interpolated.
-- The SWR plot draws its SWR, and the impedance plot its R and X, for the current Z0, in the
-  same style, within the model's frequency range only, so a wide analyzer sweep never
-  squashes the model's curve. The SWR plot's legend has one entry for it, with the file
-  name; the impedance plot's has two, "irl.s1p R" (dash-dot, like the trace) and
-  "irl.s1p X" (dotted). **Click any of them to hide or show the file**.
-- **Measured ▾ → Show** (ticked) hides or shows it on every plot at once; the legend entries
-  then read "(hidden)".
-- **Measured ▾ → Info…** opens a small window, which you can leave open beside the plot,
-  with the file's name and folder, its frequency range, how many samples it has and how many
-  were dropped, its format and Z0, where it was measured, and whether it is shown as measured
-  or moved through the feed system (and to which end). It follows the plot it was opened
-  from, and closes when you leave that plot.
-- **Measured ▾ → Remove** takes it away from every plot. Workbench remembers the file for a
-  saved model and shows it again when the model opens; if the file has gone, it is
-  forgotten with a note in the status bar. An unsaved model or an example keeps it until it
-  closes, and saving the model remembers it.
-
-With a [feed system](#feed-system) set, **Measured at the antenna (feedpoint)** / **Measured
-at the radio (through the feed line)** in the **Measured ▾** menu says where the analyzer was
-connected:
-
-- **At the antenna** means the analyzer was connected straight to the feedpoint, so the file
-  is the antenna alone.
-- **At the radio** means it was connected where the radio goes, so the file includes the
-  balun, feed line and any matching parts that were there when you measured.
-
-Workbench remembers the choice with the file. Loading another file in place of one keeps the
-choice; removing the file sets it back to the antenna, so the next file starts there, now and
-after the model is reopened. The model and the file are always compared at the same plane:
-with **Show at: Antenna**, a file measured at the radio is moved back through the feed system
-to the feedpoint (de-embedded); with **Show at: Radio**, the model is moved forward to the
-radio and a file measured at the feedpoint goes with it. Without a feed system, both are shown
-as they are.
-
-A file shown at the plane it was measured at is never moved, however the feed system is
-changed. A file shown at the other plane is moved through the feed system **as it is now**:
-Workbench does not keep the network the file was measured through. So a file measured at the
-radio and shown at **Show at: Antenna** is labeled **estimate: backed out through the current
-feed system**, in the legends, the Smith chart readout and the sweep plots' summary. When you
-load the file, or change where it was measured, Workbench records the feed system as it is
-then. If the feed system later differs, for example after you add or tune matching parts that
-weren't there when you measured, the readout adds **feed system changed since this file was
-loaded: the estimate includes parts that weren't there**; hover it to be reminded to compare
-at **Show at: Radio**, where the file is exactly as measured. Nothing is blocked and nothing is
-recalculated differently: it is a warning. To tell Workbench the file was measured through the
-feed system as it is now, choose where it was measured again. The compared run is the old
-antenna: at the feedpoint it is shown as solved, and at the radio it goes through the current
-feed system too, so it compares antennas, not feed systems.
-
-#### Show at: Antenna or Radio
-
-With a [feed system](#feed-system) set, the Smith chart and the SWR plots get a **Show at**
-combo. **Show at: Antenna** is the antenna's own impedance at its feedpoint; **Show at:
-Radio** is what the radio sees after the feed system (balun, feed line and matching parts),
-against the chart's Z0. Both views share the choice, and the SWR thumbnail and the results
-column's R, X and SWR follow it. At the radio:
-
-- The title says "at radio", and only the source the feed system feeds is drawn.
-- The compared run goes through the current feed system too, so it compares the
-  antennas rather than their feedlines.
-- The readout adds **Chain loss** at the point read out (at either plane): the power from
-  the radio over the power into the feedpoint, mismatch loss in the line included.
-- **Export ▾ → CSV…** exports the values at the plane shown (at the radio, for the fed source only),
-  with a `plane` column and the chain loss.
-
-At either plane, the feed system's path at **At:** is drawn part by part; click a part to
-select it and drag its handles; see [Matching Network](#matching-network).
-
-#### Matching on the Smith chart
-
-A walkthrough with a shipped example: N0KTB's 80–6 m off-center-fed dipole, hung in the
-trees, sloping down, ends tied off at a wooden fence. It is fed through a 4:1 balun and
-100 ft of RG-8X, and matched on 20 m with one stub along the coax. It takes about five minutes. The pictures were taken with OpenNEC 2.5.1;
-nec2c gives the same numbers to the digits shown here.
-
-1. **Open the example and run it.** **File → Open Example…**, choose
-   `80-6 ocfd fence sloper.nec`, and press **Run** (`F5`). It sweeps 3.5 to 54 MHz in
-   100 kHz steps.
-2. **Pick the frequency.** In **At:** at the top of the results column choose **14.200
-   MHz**. On its own, the antenna is about 367 − j372 Ω there: SWR 14.955 on 50 Ω coax.
-3. **Look at the feed system.** Click **Feed** in the model tree. This example already has
-   the real installation's feed system: **Line** RG-8X, **Length** 100 ft, and under
-   **Network** the balun **B1**, 4:1 at the feedpoint. (For your own model, **+** → **Balun**
-   adds one, starting at 4:1 with no loss.)
-4. **Look at it from the radio.** In the results column, click **MORE VIEWS → Smith
-   chart**. Set **Show at** to **Radio**, and the range to **20 m**. The path runs from
-   **ANT** (the antenna) through **B1** and along the coax to **RADIO**. The results column
-   reads **SWR at radio 2.718**, with the antenna's own SWR beside it in small text, and the
-   chain loss is **2.01 dB**: with that mismatch on it, 100 ft of RG-8X loses a lot more
-   than its matched loss.
-5. **Add a stub along the line.** On the Feed page, with **B1** selected, click **+** and
-   choose **Open stub**. Set its **At** to **Along line** and **Distance** to 16 ft. A new
-   stub's **Line** starts as RG-213, whatever the main line is, so set it to **RG-8X**;
-   leave its **Length** at 3 ft. The SWR at the radio drops to about 2.2.
-
-   ![The Feed page: the 4:1 balun B1 at the feedpoint, 100 ft of RG-8X cut into slices of 16 ft and 84 ft by OS2, an open RG-8X stub 8.52 ft long at 16 ft from the antenna, with OS2's fields below](images/guide-feed-page.png)
-
-6. **Drag it toward the center.** The stub, **OS2**, is selected on the chart too, drawn
-   heavier with two handles. Drag the **circle** (its length) and watch the **RADIO** end of
-   the path move toward the middle of the chart; the **square** moves it along the line.
-   Keep an eye on **SWR at radio** in the results column and **Chain loss** in the readout.
-   At 8.52 ft long, 16 ft from the antenna, the SWR at the radio is **1.025** and the
-   chain loss falls to **1.44 dB**: matching near the antenna takes the mismatch off most of
-   the coax. You can type values in the Feed page's fields instead; the ↑ and ↓ keys there
-   step a length or distance by 0.1 ft.
-
-   ![The Smith chart at Show at: Radio on 20 m: OS2 selected, its path from the end of the first 16 ft of coax curving to RADIO at the center, the tooltip "Drag: OS2 position along RG-8X" on its square handle, the readout showing SWR 1.03 and chain loss 1.44 dB at 14.200 MHz, and the parts strip ANT → B1 4:1 → 16 ft → OS2 8.52 ft → 84 ft → RADIO](images/guide-smith-drag.png)
-
-7. **Try Esc and Undo.** Press **Esc** in the middle of a drag: the stub goes back where it
-   was and nothing is written. After you let go, each drag is one step: **Undo**
-   (`Ctrl+Z`) takes it back and **Redo** puts it back.
-8. **Check the band.** Step **At:** through 20 m: the SWR at the radio is about 1.39 at
-   14.000, 1.18 at 14.100 and 1.16 at 14.300 MHz. A stub match is a narrow one; set the range
-   to **All** to see the rest of the sweep.
-9. **Lock it in by saving.** **Save** (`Ctrl+S`) asks where to keep your copy, starting in
-   `Documents/NEC Workbench`. The feed system and the stub are saved in the deck as
-   `CM NECWB` comment lines, which other NEC programs read past.
-
-#### Comparing with an analyzer measurement
-
-The examples include N0KTB's measurement of this very antenna: `80-6 ocfd measured.s1p`,
-taken with an analyzer at the radio end of the same 4:1 current balun and 100 ft of RG-8X.
-
-1. **Match the measured setup.** The measurement has no stub, so select **OS2** on the Feed
-   page and click **−** (or reopen the example).
-2. **Load the file.** On the Smith chart click **Measured ▾ → Load…** (or **File → Load
-   Measurement…**) and open `80-6 ocfd measured.s1p` from the examples: on Windows the
-   `examples` folder beside `nec-workbench.exe`. On Linux the examples are inside the
-   AppImage, so download the file from
-   [GitHub](https://github.com/fizhoo/NEC-Workbench/raw/main/examples/80-6%20ocfd%20measured.s1p)
-   instead.
-3. **Say where it was measured.** **Measured ▾ → Measured at the radio (through the feed
-   line)**. Your own files: choose **at the antenna** if the analyzer was connected
-   straight to the feedpoint.
-4. **Compare at the radio.** With **Show at: Radio**, the file is shown exactly as
-   measured, and the model goes through the same balun and coax, so both are what the radio
-   sees. At 14.200 MHz the readout's measured line says
-   "measured 14.183 MHz · Δ +16.69 kHz": the nearest measured sample (Δ is **At:** minus the
-   sample's frequency), never an interpolated one. Open the SWR plot (and the impedance
-   plot) from the results column: the measurement is drawn there too, dash-dot, and clicking
-   its legend entry hides or shows it.
-
-   ![SWR and impedance at the radio from 3.5 to 54 MHz for the fence sloper: the model as a solid line with markers and N0KTB's measurement as a dash-dot line, the same dips in the same order, the measured ones a little lower in frequency](images/guide-measured-swr.png)
-
-5. **What you see.** Model and measurement agree closely band by band: at 14.200 MHz the
-   SWR at the radio is 2.72 in the model and 2.87 measured, at 18.100 MHz 1.40 and 1.57, at
-   7.100 MHz 1.86 and 1.78. Each band's dip has about the same depth in both (1.55 and 1.56
-   on 40 m, 1.15 and 1.08 on 17 m), but the real antenna's sit about 4–8% lower in frequency
-   (40 m 7.30 → 6.97 MHz, 20 m 14.60 → 13.46 MHz, 15 m 22.0 → 20.3 MHz; less on 17 m and
-   10 m): the wire's insulation, which slows the wave on it, isn't in the model. That is the
-   kind of thing a measurement tells you to change in a model.
-6. **The measurement is the antenna as it is.** Add the stub back and the model's trace
-   moves to the center, but the measured one stays where it was: a file measured at the radio
-   is shown exactly as measured, and Workbench does not move it through parts added after you
-   measured. So the measured trace is your antenna today, without the stub (about SWR 2.9 at
-   the radio at 14.200 MHz). Matching the measured antenna itself is planned for Alpha 8.
-7. **What "estimate" means.** Switch to **Show at: Antenna**. The file is now moved back
-   through the feed system to the feedpoint, and labeled **estimate: backed out through
-   the current feed system**: Workbench can only use the balun and coax as you've described
-   them, not the real ones. If you change the feed system after loading the file, such as
-   adding a stub, the readout also warns that the feed system has changed since the file was
-   loaded. **Show at: Radio** is where a file measured at the radio is exact.
-8. **Measured ▾ → Info…** shows the file's range, samples, format and where it was
-   measured.
 
 ### Currents
 
@@ -1426,6 +1057,281 @@ A normal run directory contains at least:
 
 These files provide reproducibility and should not be confused with the currently
 open model.
+
+## Smith Chart
+
+Open it from **MORE VIEWS → Smith chart** in the results column. It is an impedance chart
+normalized to the model's Z0, which the title shows and the **Z0** row in the model tree sets.
+
+Two curves answer two different questions:
+
+- **The sweep** is one place at many frequencies: the impedance at the antenna or at the radio,
+  across the run.
+- **The feed path** is one frequency at every place: how each part of the
+  [feed system](#feed-system) moves the impedance from **ANT** to **RADIO** at the frequency in
+  **At:**. It is drawn only when the model has a feed system.
+
+They meet at the **At:** ring.
+
+![The Smith chart at Show at: Radio, with nine numbered callouts that the list below explains](images/guide-smith-overview.png)
+
+1. The sweep, from the square (13.700 MHz) to the arrowhead (14.700 MHz)
+2. The **At:** ring, at the frequency selected in the results column; here it sits on **RADIO**
+3. **ANT**, where the feed path starts
+4. The feed path: the balun **B1**, then the coax in gray
+5. The selected part, the open stub **OS2**, with its two handles
+6. A measured file, with a diamond at the sample nearest **At:**
+7. The SWR 2.0 circle
+8. The readout
+9. The parts strip
+
+### Controls
+
+| Control | What it does |
+|---|---|
+| **All sources** | Shows one feedpoint alone, in a run with several. Hidden at the radio, where only the fed source is drawn. |
+| **Show at** | Puts the sweep at the antenna or at the radio; see [Feed System and Matching](#feed-system-and-matching). Needs a feed system. |
+| **Range** (**All**) | Limits every curve to one amateur band (160 m to 2 m, US edges) that the run reaches, or to **Custom…**. Remembered for each model until Workbench closes. |
+| **Fit** | Zooms to the sweep and anything drawn over it. Press it again for the whole chart. |
+| **SWR circle** | Draws a constant-SWR circle at 1.5, 2 or 3, or none. Remembered. |
+| **Measured ▾** | Loads and manages an analyzer file; see [Measured Data](#measured-data). |
+| **Parts** | Shows or hides the parts strip. Needs a feed system. |
+| **Export ▾** | Saves the chart or its values; see [Export](#export). |
+
+Choosing a range also fits the chart to the sweep, which can leave most of the feed path out of
+view: press **Fit** to see the whole chart. Changing **Show at** keeps the zoom, so if the sweep
+leaves the view, press **Fit** then too.
+
+| Mouse or key | Where | What happens |
+|---|---|---|
+| Click | A point of the sweep | Selects that frequency in **At:**, for every view |
+| Point | A point of the sweep or the measured trace | The readout shows that point until you move away |
+| Click | A part's path, its label, or its chip in the strip | Selects the part, here and on the Feed page. Click again where parts overlap to get the next one. |
+| Drag | The selected part's **circle** | Changes its value |
+| Drag | The selected part's **square** | Moves it along the feed line |
+| Drag | Anywhere else | Pans |
+| Wheel | The chart | Zooms around the pointer |
+| Double-click | The chart | The same as **Fit** |
+| `Esc` | During a drag | Cancels it |
+| `Esc` | Otherwise | Clears the selection; with nothing selected, returns to the geometry |
+| `←` `→` | A chip in the strip | Selects the part before or after it |
+
+A measured trace can be pointed at but not clicked, since its frequencies aren't the model's. A
+compared run can't be picked at all.
+
+### Traces and Markers
+
+These are the light theme's colors; a dark theme uses lighter shades. A small legend on the chart
+names the curves whenever there is more than one.
+
+**The sweep and the grid**
+
+| | Looks like | Means |
+|---|---|---|
+| ![](images/smith/sweep.svg) | Solid line with dots | The sweep; each dot is a solved frequency. With several feedpoints, each has its own color. |
+| ![](images/smith/sweep-start.svg) | Filled square on the sweep | Its lowest frequency |
+| ![](images/smith/sweep-end.svg) | Arrowhead on the sweep | Its highest frequency |
+| ![](images/smith/at-ring.svg) | Large ring with a dot | The frequency in **At:** |
+| ![](images/smith/swr-circle.svg) | Dashed gray circle | The constant-SWR circle |
+| ![](images/smith/outside.svg) | Open triangle on the rim | A point with negative resistance, which lies outside the chart. Its SWR reads ∞ and its return loss is negative. |
+
+**The feed path**
+
+| | Looks like | Means |
+|---|---|---|
+| ![](images/smith/path-end.svg) | Small ring marked **ANT** or **RADIO** | The two ends of the path |
+| ![](images/smith/path-part.svg) | Thick colored line, labeled, with an arrowhead | One part; the arrow points toward the radio |
+| ![](images/smith/path-line.svg) | Gray line, no label | The main feed line |
+| ![](images/smith/path-series-line.svg) | Dashed gray line, labeled **TL** | A series line added as a part |
+| ![](images/smith/handle-value.svg) | Filled circle at the radio end of the selected part | Drag to change its value |
+| ![](images/smith/handle-position.svg) | Filled square at the antenna end of the selected part | Drag to move it along the line |
+| ![](images/smith/handle-hollow.svg) | Hollow square | The line is matched here, so dragging would show nothing; set the distance on the Feed page |
+
+Each kind of part has its own color, the same on the chart, in the strip and on the Feed page:
+
+![Part colors: feed line gray, series line dashed gray, balun and transformer reddish purple, inductor green, capacitor orange, resistor red-orange, stub blue](images/smith/part-colors.svg)
+
+**Drawn over the sweep**
+
+| | Looks like | Means |
+|---|---|---|
+| ![](images/smith/measured.svg) | Dash-dot gold line | A measured file (magenta on the SWR and impedance plots) |
+| ![](images/smith/measured-at.svg) | Diamond ring | The measured sample that stands for **At:** |
+| ![](images/smith/compared.svg) | Faint dashed line in the sweep's color | The [compared run](#summary-and-numerical-results) |
+| ![](images/smith/live.svg) | Hollow circle | A **Live** solve. The sweep stays the last full run's, but the feed path starts from the live point. |
+
+Two squares look alike: the one on the sweep, with a frequency beside it, is the sweep's start; the
+one on the thick colored line is the selected part's position handle. A curve with a single point
+is drawn as a dot (the sweep), a hollow diamond (a compared run) or a filled diamond (a measured
+file).
+
+The **readout** gives R + jX, |Γ| and its angle, SWR and return loss at **At:**, for every curve
+shown. With a feed system it adds **Chain loss**, the power from the radio over the power into the
+antenna, including loss due to mismatch on the line. With a part selected it adds that part's
+impedance in and out, and its loss. A value outside the chosen range still shows, marked "outside
+range".
+
+### Feed System and Matching
+
+**Show at** moves the sweep, not the path:
+
+![The same model at Show at: Antenna and Show at: Radio. The path from ANT to RADIO is identical; the sweep and the At: ring are at ANT in the first and at RADIO in the second.](images/guide-smith-planes.png)
+
+| | Show at: Antenna | Show at: Radio |
+|---|---|---|
+| **Sweep and At: ring** | The antenna's own impedance; the ring is on **ANT** | What the radio sees through the feed system; the ring is on **RADIO** |
+| **Feed path** | The same | The same |
+| **SWR and impedance plots, SWR thumbnail, and R, X and SWR in the results column** | At the antenna | At the radio |
+| **Compared run** | As solved | Through the current feed system, so it compares antennas, not feed lines |
+
+Beside the SWR, the results column also gives the other end's SWR and, from 1 dB up, the chain
+loss, so a low SWR bought with loss is easy to spot. A model always opens at **Antenna**.
+
+To tune a match, set **Show at** to **Radio**, select a part and drag a handle:
+
+| Selected part | Dragging its circle changes |
+|---|---|
+| Series L, C or R | Its value, along a constant-resistance circle (constant reactance for R) |
+| Shunt L, C or R | Its value, along a constant-conductance circle (constant susceptance for R) |
+| Stub or series line | Its length |
+| Transformer | Its ratio |
+| Balun | Nothing: it has no circle. Set its ratio on the Feed page. |
+
+Any part placed **Along line**, the balun included, also has a square, which moves it along the feed
+line.
+
+While you drag, the path, sweep, readout, SWR plots, results column and Feed page all follow, with
+no new run. Letting go writes the deck as one Undo step; `Esc` puts everything back.
+
+- A part moved along the line stops at the next part, or at the end of the line. Change the order
+  on the Feed page.
+- If the two handles overlap, drag for the value, or hold `Shift` for the position.
+- A drag is rounded to 0.01 ft (0.001 m) or 4 significant digits. A value typed on the Feed page
+  is kept exactly.
+- The circle may land slightly off the pointer for a part with a low Q or a lossy stub, because
+  the drag aims without counting that loss.
+
+The **parts strip** under the chart lists the same parts in one line. Use it to select a part whose
+path is hidden under another or too short to click. Pointing at a part on the chart, in the strip or
+on the Feed page lights it up in all three.
+
+### Measured Data
+
+A **measurement** is a one-port Touchstone file (`.s1p`) from a VNA or antenna analyzer, drawn over
+the model on the Smith chart and on the SWR and impedance plots.
+
+1. Choose **Measured ▾ → Load…**, on any of those views, or **File → Load Measurement…**. One file
+   is shown at a time.
+2. With a feed system, say where the analyzer was connected: **Measured at the antenna
+   (feedpoint)** or **Measured at the radio (through the feed line)**.
+3. Compare at the plane where you measured. The file is then exactly as measured:
+
+| Measured at | Show at: Antenna | Show at: Radio |
+|---|---|---|
+| **Antenna** | As measured | Moved through the current feed system |
+| **Radio** | **Estimate**: backed out through the current feed system | As measured |
+
+Workbench moves a file through the feed system as it is now, not as it was when you measured. If you
+have changed the feed system since loading the file, the estimate carries a warning. To clear it once
+the feed system matches the one you measured through, load the file again.
+
+The readout always names the sample it shows and how far **At:** is above or below it, such as
+"measured 14.195 MHz · Δ +5 kHz" at 14.200 MHz. Values are never interpolated.
+
+| Measured ▾ | What it does |
+|---|---|
+| **Show** | Hides or shows the file on every plot, as clicking its legend entry on the SWR or impedance plot does |
+| **Info…** | Gives its range, samples, format, Z0, and how it is being shown |
+| **Remove** | Takes it off every plot, and sets the next file back to **Measured at the antenna** |
+
+#### Measured Data Details
+
+- **Remembered:** the file and where it was measured come back when you reopen a saved model. If the
+  file has gone, the status bar says so. Loading another file keeps the setting.
+- **Formats:** Touchstone 1 S-parameters in Hz to GHz, as RI, MA or DB, with any reference
+  impedance. The file is redrawn for the chart's Z0. Y, Z, H and G parameters and Touchstone 2 files
+  are refused, and the message says why.
+- **Frequencies:** the Smith chart draws the whole file, or the chosen range. The SWR and impedance
+  plots draw only the part within the model's frequencies.
+- **"No measurement at…"** means **At:** is outside the file, or farther from the nearest sample than
+  half the spacing between samples there.
+- **Dropped samples:** a sample with no finite impedance (an ideal open) is left out and the trace
+  breaks there. **Info…** counts them.
+
+### Export
+
+- **Export ▾ → Image…** saves the chart as shown, zoom included, as PNG or JPEG, with the parts strip
+  as a caption. Live points are left out.
+- **Export ▾ → CSV…** saves the model's last full run within the range, at the plane shown: R, X, Z0,
+  |Γ| and its angle, SWR, return loss and chain loss, with a `plane` column (`feedpoint` or
+  `radio`). Compared runs, measured files and live points are not included. At the radio it has only
+  the fed source.
+
+### Worked Examples
+
+Both use N0KTB's 80–6 m off-center-fed dipole, one of the shipped examples: hung in the trees, sloping
+down, ends tied off at a wooden fence, and fed through a 4:1 balun and 100 ft of RG-8X.
+
+#### Matching on the Smith chart
+
+Match the antenna on 20 m with one stub along the coax. It takes about five minutes.
+
+1. **Run it.** **File → Open Example…**, choose `80-6 ocfd fence sloper.nec`, and press **Run**
+   (`F5`). It sweeps 3.5 to 54 MHz in 100 kHz steps.
+2. **Pick the frequency.** Set **At:** to **14.200 MHz**. The antenna alone is about 367 − j372 Ω:
+   SWR 14.95.
+3. **Look from the radio.** Open **MORE VIEWS → Smith chart**. Set **Show at** to **Radio** and the
+   range to **20 m**, then press **Fit** to see the whole chart. The path runs from **ANT** through
+   the balun **B1** and around the coax to **RADIO**. The SWR at the radio is **2.718** and the chain
+   loss **2.01 dB**.
+4. **Add a stub.** Click **Feed** in the model tree and select **B1**. Click **+** and choose **Open
+   stub**. Set **At** to **Along line**, **Distance** to 16 ft and **Line** to **RG-8X**, and leave
+   **Length** at 3 ft. The SWR at the radio drops to about 2.2.
+5. **Drag it to the center.** The new stub, **OS2**, is already selected on the chart. Drag its
+   **circle** to change its length and its **square** to move it along the coax, and watch **RADIO**
+   head for the center. At 8.52 ft long, 16 ft from the antenna, the SWR at the radio is **1.025** and
+   the chain loss **1.44 dB**: matching near the antenna takes the mismatch off most of the coax.
+
+   ![The Feed page: the 4:1 balun B1 at the feedpoint, 100 ft of RG-8X cut into slices of 16 ft and 84 ft by OS2, an open RG-8X stub 8.52 ft long at 16 ft from the antenna, with OS2's fields below](images/guide-feed-page.png)
+
+   ![The Smith chart at Show at: Radio on 20 m: OS2 selected, its path from the end of the first 16 ft of coax curving to RADIO at the center, the tooltip "Drag: OS2 position along RG-8X" on its square handle, the readout showing SWR 1.03 and chain loss 1.44 dB at 14.200 MHz, and the parts strip ANT → B1 4:1 → 16 ft → OS2 8.52 ft → 84 ft → RADIO](images/guide-smith-drag.png)
+
+6. **Check the band.** Step **At:** through 20 m: the SWR at the radio is about 1.39 at 14.000, 1.18
+   at 14.100 and 1.16 at 14.300 MHz. Set the range to **All** to see what the stub does elsewhere.
+7. **Save it.** **Save** (`Ctrl+S`) asks where to keep your copy; the stub is saved in the deck with
+   the rest of the feed system.
+
+#### Comparing with an analyzer measurement
+
+The examples include N0KTB's measurement of this antenna, `80-6 ocfd measured.s1p`, taken at the
+radio end of the balun and coax.
+
+1. **Match the measured setup.** The measurement has no stub, so remove **OS2**, or reopen the example
+   and run it.
+2. **Load the file.** **Measured ▾ → Load…** and open `80-6 ocfd measured.s1p`. On Windows it is in
+   the `examples` folder beside `nec-workbench.exe`. On Linux,
+   [download it from GitHub](https://github.com/fizhoo/NEC-Workbench/raw/main/examples/80-6%20ocfd%20measured.s1p).
+3. **Set both ends to the radio.** Choose **Measured ▾ → Measured at the radio (through the feed
+   line)** and **Show at: Radio**.
+4. **Compare.** Click the SWR thumbnail in the results column to see the whole sweep:
+
+   ![SWR and impedance at the radio from 3.5 to 54 MHz for the fence sloper: the model as a solid line with markers and N0KTB's measurement as a dash-dot line, the same dips in the same order, the measured ones a little lower in frequency](images/guide-measured-swr.png)
+
+   | | Model | Measured |
+   |---|---|---|
+   | SWR at 7.100 MHz | 1.86 | 1.78 |
+   | SWR at 14.200 MHz | 2.72 | 2.87 |
+   | SWR at 18.100 MHz | 1.40 | 1.57 |
+   | 40 m dip | 7.30 MHz, SWR 1.55 | 6.97 MHz, SWR 1.56 |
+   | 20 m dip | 14.60 MHz | 13.46 MHz |
+   | 15 m dip | 22.0 MHz | 20.3 MHz |
+
+   The dips have about the same depth, but the real antenna's sit about 4–8% lower on these bands (less
+   on 17 m and 10 m). The wire's insulation, which slows the wave on it, isn't in the model. That is
+   the kind of thing a measurement tells you to change.
+5. **Put the stub back.** The model's sweep moves to the center, but the measured trace stays where it
+   was: it is your antenna as it is today, without the stub. Matching the measured antenna itself is
+   planned for Alpha 8.
 
 ## Optimize
 
