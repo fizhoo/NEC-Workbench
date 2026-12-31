@@ -73,8 +73,9 @@ folder of your own to keep your changes), including:
 - `20m-loaded-mobile-whip.nec` and `20m-whip-with-l-network.nec` — a short base-loaded
   whip with coil and wire loss, then matched to 50 Ω with an L-network (`NT`)
 - `80-6 ocfd.nec` — an 80–6 m off-center-fed dipole, flat at 35 ft over real ground
-- `80-6 ocfd fence sloper.nec` — N0KTB's real installation of that antenna, sloping along a
-  fence, with its real feed system (4:1 balun, 100 ft of RG-8X); the
+- `80-6 ocfd fence sloper.nec` — N0KTB's real installation of that antenna, hung in the
+  trees, sloping down, ends tied off at a wooden fence, with its real feed system (4:1
+  balun, 100 ft of RG-8X); the
   [matching walkthrough](docs/user-guide.md#matching-on-the-smith-chart) uses it on 20 m
 - `80-6 ocfd measured.s1p` — N0KTB's analyzer measurement of the fence sloper, taken at the
   radio end of its feed system (**Measured ▾ → Load…**; see

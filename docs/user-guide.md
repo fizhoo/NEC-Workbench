@@ -216,7 +216,7 @@ watch live values on it; from any other view the center returns to the geometry.
 **Fit** fit it.
 
 **Live** (on by default, remembered) also solves each committed value at the selected
-frequency, or at the sweep point nearest the band centre before any run. The key numbers
+frequency, or at the sweep point nearest the band center before any run. The key numbers
 and the pattern and current thumbnails for that frequency update; the SWR sweep, the band
 minimum and peak, and other frequencies stay as the last full run and are marked stale.
 Picking a stale frequency in the strip with Live on solves that one too. A live solve works
@@ -661,9 +661,9 @@ T5   Transformer 2 : 1 · Radio
 RADIO
 ```
 
-Each part is labelled by its kind and its place in that order, as the Smith chart labels its
+Each part is labeled by its kind and its place in that order, as the Smith chart labels its
 path: **L** inductor, **C** capacitor, **R** resistor, **T** transformer, **B** balun, **OS**
-and **SS** open and shorted stub, **TL** series line. The grey **┃** rows are the main line,
+and **SS** open and shorted stub, **TL** series line. The gray **┃** rows are the main line,
 cut into slices at the parts along it; they are worked out from the line and the parts and
 cannot be edited themselves: selecting one selects the line, highlights all of it on the Smith
 chart and puts the cursor in **Length**.
@@ -688,17 +688,17 @@ before the balun and one just after it are different circuits.
   the feedpoint end): **Series L**, **Shunt L**, **Series C**, **Shunt C**, **Series R**,
   **Shunt R**, a **Transformer** (an ideal one, ratio antenna side : radio side), a **Series
   line**, an **Open stub** or **Shorted stub** (a line in shunt), or the **Balun**. A feed
-  system has one balun: while it has one, Balun is greyed out. **−** removes the selected
+  system has one balun: while it has one, Balun is grayed out. **−** removes the selected
   part.
 - **↑** moves the selected part toward the antenna and **↓** toward the radio. Among parts at
   the same place (the same end, or the same distance along the line) they swap it with its
-  neighbour; that is the only way to change the order of parts at one place, the balun
+  neighbor; that is the only way to change the order of parts at one place, the balun
   included, and the order is saved. A part already first (↑) or last (↓) at its place moves
   to the next place along: from **Radio** to the nearest distance along the line where a
   part already sits, and on to the next one, then **Feedpoint**, landing last at its new place
   going toward the antenna and first going toward the radio. With no line, Feedpoint and
   Radio are next to each other. To put a part anywhere else along the line, set its **At**.
-  Each press is one Undo step. ↑ is greyed out only for the very first part, first at the
+  Each press is one Undo step. ↑ is grayed out only for the very first part, first at the
   feedpoint end, and ↓ only for the very last, last at the radio end.
 - Below the list are the selected part's fields: **At**, its **Value** (µH, pF, Ω or the
   ratio) and, for an inductor or capacitor, its unloaded **Q** (a series loss resistance X/Q;
@@ -720,11 +720,11 @@ before the balun and one just after it are different circuits.
 On the [Smith chart](#smith-chart), with a feed system set, the chain's path at **At:** is
 drawn part by part from the feedpoint impedance (marked **ANT**) to the radio's (**RADIO**),
 each part with its label from the Feed page and a small arrowhead at its radio end. Each
-family has its own colour, the same on the chart, the network strip and the Feed page's
-rows: the main line grey, a balun or transformer reddish purple, an inductor green, a
-capacitor orange, a resistor vermillion (red-orange), a stub blue, and a series line grey and
-dashed. They are bold, colour-blind-friendly hues (from the Okabe-Ito set), and a dark theme
-uses lighter shades of the same. The labels carry the meaning, so the colours are never the
+family has its own color, the same on the chart, the network strip and the Feed page's
+rows: the main line gray, a balun or transformer reddish purple, an inductor green, a
+capacitor orange, a resistor vermillion (red-orange), a stub blue, and a series line gray and
+dashed. They are bold, color-blind-friendly hues (from the Okabe-Ito set), and a dark theme
+uses lighter shades of the same. The labels carry the meaning, so the colors are never the
 only cue. Pointing at a part lights its path, its chip in the strip and its row on the Feed
 page, and its tooltip names it and its direction ("Feed line RG-213, 0–10 ft from the antenna
 (antenna → radio)", "SS2 Shorted stub RG-213 4 ft, at 10 ft (antenna → radio)"); pointing at
@@ -773,7 +773,7 @@ and the Feed page follow while you drag, with no new run, and releasing writes t
 one Undo step; a drag that ends with nothing changed writes nothing. **Esc** while
 dragging puts the network back as it was, writes nothing, and leaves the deck saved or
 unsaved as it was before the drag, an edit still waiting on the Feed page included; a drag
-cut short, as when another window takes the focus, is cancelled the same way. Saving during
+cut short, as when another window takes the focus, is canceled the same way. Saving during
 a drag saves the deck without it, and the drag carries on. The drag aims for the pointer without counting Q or line loss, so with a low Q or a
 lossy stub the handle lands slightly off it. A drag works from what it began with: a live
 solve arriving during it does not move the part. What a drag writes is rounded: a distance or
@@ -785,7 +785,7 @@ second-largest digit (100 pF by 10 pF, 4.7 µH by 0.1 µH), and a loss by 0.01 d
 
 Under the chart, the **network strip** shows the feed system in one line, from the antenna to
 the radio: `ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO`. Each
-part is a chip with its colour and label; the lengths between them are the main line's
+part is a chip with its color and label; the lengths between them are the main line's
 slices. Point at a chip to light its path on the chart, and click it to select it, here, on
 the chart and on the Feed page. That reaches parts whose paths sit on top of each other or
 have no length to click, such as a stub of length 0. With a chip focused, **←** and **→**
@@ -837,7 +837,7 @@ between solves (such as `FR`, `XQ`, `LD`, `FR`, `XQ`); its tooltip says so.
 
 Select the engine and, if you want one other than the one found, its executable. Each
 engine remembers the path you chose; leave it empty to use the bundled nec2c or OpenNEC,
-or the engine found on the PATH, shown greyed in the field. The engine selection controls
+or the engine found on the PATH, shown grayed in the field. The engine selection controls
 command-line or standard-input behavior; Workbench does not infer protocol from the
 executable filename.
 
@@ -975,7 +975,7 @@ windows open. From top to bottom it shows:
   use the peak at the selected frequency as forward. F/R is the strongest sample more
   than 90° behind that peak at the same elevation; it reads **—** when the run has no
   azimuth samples behind the peak, and its tooltip says why. Click a number to open
-  the view it comes from. **STALE** appears, and the numbers grey out, when the model
+  the view it comes from. **STALE** appears, and the numbers gray out, when the model
   has changed since the run.
 - **Compare** and **Compare with run…** — another run drawn behind this one (see below).
 - Four live thumbnails: SWR against frequency, the azimuth pattern, the elevation
@@ -1017,23 +1017,23 @@ and frequency, for the line beneath, the sweep plots and the Smith chart alike. 
 **Smith chart** in More Views plots the feedpoint impedance of the shown solve across its
 frequencies on an impedance Smith chart, normalized to the current Z0, which the title
 names ("Smith · Z0 50 Ω") and which follows Setup's Z0 like the SWR plot. The grid has
-circles of constant resistance and arcs of constant reactance, labelled in normalized
+circles of constant resistance and arcs of constant reactance, labeled in normalized
 units (1.0 is Z0); the combo beside it draws a constant-SWR circle (1.5, 2 or 3, or
 none), and Workbench remembers the choice.
 
-- A square marks the start of the sweep and an arrowhead its end, each labelled with its
+- A square marks the start of the sweep and an arrowhead its end, each labeled with its
   frequency, so the direction of travel is clear. A solve of one frequency is a single
   marker.
 - A ring marks the frequency selected in **At:**. Click a point of the trace to select its
   frequency everywhere.
 - The corner readout shows the selected frequency, or the point under the pointer: the
   frequency, R + jX, |Γ| and its angle, SWR and return loss.
-- With more than one feedpoint, each has its own trace and colour and a legend names
+- With more than one feedpoint, each has its own trace and color and a legend names
   them; the picker beside the SWR circle shows one of them alone.
 - A live point is a hollow marker over the last full run's trace, and the readout shows
   its values when it is at the selected frequency. The trace itself stays the full
   run's.
-- A shown compared run is drawn dashed in the trace's colour, and the readout adds
+- A shown compared run is drawn dashed in the trace's color, and the readout adds
   its values at the selected frequency. A compared run of a single matching frequency is a
   hollow diamond.
 - A negative resistance reflects more than it receives (|Γ| > 1), which is outside the
@@ -1088,7 +1088,7 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   that the impedance overflows) is dropped. Every trace breaks there instead of joining
   across it, and **Info…** counts the dropped samples. A sample left alone between two
   dropped ones still shows, as a marker of its own.
-- On the Smith chart it is a dash-dot trace of its own colour across the whole file (or
+- On the Smith chart it is a dash-dot trace of its own color across the whole file (or
   the chosen range), even outside the model's frequencies, named in the legend by its file
   name. A diamond marks the measured sample that stands for **At:**, and the readout adds its
   values and frequency; a file of one point is a single diamond. Clicking it selects nothing,
@@ -1098,7 +1098,7 @@ and a value too large to convert (a frequency, a dB magnitude or an angle).
   at 14.200 MHz. When no sample stands for **At:** it says "no measurement at 14.200 MHz", with no marker and no values. A sample
   stands for **At:** when **At:** is inside the file's range and no farther from the sample
   than half the spacing between samples there (the smaller of the gaps to its two
-  neighbours in the file, dropped samples included). In an evenly spaced sweep with nothing
+  neighbors in the file, dropped samples included). In an evenly spaced sweep with nothing
   dropped that is everywhere in the file. A dropped sample is a hole: **At:** on it, or
   nearer it than a valid sample, has no measurement (14.0, an ideal open at 14.1 and 14.2:
   "no measurement at 14.100 MHz"). Where the sweep is sparse, the middle of the stretch has
@@ -1141,7 +1141,7 @@ as they are.
 A file shown at the plane it was measured at is never moved, however the feed system is
 changed. A file shown at the other plane is moved through the feed system **as it is now**:
 Workbench does not keep the network the file was measured through. So a file measured at the
-radio and shown at **Show at: Antenna** is labelled **estimate: backed out through the current
+radio and shown at **Show at: Antenna** is labeled **estimate: backed out through the current
 feed system**, in the legends, the Smith chart readout and the sweep plots' summary. When you
 load the file, or change where it was measured, Workbench records the feed system as it is
 then. If the feed system later differs, for example after you add or tune matching parts that
@@ -1174,9 +1174,9 @@ select it and drag its handles; see [Matching Network](#matching-network).
 
 #### Matching on the Smith chart
 
-A walkthrough with a shipped example: N0KTB's 80–6 m off-center-fed dipole, strung as a sloper
-along a fence and fed through a 4:1 balun and 100 ft of RG-8X, matched on 20 m with one stub
-along the coax. It takes about five minutes. The pictures were taken with OpenNEC 2.5.1;
+A walkthrough with a shipped example: N0KTB's 80–6 m off-center-fed dipole, hung in the
+trees, sloping down, ends tied off at a wooden fence. It is fed through a 4:1 balun and
+100 ft of RG-8X, and matched on 20 m with one stub along the coax. It takes about five minutes. The pictures were taken with OpenNEC 2.5.1;
 nec2c gives the same numbers to the digits shown here.
 
 1. **Open the example and run it.** **File → Open Example…**, choose
@@ -1261,7 +1261,7 @@ taken with an analyzer at the radio end of the same 4:1 current balun and 100 ft
    measured. So the measured trace is your antenna today, without the stub (about SWR 2.9 at
    the radio at 14.200 MHz). Matching the measured antenna itself is planned for Alpha 8.
 7. **What "estimate" means.** Switch to **Show at: Antenna**. The file is now moved back
-   through the feed system to the feedpoint, and labelled **estimate: backed out through
+   through the feed system to the feedpoint, and labeled **estimate: backed out through
    the current feed system**: Workbench can only use the balun and coax as you've described
    them, not the real ones. If you change the feed system after loading the file, such as
    adding a stub, the readout also warns that the feed system has changed since the file was
@@ -1281,7 +1281,7 @@ On the Antenna tab, **Show** selects:
   strong the current gets.
 - **Phase** — wire color shows phase relative to the feed current on a circular
   scale, so −180° and +180° share a color. Segments carrying under 5% of the peak
-  current are grey, because their phase is mostly numerical noise.
+  current are gray, because their phase is mostly numerical noise.
 - **Instantaneous** — the actual current at one moment of the RF cycle. The side of
   the wire shows which way the current flows at that moment. Drag **Cycle** or press
   **Play** to watch it change; the magnitude envelope stays faintly visible. At 0° the
@@ -1331,7 +1331,7 @@ The radiation frequency selector includes only frequencies with pattern data.
   which cut it is ("Elevation cut at Az 0°", "Azimuth cut at El 10°") and labels its
   strongest sample "Peak in this cut". When other RP data at the same frequency has a
   stronger sample, the summary adds "Sampled peak (all RP data) …, outside this cut". In Normalized mode the plot and the hover readout state the
-  reference level, for example "0 dB = 7.410 dBi". Elevation cuts are labelled in
+  reference level, for example "0 dB = 7.410 dBi". Elevation cuts are labeled in
   elevation, with the horizon level and the cut's two azimuths marked at each side;
   when the pattern has nothing below the horizon (a model over ground) the plot is the
   upper semicircle. Azimuth cuts are seen from above, with Az 0° (+X) on the right and
@@ -1348,7 +1348,7 @@ The radiation frequency selector includes only frequencies with pattern data.
   Dragging turns the view about the middle of the pattern. The view fits the whole
   pattern below the legends until you drag, zoom or pan; **Reset View** returns to the
   starting angle and fits again. A dense pattern is drawn coarser while you drag. The
-  controls wrap to fit a narrow centre. A compatible historical grid appears as a muted
+  controls wrap to fit a narrow center. A compatible historical grid appears as a muted
   dashed wireframe. It does not invent missing angular coverage.
 - **Performance vs Frequency** shows available forward gain, F/B, and F/R metrics,
   with compatible historical curves shown dashed. The line above the plot reads

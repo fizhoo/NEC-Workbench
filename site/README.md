@@ -62,7 +62,7 @@ The download buttons go straight to the release's files
 `-x86_64.AppImage`, as the release workflow names them), so they work once that release is
 published.
 
-## Licences
+## Licenses
 
 The fonts are Atkinson Hyperlegible and Barlow Condensed, both under the SIL Open Font
 License (copies in `assets/fonts/`). The screenshots are of NEC Workbench itself.

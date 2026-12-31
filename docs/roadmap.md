@@ -44,12 +44,12 @@ runs every engine as a separate program, and can use others the user installs.
   at the same plane, moved through the feed system from where it was measured
 - A matching network in the feed system (series and shunt L and C with Q, resistors, a
   transformer, series lines and open or short stubs, at the feedpoint end, the radio end
-  or anywhere along the line), each part's path drawn and labelled on the Smith chart at
+  or anywhere along the line), each part's path drawn and labeled on the Smith chart at
   the selected frequency, its value and position draggable there, live without a new
   solve, with a parts strip under the chart
 - Currents on a 2D view of the antenna as magnitude, feed-relative phase, or an
   animated RF cycle, with a common straight-wire direction, along-wire plots, and a
-  segment table; the 2D and 3D geometry views and the 3D pattern colour the wires by
+  segment table; the 2D and 3D geometry views and the 3D pattern color the wires by
   current
 - One labeled compared run (Compare with run…) shown independently in compatible
   impedance/SWR, Smith chart and radiation views
