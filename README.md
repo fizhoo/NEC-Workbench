@@ -24,12 +24,13 @@ the measured antenna itself comes in Alpha 8.*
   selected frequency
 - SWR, impedance, 2D and 3D radiation patterns, and currents on the antenna, with another
   run drawn dashed behind for comparison (**Compare with run…**)
-- **Smith chart** of the feedpoint impedance, with a band filter, zoom and pan
+- **[Smith chart](docs/user-guide.md#smith-chart)**: the sweep at the antenna or at the radio, and
+  the feed system's path between them part by part, with a band filter, zoom and pan
 - **Feed system**: a balun, a lossy feed line (RG-58, RG-8X, RG-213, LMR, window line or
-  your own) and matching parts, seen at the antenna or at the radio (**Show at**), with the
-  chain loss
+  your own) and matching parts, with the SWR at both ends and the chain loss
 - **Drag-to-match**: place L, C, R, transformers, series lines and stubs anywhere along the
   line, then drag their value or position on the Smith chart and watch the SWR at the radio
+  ([walkthrough](docs/user-guide.md#matching-on-the-smith-chart))
 - **Measured overlay**: your analyzer's `.s1p` on the Smith chart and the SWR and impedance
   plots, measured at the antenna or at the radio
 - Optimizer: parameter sweep, adaptive search, Nelder–Mead and Differential Evolution
@@ -44,7 +45,7 @@ cards.
 
 ## Documentation
 
-- [User Guide](docs/user-guide.md) — normal modeling, analysis, results, and optimization workflows
+- [User Guide](docs/user-guide.md) — normal modeling, analysis, results, [Smith chart](docs/user-guide.md#smith-chart), and optimization workflows
 - [Architecture](docs/architecture.md) — source, model, solver, result, and UI boundaries
 - [NEC Card Support](docs/nec-card-support.md) — support level by NEC mnemonic
 - [NEC Validation Reference](docs/nec-validation-reference.md) — backend profiles, checks, and audit boundaries
