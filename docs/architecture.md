@@ -128,7 +128,7 @@ state while another is shown. The collapsible results column is on the right. Th
   it and turns S11 into impedances with the file's reference, dropping (and counting) samples
   with no finite impedance and marking where the trace breaks (`gapBefore`); its
   `measuredSampleNear` decides which sample, if any, stands for At: (inside the file and
-  within half the local sample spacing, dropped samples counting as neighbours; no
+  within half the local sample spacing, dropped samples counting as neighbors; no
   interpolation). `ui/analysis/MeasuredData` loads
   it and remembers it per saved model in the settings, with where it was measured and the feed
   system recorded with it (`nec::feedChainFingerprint`: canonical lines in electrical order and
@@ -144,7 +144,7 @@ state while another is shown. The collapsible results column is on the right. Th
   alike, every trace broken at dropped samples; `SweepPlotWidget`'s legend has one entry for
   it, which a click shows or hides everywhere. `measuredShownAs` says when a file measured at
   the radio is shown at the antenna, backed out through the current feed system: an estimate,
-  so labelled, with a warning in the readout once the feed system differs from the one
+  so labeled, with a warning in the readout once the feed system differs from the one
   recorded. `analysis::finiteImpedance` keeps every impedance given to a plot finite.
 - The feed system (balun, line and matching network between the feedpoint and the radio) is
   post-solve circuit math, tied to the deck but never given to a solver; its design, for
@@ -161,7 +161,7 @@ state while another is shown. The collapsible results column is on the right. Th
   cannot read. `withFeedChain` changes as few lines as it can: `readFeedChain` gives each
   line it read with its canonical text (`FeedChainRead::readLines`), a line that still says
   the same keeps its own text, a changed one is replaced where it stands and a new one goes
-  beside its neighbours, whatever order the deck has them in. Each feed item is matched to
+  beside its neighbors, whatever order the deck has them in. Each feed item is matched to
   its last line, which is the one that counts (earlier ones it overrides are left as
   written); match lines are aligned among themselves only, so their order in the deck, which
   is their electrical order, is kept. A loss line a preset line ignores is marked `ignored`
@@ -192,10 +192,10 @@ state while another is shown. The collapsible results column is on the right. Th
   is `ui/setup/FeedChainEditor`: the source and the one main line on top, and below it
   `MatchNetworkEditor`, the physical network from ANTENNA to RADIO in electrical order
   (`analysis::networkRows`: the parts, the balun among them, and the main line's slices as
-  read-only rows), labelled by family in that order (`model::partLabels`, which the Smith
+  read-only rows), labeled by family in that order (`model::partLabels`, which the Smith
   chart and the model tree use too), with the selected part's fields under it. Every list
   edit is made by part id in `model/FeedChainEdit` (add after the selection, remove, ↑/↓ with
-  the neighbour at the same place and, at the edge of a place, to the next place along:
+  the neighbor at the same place and, at the edge of a place, to the next place along:
   Feedpoint, each occupied distance, Radio (`stepPart`), the place moved next to the line); a slice row
   selects the main line. The page owns the parts' ids: it sends its chain to `ResultsController::previewFeedChain`,
   which takes the ids of an equal chain (`model::adoptPartIds`), so the chart's paths carry
@@ -206,9 +206,9 @@ state while another is shown. The collapsible results column is on the right. Th
   either side (the chart takes Escape from the view's Back shortcut only while something is
   selected); a drag on the chart selects the part it changed (`model::changedPart`). The page
   previews each change and commits one source edit when a field is left, a choice is made or
-  editing pauses. The Smith chart draws `chainPath` at At:, each part in its family's colour
+  editing pauses. The Smith chart draws `chainPath` at At:, each part in its family's color
   (`ui/analysis/FeedPartStyle`: a light and a dark set, chosen by the chart's own Base, which
-  the colours follow as it changes) with its label, an arrowhead at its radio end, and ANT and
+  the colors follow as it changes) with its label, an arrowhead at its radio end, and ANT and
   RADIO at the path's ends (on opposite sides where they meet). `layoutChart` reserves the
   readout's room beside or above the plot, from template lines so selection never moves the
   chart, and clips the chart's contents to the plot; a legend sits in a free corner, each path
@@ -230,13 +230,13 @@ state while another is shown. The collapsible results column is on the right. Th
   onto the part's track (`analysis::positionTrack`: the real chain up to its lower limit, then
   the main line, as nothing else lies between its limits) within a quarter wavelength of where
   it is (`projectPosition`), so it follows the line's phase; `model::positionLimits` holds it
-  between its neighbours, and `model::setPartDistance` moves only the dragged part in the list
+  between its neighbors, and `model::setPartDistance` moves only the dragged part in the list
   where a tie would otherwise cross. A track that moves Γ less than 12 px over half a wavelength
   (`positionSpan`) is a matched line: the square is hollow and does not drag. Each step's chain
   goes through `ResultsController::setFeedChainEditedCallback`, which hands it to `FeedChainEditor::setEditedChain` with a `ChainEditStage`
   (`ui/analysis/ChainEdit`). `SmithChartWidget` starts a drag only once the pointer has
   moved `QApplication::startDragDistance()` from a pressed handle, so a click changes
-  nothing. It keeps the offset between the press and the handle's centre, and within the
+  nothing. It keeps the offset between the press and the handle's center, and within the
   drag distance of the press it sends no target, for which `SmithChartView` sends the chain
   the drag began from: back where it started, a drag is exact, whatever the approximate
   inverse would give. While a handle is pressed an application event filter takes Escape
@@ -268,9 +268,9 @@ so no view copies or rescans the run. `applyResultState` gives a view only what 
 since it was last updated, and the full view brings only the view on screen up to date;
 the others catch up when they are shown. The 3D pattern's surface is drawn by
 `RadiationSurfaceMesh` with `QPainter`, not OpenGL: one flat-lit patch per θ×φ grid cell in
-Turbo colours, sorted far to near with the axis, wire and current lines cut into short
+Turbo colors, sorted far to near with the axis, wire and current lines cut into short
 pieces among them, coarser while dragging a dense pattern;
-`fitSurfaceView` fits the view to the pattern's projected bounds. `patternPlacement` centres
+`fitSurfaceView` fits the view to the pattern's projected bounds. `patternPlacement` centers
 the pattern on the middle of the antenna's bounding box and sizes it by the antenna's largest
 half-dimension, so an antenna raised or moved sideways keeps the same picture, and the fit
 covers the pattern and antenna, not the origin. `FlowLayout` wraps a
@@ -571,14 +571,14 @@ shown run in place.
   the other way), references phase to the first feed current, and computes the
   instantaneous current over the RF cycle. `displayedCurrentsAt` picks one frequency's
   currents; the Currents view (Antenna tab and table) and the geometry views' Currents
-  colouring all consume it. The geometry views take the results column's state through
+  coloring all consume it. The geometry views take the results column's state through
   `ResultsController::setColumnChangedCallback`, so they follow the selected frequency and
   live points, and draw the wires plain while that frequency is stale.
 - `ui/ColorScale` holds the one magnitude scale (Turbo) and its legend, used for radiation
   gain and for current on the wires in the 3D pattern and the geometry views. A selected wire
-  with currents shown keeps its current colours at full width inside a white ring and a rim
-  in the text colour (`GeometryInteractionView::drawSelectionHalo`, 2D and 3D alike), so
-  even the darkest current colour stays visible.
+  with currents shown keeps its current colors at full width inside a white ring and a rim
+  in the text color (`GeometryInteractionView::drawSelectionHalo`, 2D and 3D alike), so
+  even the darkest current color stays visible.
 - Radiation datasets retain their frequency and request identity.
 - `analysis/GainDirection` turns NEC θ/φ into elevation/azimuth and formats every
   displayed gain, cut name, reference level, and F/B or F/R definition, so widgets

@@ -13,13 +13,13 @@ disagree, the file says what was agreed; fix whichever one is wrong, and say so 
 | PR A (#41) | Physical model, grammar, electrical sequence, RF tests, minimal Feed-page support for positions | merged (bba4459) |
 | PR B (#42) | Physical Feed page list, family labels in electrical order, Feed page → chart selection | merged (84191d1) |
 | PR C (#43) | Selection-first chart interaction and position dragging | merged (2e1da7e) |
-| PR D (#44) | Family colours, labels, ANT/RADIO markers, arrows, network strip | merged (c38dfe4) |
-| Polish (#47) | First-user fixes before alpha.7: strip after a run, spin boxes, Show at, summary, legend, tooltips, hover, colours (§18) | merged (be99d72) |
+| PR D (#44) | Family colors, labels, ANT/RADIO markers, arrows, network strip | merged (c38dfe4) |
+| Polish (#47) | First-user fixes before alpha.7: strip after a run, spin boxes, Show at, summary, legend, tooltips, hover, colors (§18) | merged (be99d72) |
 | Measured | Last before alpha.7: one shared measurement on every frequency plot, Info…, estimate label, readout Δf, dropped samples, ↑/↓ across places, caption placement, "Compare with run…" (§19) | open, not merged |
 | alpha.8 | Measured-antenna matching: a frozen measured-through network, "Match against: Measured" (§19.8) | not started |
 | Later | Contextual g = 1 circle; lossy inverse value tuning | not started |
 
-Each PR is authorised separately. Do only the authorised one, open it into main, do not
+Each PR is authorized separately. Do only the authorized one, open it into main, do not
 merge, and stop for review.
 
 ## 1. Terms
@@ -73,7 +73,7 @@ Rules:
    constructed; copies keep it. Ids are never written to the deck and never compared: two
    chains that differ only in ids are equal. Parsing, saving and reloading therefore never
    makes equal networks compare different. PR C uses ids to keep a part's identity through a
-   drag and to synchronise selection; nothing may key on list index or number across edits.
+   drag and to synchronize selection; nothing may key on list index or number across edits.
 4. **Equality is electrical.** `FeedChain ==` compares the line, the source, and the parts in
    electrical order (§3.1), each part ignoring its id, and ignoring the distance fields unless
    the part is `Along`. Two lists that differ only in the order of parts at different places
@@ -173,7 +173,7 @@ every legacy combination.
   idealTransformer(ratio))`. A transformer is the same with no pad.
 - They stay separate user-facing kinds: the balun marks the balanced/unbalanced boundary, has
   a loss, and has its existing deck syntax; a transformer is an ideal matching part.
-- Adjacent transformers or baluns multiply their ratios. Nothing depends on neighbours.
+- Adjacent transformers or baluns multiply their ratios. Nothing depends on neighbors.
 
 ### 4.2 Pad impedance (legacy rule, kept)
 
@@ -317,9 +317,9 @@ balun among them when it uses the ordered spelling). Positions: `feedpoint`, `ra
   selection, double-click Fit and the Measured menu keep working.
 - **Handles only on the selected part.**
   - Value handle: filled circle, radius 5 px, at the part's output (radio-side) end, in the
-    part's family colour with a white ring.
+    part's family color with a white ring.
   - Position handle: only for Along parts; a square of 7 px at the part's input (antenna-side)
-    end, on the main line's trajectory, in the line colour with a white ring.
+    end, on the main line's trajectory, in the line color with a white ring.
   - Hit areas about 8 px. The selected part's handles win over everything else.
   - Cursor and tooltip say which: "Drag: C4 value", "Drag: C4 position along RG-213".
 - **Overlapping handles** (an open stub at 0 length, a matched line): the value handle wins a
@@ -339,10 +339,10 @@ balun among them when it uses the ordered spelling). Positions: `feedpoint`, `ra
     the nearest trajectory point to the pointer in screen space. This follows continuous
     electrical phase, so it cannot jump by half a wavelength on a long line or a tight
     lossy spiral; a line whose Z0 differs from the chart's needs no special case.
-  - The position is **clamped between the neighbouring Along parts** (or 0 and the line
+  - The position is **clamped between the neighboring Along parts** (or 0 and the line
     length). Parts never cross mid-drag, so numbers never change under the pointer. Parts
     clamped together keep their electrical order: where list order would break the tie the
-    other way, the dragged part alone moves in the list next to its neighbour, on the side it
+    other way, the dragged part alone moves in the list next to its neighbor, on the side it
     was on (decided for PR C, §16). Reordering is explicit, on the Feed page.
   - Nearly matched line: if the trajectory over half a wavelength spans less than 12 px,
     position dragging is off for that part, its handle is hollow, and the tooltip says "Line
@@ -383,7 +383,7 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
 - The balun is a row like any part; its ratio and loss are its fields. The separate balun
   controls at the top go away.
 - (Changed in §19.6: at the edge of its place a part now moves to the next place.)
-  ↑/↓ swap only with the neighbour at the same place (same endpoint, or same distance), the
+  ↑/↓ swap only with the neighbor at the same place (same endpoint, or same distance), the
   balun included; that is the only way to reorder equal positions.
 - `+` inserts after the selection at the same place; with nothing selected, last at the
   feedpoint. A second balun cannot be added (the menu item is disabled while one exists).
@@ -391,52 +391,52 @@ Line    [RG-213 ▾]  Length [ 66   ] ft
   Length. Slice rows cannot be removed or moved.
 - Past-the-end and no-line warnings show on the affected rows and in the part's fields.
 
-## 9. Colours and labels (PR D, colours replaced in the polish)
+## 9. Colors and labels (PR D, colors replaced in the polish)
 
-Family colours are kept (user decision), always combined with labels, line styles and
-selection emphasis so colour is never the only cue. PR D's muted set (plum, olive, ochre,
-teal, blue-grey, brown) blurred together on thin arcs; the polish (§18) replaced it with bold
-hues derived from the Okabe-Ito colour-blind-safe qualitative set, and drew the arcs thicker.
+Family colors are kept (user decision), always combined with labels, line styles and
+selection emphasis so color is never the only cue. PR D's muted set (plum, olive, ochre,
+teal, blue-gray, brown) blurred together on thin arcs; the polish (§18) replaced it with bold
+hues derived from the Okabe-Ito color-blind-safe qualitative set, and drew the arcs thicker.
 
 | Family | Label | Okabe-Ito start | Final, light Base | Final, dark Base | Line style |
 |---|---|---|---|---|---|
-| Main line slices | (none; "RG-213" once) | grey | #737373 | #A3A3A3 | solid |
+| Main line slices | (none; "RG-213" once) | gray | #737373 | #A3A3A3 | solid |
 | Balun, transformer | B, T | reddish purple #CC79A7 | #A8487F | #E08FBE | solid |
 | Inductor (series or shunt) | L | bluish green #009E73 | #007A5A | #19C496 | solid |
 | Capacitor (series or shunt) | C | orange #E69F00 | #B46B00 | #E69F00 | solid |
 | Resistor (series or shunt) | R | vermillion #D55E00 | #8C2D00 | #FF7F4D | solid |
 | Open / shorted stub | OS / SS | blue #0072B2 | #0068A8 | #4FB0F0 | solid |
-| Series line | TL | grey | #737373 | #A3A3A3 | dashed |
+| Series line | TL | gray | #737373 | #A3A3A3 | dashed |
 
 The Smith chart's own traces changed with them (`chartTraceColor`), so no part shares a hue
 with a trace: the model trace is near-black #1E1E1E (dark Base #F2F2F2), the measured trace
-dark yellow #6E6200 (dark Base Okabe-Ito yellow #F0E442), the SWR circle light grey #B4B4B4
-(dark Base #666666, its label drawn in the text colour). Okabe-Ito sky blue is left out: it
+dark yellow #6E6200 (dark Base Okabe-Ito yellow #F0E442), the SWR circle light gray #B4B4B4
+(dark Base #666666, its label drawn in the text color). Okabe-Ito sky blue is left out: it
 sits too close to the theme highlights (#308CC6, #3DAEE9, #2A82DA).
 
 Checks (computed for the PR, the first two asserted by the smoke test):
 - Contrast on white (light) and #2A2A2A (dark): light parts 4.2–7.4:1 (capacitor lowest);
   dark parts 5.7–8.5:1. The smoke test asserts 4:1.
 - CIE76 ΔE between families: 28.5 or more on both sets; part to trace 31.8 or more. The smoke
-  test asserts 25 between families and between each family and each trace colour.
-- Colour-blind simulation (Machado 2009, severity 1): the closest pair is the main line
+  test asserts 25 between families and between each family and each trace color.
+- Color-blind simulation (Machado 2009, severity 1): the closest pair is the main line
   against the transformer under deuteranopia (ΔE 7.4 light, 8.1 dark); protanopia 14.5 /
   17.9, tritanopia 11.2 / 11.9. PR D's set fell to 2. The main line has no label and a part
   always has one, so that pair stays readable.
 - Arcs: parts 3 px, slices 2 px, the selected one 1.5 px heavier inside a 7.5 px ring.
 - Secondary source traces (red, green, purple, orange, shown at the antenna with several
-  sources) keep their colours; they never carry a feed-system path.
+  sources) keep their colors; they never carry a feed-system path.
 
 - The measured marker is a diamond, so diamonds are not used for chain handles.
 - Labels number parts in electrical order across all families: B1 L2 C3 OS4 SS5 T6 TL7. The
   main line has no number. Hovering any slice highlights all slices.
-- The selected part is emphasised by weight (thicker), a white outline and its handles,
-  independently of colour.
+- The selected part is emphasized by weight (thicker), a white outline and its handles,
+  independently of color.
 - ANT and RADIO markers at the path's ends, and small direction arrows at each part's end
   (antenna → radio).
 - The readout gains one line for the selected part: input → output impedance and its loss.
 - Image export adds one elided caption line with the chain.
-- ANT and RADIO at the same point (or within 16 px) are labelled on opposite sides of it, ANT
+- ANT and RADIO at the same point (or within 16 px) are labeled on opposite sides of it, ANT
   above left and RADIO below right, on the chart and in exported images (polish, #46).
 - The readout's "Chain loss -0.00 dB" negative zero is fixed here.
 - All built in PR D (§17).
@@ -450,8 +450,8 @@ inside the chart, at its top right, so the strip is simply under the chart):
 ANT → B1 4:1 → 10 ft → OS2 2.4 ft → 15 ft → C3 120 pF → 41 ft → RADIO   [▾]
 ```
 
-- Each part chip carries its family colour and label; slice items are plain text. Hover
-  highlights the part's arc on the chart; click selects it (synchronised by id with the chart
+- Each part chip carries its family color and label; slice items are plain text. Hover
+  highlights the part's arc on the chart; click selects it (synchronized by id with the chart
   and Feed page). It reaches parts whose arcs overlap or vanish (a stub of length 0).
 - Qt implementation: a `NetworkStrip` widget owned by `SmithChartView`, placed in its layout
   under the chart. Inside, a `QScrollArea` with horizontal scrolling only, holding checkable
@@ -577,7 +577,7 @@ selection; warnings on rows; remaining distance to the radio shown; exact values
 ### 12.4 PR C (core and smoke)
 
 Projection continuity on a 10-wavelength lossy line (x never jumps more than one sample step
-per move); matched-line case disables position dragging; clamping at neighbours; click
+per move); matched-line case disables position dragging; clamping at neighbors; click
 selects without change; below-threshold drag no change; Esc restores; one Undo per drag;
 value vs position handle choice, including Shift for overlapping handles; selection synced
 chart ↔ Feed page by id; live solve mid-drag does not move the drag; no stale results after
@@ -586,7 +586,7 @@ any chain edit; Fit, pan, zoom, point selection and measured interaction unaffec
 ### 12.5 PR D (smoke)
 
 Labels with 10 or more parts on a narrow chart; network strip collapse, scroll, hover
-highlight, click select and sync; family colours applied and the contrast rule checked in a
+highlight, click select and sync; family colors applied and the contrast rule checked in a
 test; ANT/RADIO markers; export caption; no "-0.00". (Built as `feed presentation`, §17.)
 
 ### 12.6 Polish (smoke, §18)
@@ -600,7 +600,7 @@ dark, both ends, with a measured file; coincident ANT/RADIO labels apart; Show a
 Measured texts with the saved values; summary with both SWRs, chain loss and Show at,
 matching the chart readout; legend present and following the frequency; path tooltips; the
 hint shown once; hover both ways with no selection or Undo change; palette distinctness and
-contrast on both sets; Parts labelled and the controls fitting 430 px; the strip with a feed
+contrast on both sets; Parts labeled and the controls fitting 430 px; the strip with a feed
 system and no results.
 
 ### 12.7 Measured (core and smoke, §19)
@@ -671,7 +671,7 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
 - A part's distance box shows "N ft from the radio", or the warning when the part is past
   the end or there is no line; a red note under the line lists `partWarnings`.
 - The match part's At offers Feedpoint end, Along line (with a distance box) and Radio end.
-- The Smith chart treats the balun as before: no handle, neutral colour, no number; match
+- The Smith chart treats the balun as before: no handle, neutral color, no number; match
   parts keep their numbers (1-based among non-balun parts in list order) until PR D.
   (Superseded by PR B, §15: every part, the balun included, now carries its family label.)
 - The model tree summary lists along-line parts.
@@ -680,20 +680,20 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
 
 - **Edits by id** (`model/FeedChainEdit`, Qt-free): `insertPart` (after the selected part, at
   its place and distance; with none, last at the feedpoint end), `removePart`,
-  `moveNeighbour`/`movePart` (only with the electrical neighbour at the same place, the
+  `moveNeighbour`/`movePart` (only with the electrical neighbor at the same place, the
   balun included), `setPartPlace` (next to the line at the new place, as PR A did),
   `canAddBalun`, `changedPart` (the one part a chart drag changed) and `FeedSelection`
   (none, a part by id, or the main line).
 - **`movePart` moves, it does not swap list entries.** The part is taken out and put back
-  right before (↑) or after (↓) its neighbour in the list. That swaps the two electrically and
+  right before (↑) or after (↓) its neighbor in the list. That swaps the two electrically and
   leaves every other part where it was listed, so `withFeedChain` rewrites no other line.
   (Swapping list entries was electrically the same but moved hand-written lines: a legacy
   feedpoint balun moved ahead of a series L sent the series L's line to the end of the
   block.)
 - **Labels** (`model::partLabels`): family prefix (§9) and number in electrical order across
   all parts, the balun included. The Feed page, the Smith chart's path labels and the model
-  tree's tooltip all use it, so they cannot disagree. This is the labelling half of §9,
-  brought forward so the page and chart match; colours, markers and the strip stay in PR D.
+  tree's tooltip all use it, so they cannot disagree. This is the labeling half of §9,
+  brought forward so the page and chart match; colors, markers and the strip stay in PR D.
 - **Rows** (`analysis::networkRows`): ANTENNA, then `electricalSequence` as part and slice
   rows (each part with its label and its `partWarnings` text), then RADIO.
 - **Feed page**: Source, Line and Length (and a custom line's figures) on top; the
@@ -709,9 +709,9 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   included (the #41 test, now on the list).
 - **Selection sync**: the Feed page sends its selection to
   `ResultsController::setFeedSelection` → `SmithChartView`, which draws the selected part's
-  path, or every slice for the main line, heavier inside a ring in the base colour. A drag on
+  path, or every slice for the main line, heavier inside a ring in the base color. A drag on
   the chart selects the part it changed (`changedPart` on the first step) on the Feed page,
-  which passes the selection back to the chart. A drag cancelled with Escape keeps that
+  which passes the selection back to the chart. A drag canceled with Escape keeps that
   selection; the chain goes back as before. Clicking a path to select it is PR C.
 - **Parts that read the same** after a commit keep the page's fields and take the deck's
   ids, the selection following its part. After another change (Undo, a raw edit) a selected
@@ -751,12 +751,12 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
 ## 16. PR C specifics
 
 - **Model** (`model/FeedChainEdit`): `positionLimits(chain, id)` gives the distances an Along
-  part can be dragged between: its Along neighbours in electrical order by their requested
+  part can be dragged between: its Along neighbors in electrical order by their requested
   distances, else 0 and the line length; nothing for a part not Along, no line or length 0, or
-  a part whose neighbour toward the antenna is past the end. `setPartDistance(chain, id, m)`
-  sets the distance in the part's own unit; at a neighbour's distance, where list order would
-  put the part on the neighbour's other side, it moves only the dragged part in the list next to
-  that neighbour, on its own side (user decision: no fixed gap, no crossing). Its deck line then
+  a part whose neighbor toward the antenna is past the end. `setPartDistance(chain, id, m)`
+  sets the distance in the part's own unit; at a neighbor's distance, where list order would
+  put the part on the neighbor's other side, it moves only the dragged part in the list next to
+  that neighbor, on its own side (user decision: no fixed gap, no crossing). Its deck line then
   moves with it; no other line changes.
 - **Track** (`analysis/MatchNetwork`): `positionTrack` works out Z just before the part with
   the part placed at its lower limit, by walking `electricalSequence` and `chainStepTwoPort` up
@@ -797,7 +797,7 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   distance or a line or stub length to 0.01 ft (feet) or 0.001 m, a value to 4 significant
   digits, so a drag gives `35.02ft` rather than `35.02264943ft`. The view rounds the chain it
   previews, so the chart shows what the deck gets; the projection keeps following the exact
-  distance, and a rounded distance is held within the limits (a neighbour typed finer than
+  distance, and a rounded distance is held within the limits (a neighbor typed finer than
   0.01 ft is never crossed). Typed values stay exact (#40/#41). Reading `18.06pF` back gives
   18.06 × 1e-12, a last bit from the rounded 1.806e-11; the chart then takes the deck's value.
 - **Selection sync**: chart → `ResultsController::setFeedSelectedCallback` →
@@ -819,16 +819,16 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   `familyPenStyle` (dashed for the series line), `familySwatch` (a filled square, two dashes for
   the series line) and `networkStripIcon`. The chart, the strip and the Feed page all use it.
 - **Chart** (`SmithChartWidget`): `SmithPathPart` gained `color` and `style`. Each path, label
-  and value handle is drawn in its family colour; parts 2.5 px, slices 1.5 px, the selected one
-  1.5 px heavier inside a 6.5 px ring in the base colour, its label bold. A part whose path is
+  and value handle is drawn in its family color; parts 2.5 px, slices 1.5 px, the selected one
+  1.5 px heavier inside a 6.5 px ring in the base color, its label bold. A part whose path is
   12 px or more long on screen gets a 3.5 px arrowhead at its radio end. ANT and RADIO are a
-  ring in the text colour with the word beside it, each placed away from the other end and
+  ring in the text color with the word beside it, each placed away from the other end and
   kept inside the chart. RADIO is left out when the path stops short of the radio (a part that
   cannot be worked out): `setPath(parts, complete)`. Labels are placed by `labelRects`: beside
   the middle, then the thirds, of the part's path, above or below, right or left, taking the
   first box that is whole on the chart and clear of the labels placed before it (else the
   first). Hit testing uses the same boxes, so a label is clicked where it is drawn. Pointing
-  at a part lights it with a halo in its colour; pointing at a slice lights every slice.
+  at a part lights it with a halo in its color; pointing at a slice lights every slice.
   `setHighlightedParts` lights the strip's hovered part. Neither halo goes into the exported
   image. Test properties: `pathColors`, `pathHighlightedParts`, `pathArrowCount`,
   `antMarker`, `radioMarker`.
@@ -845,9 +845,9 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   - Chips are a small drawn `QAbstractButton`, not `QToolButton`. Under the main window's
     application style sheet a tool button reserved about 30 px beside its text. A chip is as
     wide as its swatch and bold text, so selecting one never moves the line. The selected chip
-    is checked, framed in the text colour and bold.
+    is checked, framed in the text color and bold.
   - Selection is kept by hand, not by an exclusive group, which cannot show none.
-  - A slice label selects the main line. Left/Right on a focused chip select the neighbour;
+  - A slice label selects the main line. Left/Right on a focused chip select the neighbor;
     Escape clears the selection.
   - A chain equal in text and ids keeps its widgets. A rebuild deletes them later, since a
     click may be what led to it.
@@ -855,7 +855,7 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   The toggle was icon-only (three swatches; replaced by a text button "Parts" in §18), so the row of controls grows by about 40 px
   rather than 78 and a 430 px pane still fits it. It is shown only with a feed system and
   remembered as `results/smithNetworkStrip`. A strip click goes through the same `picked`
-  path as a chart click, so the selection reaches the Feed page by id. The colours follow the
+  path as a chart click, so the selection reaches the Feed page by id. The colors follow the
   chart's own palette through an event filter on its `PaletteChange`: the main window's
   application style sheet keeps a palette set on the view from passing down to the chart.
 - **Export**: `exportedImage` adds one caption line under the chart with the strip's text,
@@ -864,7 +864,7 @@ MainWindow gets no new logic (File → Load Measurement… is one action calling
   RADIO a blank one so the text stays aligned. The row's family is item data
   `Qt::UserRole + 1`.
 - **Tests**: smoke `feed presentation` (results group) covers every §12.5 item: eleven
-  parts on a 430 px pane with unique labels, colours on the light and dark sets, the
+  parts on a 430 px pane with unique labels, colors on the light and dark sets, the
   contrast and trace-distance rule, end markers and arrows, the strip's order, accessible
   name, one line and scrolling, hover, click, Left/Right, keeping the last chip in view,
   selection from the page, Escape, the row swatches, the part readout line, no negative zero,
@@ -908,11 +908,11 @@ A first-time user's report on the Smith chart and Feed page (#45, #46 and ten mo
   (feedpoint)" and "Measured at the radio (through the feed line)", with a tooltip; the saved
   `measuredAtRadio` is unchanged.
 - **Summary** (`KeyNumberStrip::setFeedEnds`): with a feed system, R, X and SWR are of the
-  end chosen by Show at, labelled ("SWR at radio"), SWR bold; beside it in small text the
+  end chosen by Show at, labeled ("SWR at radio"), SWR bold; beside it in small text the
   other end ("antenna 32.8") and the chain loss when 1 dB or more. Min SWR is searched over
   that end's values. Without a feed system nothing changes.
 - **Legend**: inside the plot, in a free corner clear of the readout and markers: each trace
-  ("whole sweep at radio" / "at antenna", the measured file) with a sample in its colour, and
+  ("whole sweep at radio" / "at antenna", the measured file) with a sample in its color, and
   "feed system at 14.000 MHz" with a path sample when a path is drawn.
 - **Tooltips**: every path piece has one, e.g. "Feed line RG-213, 0–10 ft from the antenna
   (antenna → radio)", "SS2 Shorted stub RG-213 4 ft, at 10 ft (antenna → radio)".
@@ -926,7 +926,7 @@ A first-time user's report on the Smith chart and Feed page (#45, #46 and ten mo
   touches the selection or the Undo stack.
 - **Parts**: the strip toggle is a checkable text button "Parts" with the tooltip "Show or
   hide the list of feed-system parts under the chart"; the controls still fit a 430 px pane.
-- **Colours**: see §9.
+- **Colors**: see §9.
 - **Tests**: §12.6. Every #40–#44 smoke test passes unchanged except where they read the
   summary's SWR, which now spans two labels.
 
@@ -999,8 +999,8 @@ Only the hash is compared in this PR; the lines are kept for alpha.8.
 `analysis::measuredSampleNear(count, frequency(i), at, holes)`: the nearest sample by
 bisection (a tie goes to the lower one), the gap At: − sample, and whether it **covers** At:.
 Rule: At: is covered when it is inside [first, last] and no farther from the nearest sample
-than half the smaller of the gaps between that sample and its neighbours in the original file
-(a 1e-9 relative tolerance). The neighbours include the **holes**: the frequencies of the
+than half the smaller of the gaps between that sample and its neighbors in the original file
+(a 1e-9 relative tolerance). The neighbors include the **holes**: the frequencies of the
 file's samples that are not on the trace, dropped (`MeasuredData::droppedFrequenciesMHz`, from
 `measuredImpedances`) or not moved through the feed system (`SmithTrace::holesMHz`). So any
 At: nearer a dropped sample than a valid one reads "no measurement"; a file with nothing
@@ -1036,10 +1036,10 @@ and in `layoutChart`'s template lines (which also hold the note and warning line
 ### 19.6 ↑/↓ across places
 
 `model::stepPart(chain, id, step)`: `movePart` (the swap within a place, unchanged) when it
-can; otherwise the part moves to the neighbouring stop. Stops, from the antenna:
+can; otherwise the part moves to the neighboring stop. Stops, from the antenna:
 Feedpoint, each distance along the line a part occupies (only where a line of some length
 holds it, `distance ≤ length`, plus the part's own), Radio; no line or no part along it makes
-Feedpoint and Radio neighbours. It lands last at the new stop going ↑ and first going ↓
+Feedpoint and Radio neighbors. It lands last at the new stop going ↑ and first going ↓
 (inserted after the last, or before the first, part listed there; a stop with no parts keeps
 its list position), taking the distance and its unit from the parts there. `canStepPart` is
 false only for the first part at the feedpoint end (↑) and the last at the radio end (↓). The

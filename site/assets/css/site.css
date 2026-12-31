@@ -45,7 +45,7 @@ a:hover { text-decoration-thickness: 2px; }
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--white); padding: .5rem 1rem; z-index: 10; }
 
-/* Header: the current-magnitude ramp is the site's one bit of colour */
+/* Header: the current-magnitude ramp is the site's one bit of color */
 .site-head { background: var(--white); border-bottom: 1px solid var(--grid-major); position: relative; }
 .site-head::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 3px; background: var(--ramp); }
 .site-head .inner { max-width: var(--wide); margin: 0 auto; padding: .7rem 1.25rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
@@ -99,7 +99,7 @@ a:hover { text-decoration-thickness: 2px; }
 .shot { margin: 3rem 0 0; }
 .shot img { border: 1px solid var(--grid-major); border-radius: 6px; box-shadow: 0 18px 40px -24px rgba(21, 38, 58, .45); background: var(--white); }
 
-/* The Yagi's numbers, labelled like a measurement on a drawing */
+/* The Yagi's numbers, labeled like a measurement on a drawing */
 .reading { display: flex; flex-wrap: wrap; gap: .4rem 2.2rem; margin: 1rem 0 0; padding: 0; list-style: none; font-size: .95rem; color: var(--ink-soft); }
 .reading li { display: flex; gap: .5rem; align-items: baseline; }
 .reading b { font-family: var(--display); font-weight: 600; font-size: 1.3rem; color: var(--ink); font-variant-numeric: tabular-nums; }
