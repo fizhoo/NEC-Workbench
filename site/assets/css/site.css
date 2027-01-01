@@ -231,6 +231,7 @@ code, kbd { font-family: var(--mono); font-size: .9em; background: #e9eff4; bord
 .credits { list-style: none; margin: 0; padding: 0; max-width: var(--measure); }
 .credits li { margin: 0 0 .9rem; padding-left: 1.1rem; border-left: 3px solid var(--grid-major); }
 .credits li:first-child { border-left-color: var(--wire); }
+.credits + h2 { margin-top: 3.5rem; }
 
 /* Download: the file name under each button, the SmartScreen note, the community links */
 .download .file { font-family: var(--mono); font-size: .8rem; color: var(--ink-soft); margin: .45rem 0 1rem; overflow-wrap: anywhere; }

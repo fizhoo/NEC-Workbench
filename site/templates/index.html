@@ -31,7 +31,7 @@
 <section class="band statement" id="goals">
   <div class="inner">
     <h2>Open source, and meant to stay that way</h2>
-    <p>NEC Workbench is not trying to replace 4nec2, EZNEC Pro, AutoEZ or SimNEC. They are good tools that many of us learned on, but they are closed source: only their authors can fix them, extend them or keep them running on new computers.</p>
+    <p>NEC Workbench is not trying to replace 4nec2, EZNEC Pro, AutoEZ or SimNEC. They are great tools that many of us learned on, but they are closed source: only their authors can fix them, extend them or keep them running on new computers. NEC Workbench owes them a lot, and <a href="#thanks">we thank their authors below</a>.</p>
     <p>NEC Workbench is open source under the GNU GPL. The goal is a modeling program the amateur radio community maintains and improves together, so it keeps working long after any one person moves on. Found a problem or want a feature? <a href="https://github.com/fizhoo/NEC-Workbench/issues">Open an issue</a>, or send a change on <a href="https://github.com/fizhoo/NEC-Workbench">GitHub</a>.</p>
     <div class="actions community">
       <a class="button" href="https://github.com/fizhoo/NEC-Workbench">NEC Workbench on GitHub</a>
@@ -87,6 +87,7 @@
     <h2>Match it on the Smith chart</h2>
     <p class="intro">Tell Workbench what sits between the antenna and the radio: a balun, the coax and any matching parts. The Smith chart draws the whole feed system from the antenna to the radio, part by part. Grab a stub or a capacitor and drag it: the SWR at the radio and the power lost in the coax follow as you move, with no new run.</p>
     <p class="intro">The user guide shows <a href="docs/user-guide.html#smith-chart">how to read the chart</a> and has a <a href="docs/user-guide.html#matching-on-the-smith-chart">five-minute matching walkthrough</a>.</p>
+    <p class="intro">The idea of matching by dragging parts on the chart owes a lot to <a href="https://ae6ty.com/smith_charts/">SimSmith and SimNEC</a> by Ward Harriman, AE6TY.</p>
 
     <figure class="shot">
       <img src="assets/img/smith-match.webp" width="1600" height="857" loading="lazy"
@@ -242,7 +243,7 @@
   <div class="inner">
     <h2>Documentation</h2>
     <ul class="doclist">
-      <li><a href="docs/user-guide.html">User guide</a><p>The main window, editing models, running analyses, reading results, and the <a href="docs/user-guide.html#smith-chart">Smith chart</a>.</p></li>
+      <li><a href="docs/user-guide.html">User guide</a><p>The main window, editing models, running analyses, reading results, and matching on the Smith chart.</p></li>
       <li><a href="docs/nec-card-support.html">NEC card support</a><p>Which NEC cards Workbench reads, edits and passes to the solver.</p></li>
       <li><a href="docs/nec-validation-reference.html">Validation reference</a><p>Every check the model checker runs, and what each message means.</p></li>
     </ul>
@@ -257,6 +258,15 @@
       <li><a href="https://github.com/maurymarkowitz/OpenNEC">OpenNEC</a> by Maury Markowitz, a great, modern NEC-2 engine. It comes bundled with NEC Workbench. Check it out.</li>
       <li><a href="https://github.com/KJ7LNW/nec2c">nec2c</a>, the C translation of NEC-2 by Neoklis Kyriazis (5B4AZ), the default engine.</li>
       <li>NEC-2 itself, written by G. J. Burke and A. J. Poggio at Lawrence Livermore National Laboratory.</li>
+    </ul>
+
+    <h2 id="thanks">Inspired by</h2>
+    <p class="intro">These great programs taught many of us antenna modeling, and their ideas shaped this one. Thank you to the people who built them and shared them with the amateur radio community.</p>
+    <ul class="credits">
+      <li><a href="https://www.eznec.com/">EZNEC</a> by Roy Lewallen, W7EL, for making antenna modeling something any ham could sit down and do. He made it free when he retired.</li>
+      <li><a href="https://ac6la.com/autoez.html">AutoEZ</a> by Dan Maguire, AC6LA, for showing how much a model can do once its dimensions are variables you can sweep and optimize.</li>
+      <li><a href="https://www.qsl.net/4nec2/">4nec2</a> by Arie Voors, for putting a free modeler and optimizer in everyone's hands, and for the <code>SY</code> variables Workbench reads.</li>
+      <li><a href="https://ae6ty.com/smith_charts/">SimSmith and SimNEC</a> by Ward Harriman, AE6TY, for making the Smith chart something you work on, not just look at.</li>
     </ul>
   </div>
 </section>
