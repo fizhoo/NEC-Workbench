@@ -764,11 +764,11 @@ void StructuredCardEditor::refreshTable()
     headers_ = headers;
     // A field's meaning and unit depend on the card's type; the header names the usual one.
     const auto typeNote = family.mnemonic == QStringLiteral("LD")
-        ? tr("Series or parallel RLC: R Ω, L H, C F (per metre when distributed). "
+        ? tr("Series or parallel RLC: R Ω, L H, C F (per meter when distributed). "
              "Type 4: R Ω, X Ω. Type 5: σ S/m.")
         : family.mnemonic == QStringLiteral("EX")
         ? tr("Voltage source: real and imaginary volts. Plane wave: θ, φ, η in degrees. "
-             "Current source: X, Y, Z in metres.")
+             "Current source: X, Y, Z in meters.")
         : QString{};
     for (auto column = 6; column < table_->columnCount() && !typeNote.isEmpty(); ++column)
         table_->horizontalHeaderItem(column)->setToolTip(typeNote);

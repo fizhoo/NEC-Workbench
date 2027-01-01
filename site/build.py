@@ -168,7 +168,7 @@ def main() -> None:
                             "description": "Build, run and tune NEC antenna models on one screen. "
                                            "Free and open source, with the nec2c solver included."})
     page = read(TEMPLATES / "index.html").replace("{{head}}", page_head)
-    page = page.replace("{{foot}}", fill(foot, common))
+    page = page.replace("{{foot}}", fill(foot, {**common, "root": ""}))
     (out / "index.html").write_text(fill(page, common), encoding="utf-8")
 
     # Documentation pages
@@ -200,7 +200,7 @@ def main() -> None:
         page_head = fill(head, {**common, "root": "../", "docs_current": ' aria-current="page"',
                                 "title": f"{title} | NEC Workbench",
                                 "description": description})
-        page = doc_template.replace("{{head}}", page_head).replace("{{foot}}", fill(foot, common))
+        page = doc_template.replace("{{head}}", page_head).replace("{{foot}}", fill(foot, {**common, "root": "../"}))
         page = page.replace("{{docs_nav}}", nav).replace("{{toc}}", toc).replace("{{content}}", body)
         page = page.replace("{{source_url}}", f"{repo_url}/blob/{tag}/docs/{name}")
         (out / "docs" / (name[:-3] + ".html")).write_text(page, encoding="utf-8")

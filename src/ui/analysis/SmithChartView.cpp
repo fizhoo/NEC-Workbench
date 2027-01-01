@@ -117,7 +117,7 @@ SmithChartView::SmithChartView(QWidget* parent)
     fit_->setToolTip(tr("Fit the chart to the traces; again for the whole chart (or double-click)"));
     swrCircle_ = new QComboBox(this);
     swrCircle_->setObjectName(QStringLiteral("smithSwrCircle"));
-    swrCircle_->setToolTip(tr("A constant-SWR circle about the centre"));
+    swrCircle_->setToolTip(tr("A constant-SWR circle about the center"));
     swrCircle_->addItem(tr("No SWR circle"), 0.0);
     for (const auto swr : {1.5, 2.0, 3.0})
         swrCircle_->addItem(tr("SWR %1 circle").arg(formatAxisTick(swr, 0.1)), swr);

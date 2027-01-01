@@ -109,7 +109,13 @@ jobs:
             Copy-Item engines-bin/nec2c.exe, engines-bin/nec2c-build.txt, engines-bin/onec.exe, engines-bin/onec-build.txt package/solvers/
             Copy-Item stage/share/nec-workbench/examples/*.nec, stage/share/nec-workbench/examples/*.s1p package/examples/
             Copy-Item stage/share/nec-workbench/doc/*.md package/doc/
-            windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler package/nec-workbench.exe
+            # Workbench never uses Qt Network. windeployqt would still bring it in for the TUIO
+            # touch plugin (plugin type generic), and with it the tls and networkinformation
+            # plugins, so those plugin types and Qt Network itself are left out.
+            windeployqt --help 2>&1 | Select-String -Pattern 'skip-plugin-types|--no-<name>|Qt libraries can be'
+            windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler `
+              --skip-plugin-types generic,networkinformation,tls --no-network package/nec-workbench.exe
+            if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
             # The cl.exe CMake found, whose toolset's redistributable and dumpbin are used.
             $found = Select-String build/CMakeFiles/*/CMakeCXXCompiler.cmake -Pattern '^set\(CMAKE_CXX_COMPILER "(.+)"\)$'
             if (-not $found) { throw "no CMAKE_CXX_COMPILER in build/CMakeFiles/*/CMakeCXXCompiler.cmake" }
@@ -164,6 +170,23 @@ jobs:
             throw "DLL import check failed"
           }
           Write-Output ("::notice title=Windows DLL imports::" + ($imports -join "%0A"))
+          # No Qt Network: not the DLL, not the plugin folders that come with it, and nothing
+          # in the package that imports it.
+          Import-Module (Join-Path $PWD packaging/windows/PeImports.psm1)
+          $dumpbin = Get-Dumpbin $env:CL_EXE
+          $network = @()
+          foreach ($entry in "Qt6Network.dll", "generic", "tls", "networkinformation") {
+            if (Test-Path (Join-Path $check $entry)) { $network += "$entry is in the package" }
+          }
+          foreach ($file in Get-ChildItem $check -Recurse -File -Include *.exe, *.dll) {
+            if (Get-PeImports $dumpbin $file.FullName | Where-Object { $_ -ieq "Qt6Network.dll" }) {
+              $network += "$($file.FullName.Substring($check.Length + 1)) imports Qt6Network.dll"
+            }
+          }
+          if ($network) {
+            Write-Output ("::error title=Windows Qt Network::" + ($network -join "%0A"))
+            throw "Qt Network is in the package"
+          }
           foreach ($file in "solvers/nec2c.exe", "solvers/nec2c-build.txt", "solvers/onec.exe", "solvers/onec-build.txt", "Qt6Svg.dll", "iconengines/qsvgicon.dll", "README.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "doc/user-guide.md", "doc/nec-card-support.md", "doc/nec-validation-reference.md") {
             if (-not (Test-Path (Join-Path $check $file))) { throw "$file is missing" }
           }

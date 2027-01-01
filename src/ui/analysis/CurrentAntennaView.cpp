@@ -495,7 +495,7 @@ CurrentAntennaView::CurrentAntennaView(QWidget* parent) : QWidget(parent)
     mode_->addItem(tr("Instantaneous"), static_cast<int>(DisplayMode::Instantaneous));
     mode_->setItemData(0, tr("Distance from the wire shows how strong the current gets."),
         Qt::ToolTipRole);
-    mode_->setItemData(1, tr("Wire color shows phase relative to the feed; weak currents are grey."),
+    mode_->setItemData(1, tr("Wire color shows phase relative to the feed; weak currents are gray."),
         Qt::ToolTipRole);
     mode_->setItemData(2, tr("The actual current at one moment of the RF cycle; the side of the "
         "wire shows its direction. Press Play to watch it change."), Qt::ToolTipRole);

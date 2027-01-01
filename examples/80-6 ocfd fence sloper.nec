@@ -1,6 +1,7 @@
 CM Palomar Engineers 80-6 OCF dipole, sloping / bent installation, apex about 39.5 ft
-CM N0KTB's real installation (along a fence). examples/80-6 ocfd measured.s1p is an
-CM analyzer measurement of this antenna, taken at the radio end of the feed system below.
+CM N0KTB's real installation: hung in the trees, sloping down, with its ends tied off
+CM at a wooden fence. examples/80-6 ocfd measured.s1p is an analyzer measurement of
+CM this antenna, taken at the radio end of the feed system below.
 CM Wire lengths are the published 95 ft (long side) and 40 ft (short side).
 CM
 CM   Feedpoint at X=0, Y=0. Short leg goes toward -X, long leg toward +X.
@@ -18,7 +19,7 @@ CM
 CM   Everything below the first SY block is worked out from it, so changing a
 CM   measurement keeps the wire lengths the same.
 CM   Average ground (dielectric 13, 0.005 S/m), #14 copper wire.
-CM   The wire's insulation is not modelled; the real antenna will resonate
+CM   The wire's insulation is not modeled; the real antenna will resonate
 CM   a little lower than this shows.
 CM
 CM Feed system for NEC Workbench (4:1 balun at the feedpoint, then 100 ft of

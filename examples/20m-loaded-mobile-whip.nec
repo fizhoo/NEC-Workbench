@@ -15,7 +15,7 @@ CM The coil is an LD 0 (series R-L) load on the second segment, just above
 CM the feed on segment 1. The whip's own loss is an LD 5 (wire conductivity)
 CM load on every other segment.
 CM
-CM The car body and the ground under it are modelled as a perfect ground
+CM The car body and the ground under it are modeled as a perfect ground
 CM plane (GN 1), the usual first approximation for a roof-mounted whip. A real
 CM car adds ground loss, so expect a somewhat higher feed resistance.
 CM

@@ -254,7 +254,7 @@ void GeometryWorkspace::createViewActions()
     currentsAction_->setCheckable(true);
     currentsAction_->setEnabled(false);
     currentsAction_->setChecked(QSettings{}.value(ShowCurrentsKey, true).toBool());
-    currentsAction_->setToolTip(tr("Colour the wires by current magnitude at the frequency "
+    currentsAction_->setToolTip(tr("Color the wires by current magnitude at the frequency "
                                    "selected in the results column"));
     connect(currentsAction_, &QAction::toggled, this, [this](bool shown) {
         QSettings{}.setValue(ShowCurrentsKey, shown);

@@ -9,10 +9,10 @@ CM
 CM        outer        trap        inner     feed     inner        trap        outer
 CM   o-------------[L||C]---------------  ><  ---------------[L||C]-------------o
 CM
-CM   inner   centre to trap, m (32.9 ft)
+CM   inner   center to trap, m (32.9 ft)
 CM   outer   trap to end, m (21.8 ft)
 CM   trapw   physical length given to each trap, m
-CM   nin     segments on the centre wire (odd; the feed is the middle one)
+CM   nin     segments on the center wire (odd; the feed is the middle one)
 CM   lt, ct  trap inductance (H) and capacitance (F); 8.2 uH and 62 pF
 CM           resonate at 7.06 MHz
 CM   qt      trap coil Q; sets the trap's loss resistance rt = qt * 2*pi*f0*lt
