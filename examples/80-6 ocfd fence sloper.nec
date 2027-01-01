@@ -18,7 +18,7 @@ CM
 CM   Everything below the first SY block is worked out from it, so changing a
 CM   measurement keeps the wire lengths the same.
 CM   Average ground (dielectric 13, 0.005 S/m), #14 copper wire.
-CM   The wire's insulation is not modelled; the real antenna will resonate
+CM   The wire's insulation is not modeled; the real antenna will resonate
 CM   a little lower than this shows.
 CM
 CM Feed system for NEC Workbench (4:1 balun at the feedpoint, then 100 ft of

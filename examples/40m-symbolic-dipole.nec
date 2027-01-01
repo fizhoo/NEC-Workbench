@@ -7,7 +7,7 @@ CM
 CM   len_ft  overall length, feet (66 ft of #12 wire)
 CM   h_ft    height above ground, feet
 CM   rad_in  wire radius, inches (#12 AWG = 0.0808 in diameter)
-CM   nseg    segments on the wire; keep it odd so there is a centre segment
+CM   nseg    segments on the wire; keep it odd so there is a center segment
 CM
 CM Resonant near 7.19 MHz with about 83 ohms at this height. Lengthening it
 CM to 67 ft moves resonance down to about 7.06 MHz, near the CW end.

@@ -172,7 +172,7 @@ MatchNetworkEditor::MatchNetworkEditor(QWidget* parent)
     list_ = new QListWidget(this);
     list_->setObjectName(QStringLiteral("matchList"));
     list_->setToolTip(tr("The feed system from the antenna to the radio, in the order it is "
-                         "worked out, labelled as on the Smith chart. The line's rows are its "
+                         "worked out, labeled as on the Smith chart. The line's rows are its "
                          "slices between the parts along it: select one to edit the line."));
     list_->setUniformItemSizes(true);
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
